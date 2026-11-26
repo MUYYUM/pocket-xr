@@ -484,6 +484,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var modeCheckedMs = 0L
     private var publishedMs = 0L
     private var problem: String? = null
+    /** 0.5.30: the debug info block's texture, and the panel it hangs on (Developer on the Menu turns it on). */
+    private var info: LabelTexture? = null
+    private val infoPanel = SpacePanel(0, "Pocket XR", "", "", yawDeg = 0f, pitchDeg = -30f, distanceM = 1.6f, widthDeg = 34f, heightDeg = 15f)
 
     /** Display ids still open, readable from any thread for teardown. */
     private val openDisplays = ConcurrentHashMap.newKeySet<Int>()
@@ -785,6 +788,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             onRelease = { releaseForStall() },
             onRecover = { _, _ -> recoverFromStall() },
         )
+        info = LabelTexture(1024, 448)
         edgeHintLabel = LabelTexture(1024, 96)
         homeTexture = LabelTexture(192, 192)
         // 1.6.17: one card per notification the view shows at once ([com.hayeco.flipspaces.core.spatial.NoticeCards]).

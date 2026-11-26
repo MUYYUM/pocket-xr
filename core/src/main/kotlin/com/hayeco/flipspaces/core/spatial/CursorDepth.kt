@@ -97,6 +97,8 @@ object CursorDepth {
  * controls and cards, the control panel, the launcher and its home tile, and the checks.
  */
 enum class SpaceLayer {
+    /** 0.5.30: the debug info block (Developer on the Menu), over the windows, under the cursor. */
+    INFO,
     WINDOWS,
     CONTROL_PANEL,
     LAUNCHER,

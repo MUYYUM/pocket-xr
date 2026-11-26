@@ -511,11 +511,15 @@ class SpaceStore(context: Context) {
             .apply()
     }
 
+    /** 0.5.30: the Space's debug info panel below the view (Developer on the Menu); off by default. */
+    var debugInfo: Boolean
+        get() = prefs.getBoolean(KEY_DEBUG_INFO, false)
+        set(value) = prefs.edit().putBoolean(KEY_DEBUG_INFO, value).apply()
+
     /** 0.5.32: the still head's lock ([com.hayeco.flipspaces.core.spatial.RestLock]); on by default, off on the Developer card for an A/B. */
     var stillLock: Boolean
         get() = prefs.getBoolean(KEY_STILL_LOCK, true)
         set(value) = prefs.edit().putBoolean(KEY_STILL_LOCK, value).apply()
-
     /**
      * 0.5.65: the glasses switched to the view the Space wants (3D side by side or 2D) over their control
      * link at plug-in; on by default.
@@ -875,6 +879,7 @@ class SpaceStore(context: Context) {
         private const val KEY_HEAD_CURSOR = "head_cursor_0532"
         private const val KEY_STILL_LOCK = "still_lock_0532"
         private const val KEY_DRAW_SMOOTHING = "draw_smoothing_0564"
+        private const val KEY_DEBUG_INFO = "debug_info_0530"
         private const val KEY_HEAD_TRACKING = "head_tracking_1114"
         // 1.2.8's key, kept so a saved on or off carries over.
         private const val KEY_VITURE_HEAD_TRACKING = "viture_head_tracking"
