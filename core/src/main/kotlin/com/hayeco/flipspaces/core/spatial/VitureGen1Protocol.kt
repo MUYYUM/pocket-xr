@@ -114,20 +114,33 @@ object VitureGen1Protocol {
         return if (v.x.isFinite() && v.y.isFinite() && v.z.isFinite()) v else null
     }
 
-    /** The head pose for angles [a] (a0, a1, a2 in degrees), in Pocket XR's head axes. */
+    /**
+     * The head pose for angles [a] (a0, a1, a2 in degrees), in Pocket XR's head axes.
+     *
+     * 1.6.8: measured on a VITURE Pro (35CA:101D). Each motion packet carries a unit quaternion as well as these three
+     * angles (offsets 38/42/46/50, w x y z), so the glasses say what the angles mean. Over nineteen packets of
+     * hand-held motion in every direction, that quaternion equals Rz(a2) · Rx(a0) · Ry(a1) in the glasses' own axes to
+     * within 1.2 degrees, and no other order or sign of the three angles comes near — see
+     * [VitureGen1ProtocolTest.orientationMatchesTheGlassesOwnQuaternion], whose samples are those packets. So a2 turns
+     * about the glasses' z, a0 about their x and a1 about their y. Which physical axis each of those is, the packets
+     * cannot say: any rotation of the frame fits them equally well. The head seen through the preview settled it
+     * (1.6.8, hardware reports): a0 moves on a tilt to the side and a1 on a nod, and turning the head moves a2, so the
+     * glasses' z is up, their y is right and their x backward. The head's axes are x right, y up, z back, so z becomes
+     * y, x becomes -z and y becomes -x.
+     *
+     * 1.6.7 read the angles as yaw from a0, pitch from a2 and roll from a1, which for the same amounts is a different
+     * rotation, so no axis switch could have made it right; this replaced it. So did the first 1.6.8 (a0 a nod, a1 a
+     * lean, a -90 degree turn about x), which put every motion on the wrong axis, and the second (these axes without
+     * the two minus signs), which ran both the nod and the tilt backwards.
+     */
     fun orientation(a: Vec3): Quat {
-        val yaw = Math.toRadians(-a.x.toDouble()) // about z
-        val roll = Math.toRadians(-a.y.toDouble()) // about x
-        val pitch = Math.toRadians(a.z.toDouble()) // about y
-        val cy = cos(yaw / 2); val sy = sin(yaw / 2)
-        val cp = cos(pitch / 2); val sp = sin(pitch / 2)
-        val cr = cos(roll / 2); val sr = sin(roll / 2)
-        return Quat(
-            (cr * cp * cy + sr * sp * sy).toFloat(),
-            (sr * cp * cy - cr * sp * sy).toFloat(),
-            (cr * sp * cy + sr * cp * sy).toFloat(),
-            (cr * cp * sy - sr * sp * cy).toFloat(),
-        ).normalized()
+        val turn = Math.toRadians(a.z.toDouble()) // a2, about the glasses' up, which is the head's y
+        val lean = Math.toRadians(-a.x.toDouble()) // a0, about the glasses' backward axis, which is the head's -z
+        val nod = Math.toRadians(-a.y.toDouble()) // a1, about the glasses' right, which is the head's -x
+        val qt = Quat(cos(turn / 2).toFloat(), 0f, sin(turn / 2).toFloat(), 0f)
+        val ql = Quat(cos(lean / 2).toFloat(), 0f, 0f, sin(lean / 2).toFloat())
+        val qn = Quat(cos(nod / 2).toFloat(), sin(nod / 2).toFloat(), 0f, 0f)
+        return (qt * ql * qn).normalized()
     }
 
     private fun f32be(p: ByteArray, i: Int): Float {

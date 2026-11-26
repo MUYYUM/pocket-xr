@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.opengl.GLUtils
+import com.hayeco.flipspaces.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -93,6 +94,76 @@ vec4 shaped(vec4 c, highp vec2 local) {
 }
 """
 
+    /*
+     * Test build: live 2D to 3D. [uWarp] x > 0.5 turns on a horizontal shift by the window's depth ([uDepth], an 8-bit
+     * relative depth map, 1 near) for this eye: [uWarp].y is the shift at full depth in texture widths, [uWarp].z the
+     * eye's sign (left -1, right +1, 0 for a flat picture). highp: the shift steps are far below mediump's.
+     *
+     * 1.6.20: a new map fades in from the one before it, [uWarp].w from 0 to 1, so 6-8 Hz maps read as continuous
+     * depth instead of stepping (and a scene cut eases rather than jumps). 1 skips the second fetch.
+     *
+     * 1.6.27: two things the glasses showed as faults of the 3D itself (Edge S30, 1.6.26):
+     *  - The picture was drawn at 1 / (1 + k) and only shifted by up to k / 2, so about k of its width (35 px at the
+     *    default 1.8 %) was never shown, on the right for the left eye and on the left for the right: the window's edge
+     *    looked cut by a slice in each eye. It is drawn at its own size now, and the shift tapers to zero over the outer k
+     *    of each side, so it can never leave the picture: no slice is cut and no edge is stretched.
+     *  - A depth step at a face changed over the map's upscaled silhouette (2-3 texels at 576 to 1920), so with a 20-35 px
+     *    shift a band of the face moved half way and looked like an extra quarter of a face. The nearest of three taps
+     *    across the silhouette is used, which pulls that band to the near side (3 px wide instead of 10-30).
+     */
+    /*
+     * 1.6.34: the map is a keyframe and the picture moves on under it, so [uDepthDisp] carries where the content has gone
+     * since the keyframe's picture, as the block grid's 16-bit shifts ([PanelDepth]'s motion field, two bytes an axis,
+     * 1/64 of a grid pixel each). The map is sampled at uv - shift, so an edge keeps its depth while it moves, at the
+     * render's rate instead of the model's ~2.5 maps a second. uDispTexel is (1 / 96, 1 / 48), or (0, 0) with no field.
+     * Mediump is not enough to decode 32768 with two bytes, hence highp.
+     */
+    private const val DEPTH_WARP = """
+uniform sampler2D uDepth;
+uniform sampler2D uDepthPrev;
+uniform sampler2D uDepthDisp;
+uniform highp vec2 uDispTexel;
+uniform vec4 uWarp;
+uniform vec4 uCrop;
+/*
+ * 1.6.46: back to three taps. The edge-aware five-tap guide cost the renderer half its frames in stereo — every pixel
+ * read the map and the guide five times, about 25 billion taps a second at 1080p per eye, which is what an Adreno 650's
+ * texture units can just about do on their own. The edges are carried by the CPU refine's guided pass at the map's own
+ * resolution ([DepthRefine.refineLow]), which the three taps then preserve; the guide-in-shader idea was given up.
+ *
+ * 1.6.47: the depth map only covers the window's centre — the part whose proportion matches the model's input, so the
+ * model never saw a stretched picture. [uCrop] maps the window's uv to the map's: (u0, v0, u1, v1). The edges of the
+ * picture then sample the map's own edges, where the hold already eases the shift to none.
+ */
+highp float near3(sampler2D map, vec2 uv, vec2 tx) {
+    return max(texture(map, uv).r, max(texture(map, uv - tx).r, texture(map, uv + tx).r));
+}
+vec2 warped(vec2 uv) {
+    if (uWarp.x < 0.5) return uv;
+    highp vec2 tx = vec2(1.0 / float(textureSize(uDepth, 0).x), 0.0);
+    highp vec2 duv = uv;
+    if (uDispTexel.x > 0.0) {
+        highp vec4 mo = texture(uDepthDisp, uv);
+        highp vec2 px = vec2(mo.r * 65280.0 + mo.g * 255.0, mo.b * 65280.0 + mo.a * 255.0) - 32768.0;
+        duv = uv - px * (1.0 / 64.0) * uDispTexel;
+    }
+    // 1.6.47: the map's own part of the window (the readback's centre crop).
+    highp vec2 cuv = mix(uCrop.xy, uCrop.zw, duv);
+    highp float d = near3(uDepth, cuv, tx);
+    if (uWarp.w < 1.0) d = mix(near3(uDepthPrev, cuv, tx), d, uWarp.w);
+    // 1.6.39: the shift out of the screen (d < 0.5) is held to 60 % of the one into it: a near object may come at the
+    // viewer, but a far one recedes less, so the picture never strains the eyes for long. 1.6.47: 75 %, so the depth
+    // reads stronger while the guard is kept.
+    highp float dd = d - 0.5;
+    dd = dd < 0.0 ? dd * 0.75 : dd;
+    // 1.6.28: the shift tapers out over the outer k of each side, so it can never reach past the picture (|shift| is at
+    // most the distance to the edge): nothing is cropped and nothing is stretched, the depth just eases off at the rim.
+    highp float hold = clamp(min(uv.x, 1.0 - uv.x) / max(uWarp.y, 1e-4), 0.0, 1.0);
+    highp float x = 0.5 + (uv.x - 0.5) + dd * uWarp.y * uWarp.z * hold;
+    return vec2(x, uv.y);
+}
+"""
+
     private const val FRAG_2D_FOOTPRINT = """#version 300 es
 precision highp float;
 uniform sampler2D uSampler;
@@ -101,13 +172,15 @@ in vec2 vUv;
 in vec2 vLocal;
 out vec4 outColor;
 $ROUND
+$DEPTH_WARP
 void main() {
-    vec2 dx = dFdx(vUv);
-    vec2 dy = dFdy(vUv);
-    vec4 c = texture(uSampler, vUv + dx * -0.375 + dy * 0.125)
-        + texture(uSampler, vUv + dx * 0.125 + dy * 0.375)
-        + texture(uSampler, vUv + dx * 0.375 + dy * -0.125)
-        + texture(uSampler, vUv + dx * -0.125 + dy * -0.375);
+    vec2 uv = warped(vUv);
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+    vec4 c = texture(uSampler, uv + dx * -0.375 + dy * 0.125)
+        + texture(uSampler, uv + dx * 0.125 + dy * 0.375)
+        + texture(uSampler, uv + dx * 0.375 + dy * -0.125)
+        + texture(uSampler, uv + dx * -0.125 + dy * -0.375);
     outColor = shaped(c * 0.25 * uTint, vLocal);
 }
 """
@@ -132,7 +205,39 @@ in vec2 vUv;
 in vec2 vLocal;
 out vec4 outColor;
 $ROUND
+$DEPTH_WARP
+void main() { outColor = shaped(texture(uSampler, warped(vUv)) * uTint, vLocal); }
+"""
+
+    /** The test build's two shaders without the depth warp, should a driver reject it: the Space then runs as before. */
+    private const val FRAG_2D_PLAIN = """#version 300 es
+precision mediump float;
+uniform sampler2D uSampler;
+uniform vec4 uTint;
+in vec2 vUv;
+in vec2 vLocal;
+out vec4 outColor;
+$ROUND
 void main() { outColor = shaped(texture(uSampler, vUv) * uTint, vLocal); }
+"""
+
+    private const val FRAG_2D_FOOTPRINT_PLAIN = """#version 300 es
+precision highp float;
+uniform sampler2D uSampler;
+uniform vec4 uTint;
+in vec2 vUv;
+in vec2 vLocal;
+out vec4 outColor;
+$ROUND
+void main() {
+    vec2 dx = dFdx(vUv);
+    vec2 dy = dFdy(vUv);
+    vec4 c = texture(uSampler, vUv + dx * -0.375 + dy * 0.125)
+        + texture(uSampler, vUv + dx * 0.125 + dy * 0.375)
+        + texture(uSampler, vUv + dx * 0.375 + dy * -0.125)
+        + texture(uSampler, vUv + dx * -0.125 + dy * -0.375);
+    outColor = shaped(c * 0.25 * uTint, vLocal);
+}
 """
 
     /*
@@ -213,6 +318,13 @@ void main() {
         val rim = GLES30.glGetUniformLocation(id, "uRim")
         val rimW = GLES30.glGetUniformLocation(id, "uRimW")
         val halo = GLES30.glGetUniformLocation(id, "uHalo")
+        val depth = GLES30.glGetUniformLocation(id, "uDepth")
+        val depthPrev = GLES30.glGetUniformLocation(id, "uDepthPrev")
+        val depthDisp = GLES30.glGetUniformLocation(id, "uDepthDisp")
+        val dispTexel = GLES30.glGetUniformLocation(id, "uDispTexel")
+        val warp = GLES30.glGetUniformLocation(id, "uWarp")
+        /** 1.6.47: the window's centre the depth map covers (u0, v0, u1, v1). */
+        val depthCrop = GLES30.glGetUniformLocation(id, "uCrop")
     }
 
     /**
@@ -245,6 +357,10 @@ void main() {
     lateinit var flat: Program
     lateinit var color: Program
 
+    /** Test build: false if the driver rejected the depth warp's shaders (then nothing is inferred and nothing warps). */
+    var warpSupported = false
+        private set
+
     /** 0.5.13: panel pictures through the footprint filter. */
     lateinit var footprint: Program
     private var quadVbo = 0
@@ -265,6 +381,8 @@ void main() {
         GLES30.glUniform4f(prog.arc, 0f, 0f, 0f, 0f)
         if (prog.round >= 0) GLES30.glUniform4f(prog.round, 0f, 0f, 0f, 0f)
         if (prog.rim >= 0) GLES30.glUniform4f(prog.rim, 0f, 0f, 0f, 0f)
+        // Test build: the window's 2D to 3D warp is off unless a draw turns it on after this.
+        if (prog.warp >= 0) GLES30.glUniform4f(prog.warp, 0f, 0f, 0f, 0f)
     }
 
     /** 0.5.19: [rect]'s arc on [prog] (in use), then its mesh: the curved mesh when it is curved, else the quad. */
@@ -300,9 +418,23 @@ void main() {
     /** Call from onSurfaceCreated: every GL object is per context. */
     fun init() {
         oes = Program(link(VERTEX, FRAG_OES))
-        flat = Program(link(VERTEX, FRAG_2D))
+        var warpOk = true
+        flat = try {
+            Program(link(VERTEX, FRAG_2D))
+        } catch (e: Exception) {
+            warpOk = false
+            Log.w("FlipSpaces/GlKit", "2D to 3D shader failed, drawing as before: ${e.message}")
+            Program(link(VERTEX, FRAG_2D_PLAIN))
+        }
         color = Program(link(VERTEX, FRAG_COLOR))
-        footprint = Program(link(VERTEX, FRAG_2D_FOOTPRINT))
+        footprint = try {
+            Program(link(VERTEX, FRAG_2D_FOOTPRINT))
+        } catch (e: Exception) {
+            warpOk = false
+            Log.w("FlipSpaces/GlKit", "2D to 3D footprint shader failed, drawing as before: ${e.message}")
+            Program(link(VERTEX, FRAG_2D_FOOTPRINT_PLAIN))
+        }
+        warpSupported = warpOk
         // 0.5.13: the quad in 8 strips, so the per-row blend follows the screen.
         val verts = com.hayeco.flipspaces.core.spatial.RowScan.mesh()
         quadVertices = verts.size / 2
@@ -732,6 +864,42 @@ internal class LabelTexture(private val width: Int, private val height: Int) {
 }
 
 /**
+ * 1.6.17: a card painted by its own code (the notification cards, [NoticePainter]) into one GL texture. The caller keeps
+ * the key it paints for: an unchanged key uploads nothing. GL thread only.
+ */
+internal class CardTexture(private val width: Int, private val height: Int) {
+    var id = 0
+        private set
+    private var key: String? = null
+    private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    private val canvas = Canvas(bitmap)
+
+    fun set(key: String, draw: (Canvas) -> Unit) {
+        if (key == this.key && id != 0) return
+        this.key = key
+        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.SRC)
+        draw(canvas)
+        if (id == 0) {
+            val ids = IntArray(1)
+            GLES30.glGenTextures(1, ids, 0)
+            id = ids[0]
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+    }
+
+    fun release() {
+        GlKit.deleteTexture(id)
+        id = 0
+        key = null
+    }
+}
+
+/**
  * A panel's frames as an ordinary mipmapped texture (0.4.1). An app's frames arrive in an
  * external OES texture, which cannot have mipmaps, so a far panel's text shimmered (each
  * screen pixel sampled one texel of many). Each new frame is drawn once into this texture's
@@ -770,7 +938,9 @@ internal class PanelMipTexture {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        if (GlKit.maxAnisotropy > 1f) GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GlKit.TEXTURE_MAX_ANISOTROPY_EXT, minOf(4f, GlKit.maxAnisotropy))
+        // 1.6.23: windows are often seen at an angle (curved panels, ones at the side of the Space), where 4 samples
+        // still smeared small text along the edge; 8 keeps it legible, and the GPU has the samples.
+        if (GlKit.maxAnisotropy > 1f) GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GlKit.TEXTURE_MAX_ANISOTROPY_EXT, minOf(8f, GlKit.maxAnisotropy))
         minFilter = 0
         GLES30.glGenFramebuffers(1, ids, 0)
         fbo = ids[0]

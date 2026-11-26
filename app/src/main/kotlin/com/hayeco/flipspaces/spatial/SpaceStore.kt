@@ -402,6 +402,19 @@ class SpaceStore(context: Context) {
         get() = prefs.getString(KEY_WIDE_VIEW, null)
         set(value) = prefs.edit().putString(KEY_WIDE_VIEW, value).apply()
 
+    /** 1.6.16: true the first time for [packageName], so the "plays full screen" note shows once per app. */
+    fun firstProtectedNote(packageName: String): Boolean {
+        val now = prefs.getStringSet(KEY_PROTECTED_NOTED, emptySet()).orEmpty()
+        if (packageName in now) return false
+        prefs.edit().putStringSet(KEY_PROTECTED_NOTED, now + packageName).apply()
+        return true
+    }
+
+    /** 1.6.16: apps seen protecting their screen ([com.hayeco.flipspaces.core.spatial.ProtectedApps]), one a line. */
+    var protectedApps: String?
+        get() = prefs.getString(KEY_PROTECTED_APPS, null)
+        set(value) = prefs.edit().putString(KEY_PROTECTED_APPS, value).apply()
+
     /**
      * 0.5.22: the packages whose own OVERRIDE_ANY_ORIENTATION_TO_USER state Pocket XR must still put back,
      * as [com.hayeco.flipspaces.core.spatial.WideViewOverride] text, so a crash or reboot leaves nothing behind.
@@ -483,19 +496,34 @@ class SpaceStore(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_AUTO_GLASSES_VIEW, value).apply()
 
     /**
-     * 1.2.8 (Discussion #24): the experimental VITURE reader ([com.hayeco.flipspaces.core.spatial.VitureImuProtocol]),
-     * off by default: it claims the glasses' HID interface and sends a command no VITURE glasses have taken from Pocket XR yet.
+     * 1.2.8 (Discussion #24): the experimental VITURE reader ([com.hayeco.flipspaces.core.spatial.VitureImuProtocol]).
+     * It was off by default: it claims the glasses' HID interface and sends a command no VITURE glasses had taken from
+     * Pocket XR yet.
      *
      * 1.2.12 (Discussion #24, third report): with nothing saved, on for the VITURE Beast and off on other models
      * ([com.hayeco.flipspaces.core.spatial.VitureDevices.headTrackingOn]). The switch saves on and off alike, under the
      * key it always had, so a Beast user who turned it off keeps it off.
+     *
+     * 1.6.20: on by default for the first generation as well (the Pro, the Luma, the Luma Pro), which [VitureGen1Protocol]
+     * reads: a VITURE Pro owner no longer has to turn the switch on by hand to have the glasses' axes read.
      */
     var vitureHeadTracking: Boolean
-        get() = com.hayeco.flipspaces.core.spatial.VitureDevices.headTrackingOn(
-            if (prefs.contains(KEY_VITURE_HEAD_TRACKING)) prefs.getBoolean(KEY_VITURE_HEAD_TRACKING, false) else null,
-            vitureProduct,
-        )
-        set(value) = prefs.edit().putBoolean(KEY_VITURE_HEAD_TRACKING, value).apply()
+        get() {
+            val saved = if (prefs.contains(KEY_VITURE_HEAD_TRACKING)) prefs.getBoolean(KEY_VITURE_HEAD_TRACKING, false) else null
+            // 1.6.29: an "off" saved before the first generation could be read at all was not a choice about a working switch
+            // — the page said "isn't supported yet" (11-24's log: a 35CA:101D left head locked after the old switch was
+            // turned off and forgotten). Until the switch is set by hand once, it is the default.
+            val stale = saved == false && !prefs.getBoolean(KEY_VITURE_SWITCH_ASKED, false) &&
+                com.hayeco.flipspaces.core.spatial.VitureGen1Protocol.isGen1(vitureProduct)
+            return com.hayeco.flipspaces.core.spatial.VitureDevices.headTrackingOn(
+                if (stale) null else saved,
+                vitureProduct,
+            )
+        }
+        set(value) = prefs.edit()
+            .putBoolean(KEY_VITURE_HEAD_TRACKING, value)
+            .putBoolean(KEY_VITURE_SWITCH_ASKED, true)
+            .apply()
 
     /**
      * 1.2.12: the USB product of the VITURE glasses plugged in, else of the last ones seen (null before any), so the
@@ -569,6 +597,21 @@ class SpaceStore(context: Context) {
         get() = prefs.getString(KEY_SIDE_BY_SIDE, null)
         set(value) = prefs.edit().putString(KEY_SIDE_BY_SIDE, value).apply()
 
+    /** 1.6.17: the apps whose windows get no AI 3D, as [com.hayeco.flipspaces.core.spatial.Depth3dApps] text. */
+    var depth3dOff: String?
+        get() = prefs.getString(KEY_DEPTH3D_OFF, null)
+        set(value) = prefs.edit().putString(KEY_DEPTH3D_OFF, value).apply()
+
+    /** 1.6.17: new notifications also float as cards in the view; on until the Notifications page turns it off. */
+    var noticeCards: Boolean
+        get() = prefs.getBoolean(KEY_NOTICE_CARDS, true)
+        set(value) = prefs.edit().putBoolean(KEY_NOTICE_CARDS, value).apply()
+
+    /** 1.6.17: the size each app's window opens at, as [com.hayeco.flipspaces.core.spatial.AppWindowSizes] text. */
+    var appWindowSizes: String?
+        get() = prefs.getString(KEY_APP_WINDOW_SIZES, null)
+        set(value) = prefs.edit().putString(KEY_APP_WINDOW_SIZES, value).apply()
+
     /** 1.2.3 (issue 59): each game's touch spots, as [com.hayeco.flipspaces.core.pointer.TouchSpotStore] text. */
     var touchSpots: String?
         get() = prefs.getString(KEY_TOUCH_SPOTS, null)
@@ -639,6 +682,30 @@ class SpaceStore(context: Context) {
     var snapWindows: Boolean
         get() = prefs.getBoolean(KEY_SNAP_WINDOWS, true)
         set(value) = prefs.edit().putBoolean(KEY_SNAP_WINDOWS, value).apply()
+
+    /**
+     * 1.6.15: AI 3D, the watched window's live 2D to 3D ([com.hayeco.flipspaces.core.spatial.Depth3d]): on by default,
+     * off from the Space's Control Center, with its strength, smoothing, detail and rate as steps.
+     */
+    var depth3dOn: Boolean
+        get() = prefs.getBoolean(KEY_DEPTH3D_ON, true)
+        set(value) = prefs.edit().putBoolean(KEY_DEPTH3D_ON, value).apply()
+
+    var depthStrengthLevel: Int
+        get() = prefs.getInt(KEY_DEPTH3D_STRENGTH, com.hayeco.flipspaces.core.spatial.Depth3d.DEFAULT_STRENGTH)
+        set(value) = prefs.edit().putInt(KEY_DEPTH3D_STRENGTH, value).apply()
+
+    var depthSmoothingLevel: Int
+        get() = prefs.getInt(KEY_DEPTH3D_SMOOTHING, com.hayeco.flipspaces.core.spatial.Depth3d.DEFAULT_SMOOTHING)
+        set(value) = prefs.edit().putInt(KEY_DEPTH3D_SMOOTHING, value).apply()
+
+    var depthDetailLevel: Int
+        get() = prefs.getInt(KEY_DEPTH3D_DETAIL, com.hayeco.flipspaces.core.spatial.Depth3d.DEFAULT_DETAIL)
+        set(value) = prefs.edit().putInt(KEY_DEPTH3D_DETAIL, value).apply()
+
+    var depthRateLevel: Int
+        get() = prefs.getInt(KEY_DEPTH3D_RATE, com.hayeco.flipspaces.core.spatial.Depth3d.DEFAULT_RATE)
+        set(value) = prefs.edit().putInt(KEY_DEPTH3D_RATE, value).apply()
 
     /**
      * 0.5.36: the trackpad cursor follows the head (on) or stays anchored in the room (off). Off by default since Mike
@@ -772,10 +839,15 @@ class SpaceStore(context: Context) {
         private const val KEY_HEAD_TRACKING = "head_tracking_1114"
         // 1.2.8's key, kept so a saved on or off carries over.
         private const val KEY_VITURE_HEAD_TRACKING = "viture_head_tracking"
+        /** 1.6.29: set the first time the switch is set by hand, so an old "off" from before it could work is ignored once. */
+        private const val KEY_VITURE_SWITCH_ASKED = "viture_head_tracking_asked_1629"
         private const val KEY_VITURE_PRODUCT = "viture_product_1212"
         private const val KEY_TOUCH_SPOTS = "touch_spots_123"
         private const val KEY_AIR_DISPLAY_MODE = "air_display_mode_123"
         private const val KEY_SIDE_BY_SIDE = "side_by_side_123"
+        private const val KEY_DEPTH3D_OFF = "depth3d_off_1617"
+        private const val KEY_NOTICE_CARDS = "notice_cards_1617"
+        private const val KEY_APP_WINDOW_SIZES = "app_window_sizes_1617"
         private const val KEY_SIDE_BY_SIDE_FLAT = "side_by_side_flat_123"
         private const val KEY_SWIPE_SCROLL = "swipe_scroll_156"
         private const val KEY_AUTO_GLASSES_VIEW = "auto_glasses_view_0565"
@@ -793,6 +865,11 @@ class SpaceStore(context: Context) {
         private const val KEY_PANELS_ON_VIRTUAL_DEVICE = "panels_on_virtual_device_0552"
         private const val KEY_GLASSES_SET_FRAME_CLOCK = "glasses_set_frame_clock_0554"
         private const val KEY_SNAP_WINDOWS = "snap_windows_0537"
+        private const val KEY_DEPTH3D_ON = "depth3d_on_1615"
+        private const val KEY_DEPTH3D_STRENGTH = "depth3d_strength_1615"
+        private const val KEY_DEPTH3D_SMOOTHING = "depth3d_smoothing_1615"
+        private const val KEY_DEPTH3D_DETAIL = "depth3d_detail_1615"
+        private const val KEY_DEPTH3D_RATE = "depth3d_rate_1615"
         private const val KEY_HEAD_SCROLL = "head_scroll_146"
         private const val KEY_NEW_INSTANCE = "new_instance_0537"
         private const val KEY_PRESETS = "window_presets_0537"
@@ -813,6 +890,8 @@ class SpaceStore(context: Context) {
         private const val KEY_LATE_DRAW = "late_draw"
         private const val KEY_GLASSES_WARP = "glasses_warp_beta"
         private const val KEY_WIDE_VIEW = "broad_view_apps"
+        private const val KEY_PROTECTED_APPS = "protected_apps_1616"
+        private const val KEY_PROTECTED_NOTED = "protected_noted_1616"
         private const val KEY_WIDE_VIEW_OVERRIDE = "broad_view_override_pending"
         private const val KEY_APP_DENSITY = "app_density"
         private const val KEY_APP_TEXT_SIZE = "app_text_size_123"

@@ -769,6 +769,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         lateWarp.reset()
         // 0.5.61: and the edge fade's program.
         edgeFadeGl.forget()
+        // 1.6.15: the depth pass's framebuffer and textures went with the old context (the model stays).
+        depth3d.forget()
         GlKit.init()
         // 0.5.56: which apps play media, for the windows' rates.
         PlayingMedia.start(context)
@@ -788,6 +790,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         info = LabelTexture(1024, 448)
         edgeHintLabel = LabelTexture(1024, 96)
         homeTexture = LabelTexture(192, 192)
+        // 1.6.17: one card per notification the view shows at once ([com.hayeco.flipspaces.core.spatial.NoticeCards]).
+        noticeTex = Array(com.hayeco.flipspaces.core.spatial.NoticeCards.MAX) { CardTexture(NoticePainter.W, NoticePainter.H) }
         capReopened()
         layout.panels.forEach { panels[it.id] = PanelGl(it, frames!!, wideView.isOn(it.packageName), appDensity.smallestDp(it.packageName), appTextSize.percent(it.packageName), readable) }
         // Unreleased (John Davis: no Text size in the Menu after clicking a window): the window focused in the Space before
@@ -819,6 +823,41 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     /** 0.5.68: the developer Space snapshot, both eyes to a PNG on request ([SpaceCapture]). */
     private val snapshot = SpaceCapture(context)
+
+    /** 1.6.15: live 2D to 3D for the watched window ([PanelDepth]: the model, its worker and the depth texture). */
+    private val depth3d = PanelDepth(context)
+
+    /** 1.6.17: the apps whose windows get no AI 3D ([com.hayeco.flipspaces.core.spatial.Depth3dApps]). */
+    private val depthApps = com.hayeco.flipspaces.core.spatial.Depth3dApps(store.depth3dOff)
+
+    /** 1.6.17: the phone's new notifications as cards in the view ([com.hayeco.flipspaces.core.spatial.NoticeCards]). */
+    private val notices = com.hayeco.flipspaces.core.spatial.NoticeCards()
+
+    /** 1.6.17: one texture per card, made with the GL context ([CardTexture]). */
+    private var noticeTex: Array<CardTexture>? = null
+
+    /** 1.6.17: the notifications version last fed in, so a change is read once. */
+    private var noticesVersion = -1L
+
+    /** 1.6.17: notifications posted before the Space opened are not cards: turning the glasses on must not replay the day. */
+    private val noticesSinceMs = System.currentTimeMillis()
+
+    /** 1.6.17: the size each app's window was last put at, so it opens that way ([com.hayeco.flipspaces.core.spatial.AppWindowSizes]). */
+    private val appSizes = com.hayeco.flipspaces.core.spatial.AppWindowSizes(store.appWindowSizes)
+
+    /** 1.6.15: the window [PanelDepth] is working on, so the eye passes warp exactly the window it has a map for. */
+    private var depthPanelId = -1
+    /** 1.6.26: the window the "AI 3D is off: side by side is on" line was last written for. */
+    private var sbsSkipLogged = -1
+
+    // 1.6.16: AI 3D's power and heat guard ([com.hayeco.flipspaces.core.spatial.DepthGuard]). The picture's copy count
+    // for [depthStillId], when it last changed, and the hold last logged, so a still window or a hot phone makes no maps.
+    private var depthStillId = -1
+    private var depthCopies = -1
+    private var depthCopyAtMs = 0L
+    private var depthHold = ""
+    private var depthFadeSeen = -1L
+    private var depthDetailSeen = -1
 
     /** 0.5.99: the Space records itself (the left eye, to an MP4), when asked ([SpaceSession.recordWanted]). */
     private val recorder = SpaceRecorder(context, "the Space")
@@ -872,10 +911,30 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         for (d in gpuWatcher.take<FrameTag>()) frameFinished(d.tag, d.doneNs)
     }
 
+    /**
+     * 1.6.25: the last 120 frames' deadlines, so the depth maps come at half rate while the Space is missing them: with a
+     * video and AI 3D on, the inference's four threads took a frame's CPU from 7 to 13 ms and 60 fps fell to 41 (measured
+     * on the Edge S30, 1.6.24). A steady picture is worth more than the extra depth updates.
+     */
+    private val frameMisses = BooleanArray(120)
+    private var frameMissAt = 0
+    private var frameMissSeen = 0
+
+    /** 1.6.25: more than one frame in sixty missed its deadline, over the last 120 frames. */
+    private fun framesStruggling(): Boolean {
+        if (frameMissSeen < 60) return false
+        var missed = 0
+        for (m in frameMisses) if (m) missed++
+        return missed * 60 > frameMissSeen
+    }
+
     private fun frameFinished(tag: FrameTag, doneNs: Long) {
         late.drawn(tag.plan, tag.poseNs, doneNs)
         val missed = doneNs > tag.plan.deadlineNs + tag.plan.depth * tag.plan.periodNs
         refreshPacing.frame(tag.plan.vsyncNs, tag.plan.periodNs, missed)
+        frameMisses[frameMissAt] = missed
+        frameMissAt = (frameMissAt + 1) % frameMisses.size
+        if (frameMissSeen < frameMisses.size) frameMissSeen++
     }
 
     /** 0.5.18: the CPU time of the frame's first call on the window (its glClear), where the window buffer is dequeued, ms. */
@@ -1092,6 +1151,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
         val start = System.nanoTime()
         val nowMs = SystemClock.uptimeMillis()
+        // 1.6.15: the watched window's picture goes to the depth model (at most as often as AI 3D's rate).
+        refreshDepth(nowMs)
         // 0.5.25: the glasses' delay for this mode, the 60 Hz scan's half added in side by side.
         val glassesMs = glassesDelayMs()
         pacer.extraMs = glassesMs.toFloat()
@@ -1599,12 +1660,93 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 com.hayeco.flipspaces.core.spatial.SpaceLayer.DELAY_CHECK -> drawDelayCheck(viewProj, head)
                 com.hayeco.flipspaces.core.spatial.SpaceLayer.LEVEL_CHECK -> drawLevelCheck(eyeShift?.let { projection * it } ?: projection)
                 com.hayeco.flipspaces.core.spatial.SpaceLayer.EDGE_HINT -> drawEdgeHint(viewProj, head, hint)
+                com.hayeco.flipspaces.core.spatial.SpaceLayer.NOTICE -> drawNotices(viewProj, nowMs)
                 com.hayeco.flipspaces.core.spatial.SpaceLayer.CURSOR -> drawCursor(head, viewProj)
             }
         }
         eyePass = 0
         rowFix = null
         eyeOffset = Vec3.ZERO
+    }
+
+    /**
+     * 1.6.15: gives [PanelDepth] the watched window's picture, at the steps its settings are on. Only in stereo, where
+     * the eye passes can shift it apart: the focused window, else the one nearest in front with a picture. A window in
+     * the glasses' own side by side mode is already two pictures and is left alone. Off with AI 3D.
+     *
+     * 1.6.16: a map only has to follow the picture, so a window whose picture has been still for
+     * [com.hayeco.flipspaces.core.spatial.DepthGuard.STILL_MS] keeps the map it has (the warp keeps using it), and a hot
+     * phone keeps it too: half as often from moderate heat, not at all from severe. A step changed on the AI 3D page
+     * asks for a fresh map at once, since the detail shows in a new one (1.6.20: the fade is applied when a map arrives).
+     */
+    private fun refreshDepth(nowMs: Long) {
+        if (!store.depth3dOn) {
+            // 1.6.16: switched back on, the first map is made at once however still the picture was meanwhile.
+            depthStillId = -1
+            return
+        }
+        if (!GlKit.warpSupported || eyes.size < 2 || ultrawide || viewport.surfaceWidth <= 0) return
+        val id = focusedPanelId ?: layout.drawOrder().lastOrNull()?.id ?: return
+        val p = panels[id] ?: return
+        if (depthApps.isOff(p.panel.packageName)) return
+        if (!p.hasFrame || p.streamLive) return
+        if (sideBySide.isOn(p.panel.packageName)) {
+            // 1.6.26: it used to return without a word, and 红果免费短剧 with side by side left on looked like AI 3D working
+            // badly (one half per eye). Say why, once per window.
+            if (sbsSkipLogged != id) {
+                sbsSkipLogged = id
+                Log.i(PANEL_TAG, "AI 3D is off for ${p.panel.label}: side by side 3D is on for ${p.panel.packageName} (turn AI 3D off and on to clear it)")
+            }
+            return
+        }
+        val t = p.drawn.texture
+        if (t.id == 0 || t.width <= 0 || t.height <= 0) return
+        val fade = com.hayeco.flipspaces.core.spatial.Depth3d.fadeMs(store.depthSmoothingLevel)
+        val detail = com.hayeco.flipspaces.core.spatial.Depth3d.longSide(store.depthDetailLevel)
+        if (id != depthStillId || p.copiesSeen != depthCopies) {
+            depthStillId = id
+            depthCopies = p.copiesSeen
+            depthCopyAtMs = nowMs
+        }
+        if (fade != depthFadeSeen || detail != depthDetailSeen) {
+            depthFadeSeen = fade
+            depthDetailSeen = detail
+            depthCopyAtMs = nowMs
+        }
+        val reason = com.hayeco.flipspaces.core.spatial.DepthGuard.holdReason(thermalStatus, nowMs - depthCopyAtMs)
+        if (reason != null) {
+            if (depthHold != reason) {
+                depthHold = reason
+                Log.i(tag, "AI 3D holds the map: $reason (the warp keeps the last one)")
+            }
+            return
+        }
+        if (depthHold.isNotEmpty()) {
+            depthHold = ""
+            Log.i(tag, "AI 3D makes maps again")
+        }
+        depthPanelId = id
+        // 1.6.25: twice the period (half the rate) while the renderer is missing frames; it comes back by itself when the
+        // 120-frame window is clean again.
+        val load = if (framesStruggling()) 2L else 1L
+        depth3d.params = PanelDepth.Params(
+            fadeMs = fade,
+            longSide = detail,
+            periodMs = load * com.hayeco.flipspaces.core.spatial.DepthGuard.periodMs(
+                com.hayeco.flipspaces.core.spatial.Depth3d.periodMs(store.depthRateLevel),
+                thermalStatus,
+            ),
+            // 1.6.35: the model's own size follows the detail step too, so "Fast" is a rate step as well as a sharpness one.
+            modelW = com.hayeco.flipspaces.core.spatial.Depth3d.modelW(store.depthDetailLevel),
+            modelH = com.hayeco.flipspaces.core.spatial.Depth3d.modelH(store.depthDetailLevel),
+        )
+        depth3d.refresh(id, t.id, t.width, t.height, viewport.surfaceWidth, viewport.surfaceHeight, nowMs)
+    }
+
+    /** 1.6.17: the watched window's app, for the AI 3D page's "this app" switch (null when no window has one). */
+    private fun depthApp(): String? {
+        val id = focusedPanelId ?: layout.drawOrder().lastOrNull()?.id ?: return null
+        return panels[id]?.panel?.packageName?.takeIf { it.isNotEmpty() }
     }
 
     /** 0.5.26: the eye pass's projection, view and eye offset, for [comfortViewProj]. */
@@ -2766,11 +2908,19 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         handsAvailable = store.model.camera || com.hayeco.flipspaces.hands.GlassesCameraProvider.status.value !is com.hayeco.flipspaces.core.hands.ProviderStatus.Unavailable,
         cursorFollowsHead = store.cursorFollowsHead,
         snap = store.snapWindows,
+        depth3d = store.depth3dOn,
+        depthStrength = store.depthStrengthLevel,
+        depthSmoothing = store.depthSmoothingLevel,
+        depthDetail = store.depthDetailLevel,
+        depthRate = store.depthRateLevel,
+        // 1.6.17: AI 3D for the focused window's app (null: no app to name, the AI 3D page leaves the row out).
+        depthAppOff = depthApp()?.let { depthApps.isOff(it) },
         cursorSpeed = SpaceSession.padCursorSpeed,
         presets = presetsCache.map { it.name },
         page = controls.page,
         notes = com.hayeco.flipspaces.phone.PhoneNotifications.rows,
         noteAccess = noteAccess(),
+        noteCards = store.noticeCards,
         wifi = com.hayeco.flipspaces.phone.PhoneConnections.wifi,
         bt = com.hayeco.flipspaces.phone.PhoneConnections.bt,
         minute = System.currentTimeMillis() / 60_000L,
@@ -2858,6 +3008,47 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             com.hayeco.flipspaces.core.spatial.ControlCenterAction.ToggleSpatialMouse -> SpaceSession.padRequests.add(SpaceSession.PadRequest.ToggleSpatialMouse)
             com.hayeco.flipspaces.core.spatial.ControlCenterAction.ToggleHands -> SpaceSession.padRequests.add(SpaceSession.PadRequest.ToggleHands)
             is com.hayeco.flipspaces.core.spatial.ControlCenterAction.Speed -> SpaceSession.padRequests.add(SpaceSession.PadRequest.Speed(action.delta))
+            // 1.6.15: AI 3D on or off, and its steps ([com.hayeco.flipspaces.core.spatial.Depth3d]).
+            com.hayeco.flipspaces.core.spatial.ControlCenterAction.ToggleDepth3d -> {
+                store.depth3dOn = !store.depth3dOn
+                Log.i(PANEL_TAG, "AI 3D ${if (store.depth3dOn) "on" else "off"}")
+                if (store.depth3dOn) {
+                    // 1.6.26: side by side and AI 3D cannot both own a picture. SBS had been left on for 红果免费短剧 (a 2D
+                    // video), so AI 3D was skipped without a word and the video showed one half per eye: cut edges and a
+                    // double image. Turning AI 3D on clears SBS for the focused window's app.
+                    focusedPanelId?.let { panels[it] }?.let { p ->
+                        if (sideBySide.isOn(p.panel.packageName)) {
+                            sideBySide.set(p.panel.packageName, false)
+                            store.sideBySide = sideBySide.encode()
+                            Log.i(PANEL_TAG, "side by side 3D off for ${p.panel.packageName}: AI 3D now makes the depth")
+                        }
+                    }
+                    wantDepthStereo("AI 3D turned on")
+                }
+            }
+            is com.hayeco.flipspaces.core.spatial.ControlCenterAction.DepthStrength ->
+                store.depthStrengthLevel = (store.depthStrengthLevel + action.delta).coerceIn(0, com.hayeco.flipspaces.core.spatial.Depth3d.strengthLevels().last)
+            is com.hayeco.flipspaces.core.spatial.ControlCenterAction.DepthSmoothing ->
+                store.depthSmoothingLevel = (store.depthSmoothingLevel + action.delta).coerceIn(0, com.hayeco.flipspaces.core.spatial.Depth3d.smoothingLevels().last)
+            is com.hayeco.flipspaces.core.spatial.ControlCenterAction.DepthDetail ->
+                store.depthDetailLevel = (store.depthDetailLevel + action.delta).coerceIn(0, com.hayeco.flipspaces.core.spatial.Depth3d.detailLevels().last)
+            is com.hayeco.flipspaces.core.spatial.ControlCenterAction.DepthRate ->
+                store.depthRateLevel = (store.depthRateLevel + action.delta).coerceIn(0, com.hayeco.flipspaces.core.spatial.Depth3d.rateLevels().last)
+            // 1.6.17: AI 3D off (or back on) for the focused window's app alone.
+            com.hayeco.flipspaces.core.spatial.ControlCenterAction.ToggleDepthApp -> {
+                val pkg = depthApp() ?: return
+                val off = !depthApps.isOff(pkg)
+                depthApps.set(pkg, off)
+                store.depth3dOff = depthApps.encode()
+                depthStillId = -1
+                Log.i(PANEL_TAG, "AI 3D ${if (off) "off" else "on"} for $pkg")
+            }
+            // 1.6.17: the notification cards in the view on or off.
+            com.hayeco.flipspaces.core.spatial.ControlCenterAction.ToggleNoteCards -> {
+                store.noticeCards = !store.noticeCards
+                if (!store.noticeCards) notices.clear()
+                Log.i(PANEL_TAG, "notification cards ${if (store.noticeCards) "on" else "off"}")
+            }
             com.hayeco.flipspaces.core.spatial.ControlCenterAction.ToggleCursorFollowsHead -> store.cursorFollowsHead = !store.cursorFollowsHead
             com.hayeco.flipspaces.core.spatial.ControlCenterAction.ToggleSnap -> store.snapWindows = !store.snapWindows
             is com.hayeco.flipspaces.core.spatial.ControlCenterAction.OpenPreset -> presetsCache.getOrNull(action.index)?.let { openPreset(it) }
@@ -2873,9 +3064,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             }
             is com.hayeco.flipspaces.core.spatial.ControlCenterAction.Page -> com.hayeco.flipspaces.phone.PhoneConnections.refresh(context)
             is com.hayeco.flipspaces.core.spatial.ControlCenterAction.TogglePower -> {
-                val wifiPage = action.page == com.hayeco.flipspaces.core.spatial.ControlPage.WIFI
-                val on = if (wifiPage) com.hayeco.flipspaces.phone.PhoneConnections.wifi.enabled else com.hayeco.flipspaces.phone.PhoneConnections.bt.enabled
-                phoneTask("${action.page.title} ${if (on) "off" else "on"}", str(if (on) R.string.space_task_power_off else R.string.space_task_power_on, action.page.title)) { com.hayeco.flipspaces.phone.PhoneConnections.setPower(context, wifiPage, !on) }
+                if (action.page == com.hayeco.flipspaces.core.spatial.ControlPage.DEPTH) {
+                    // 1.6.15: the AI 3D page's switch is the same one as the title's pill.
+                    store.depth3dOn = !store.depth3dOn
+                    Log.i(PANEL_TAG, "AI 3D ${if (store.depth3dOn) "on" else "off"} (page)")
+                    if (store.depth3dOn) wantDepthStereo("AI 3D turned on")
+                } else {
+                    val wifiPage = action.page == com.hayeco.flipspaces.core.spatial.ControlPage.WIFI
+                    val on = if (wifiPage) com.hayeco.flipspaces.phone.PhoneConnections.wifi.enabled else com.hayeco.flipspaces.phone.PhoneConnections.bt.enabled
+                    phoneTask("${action.page.title} ${if (on) "off" else "on"}", str(if (on) R.string.space_task_power_off else R.string.space_task_power_on, action.page.title)) { com.hayeco.flipspaces.phone.PhoneConnections.setPower(context, wifiPage, !on) }
+                }
             }
             is com.hayeco.flipspaces.core.spatial.ControlCenterAction.OpenNote -> openNoteApp(action.key)
             is com.hayeco.flipspaces.core.spatial.ControlCenterAction.DismissNote -> com.hayeco.flipspaces.phone.PhoneNotifications.dismiss(action.key)
@@ -3376,6 +3574,17 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     /**
+     * 1.6.15: AI 3D needs the glasses' stereo view for its two shifted passes. Turning it on asks for 3D side by side the
+     * way Side by side 3D does, rather than making the user switch the glasses themselves; in Steady mode's Ultrawide
+     * canvas there are no eyes, so nothing is asked.
+     */
+    private fun wantDepthStereo(why: String) {
+        if (ultrawide || store.view == com.hayeco.flipspaces.core.spatial.GlassesView.SBS_3D) return
+        SpaceActivity.alive()?.let { a -> a.runOnUiThread { a.want3d(why) } }
+        airTo3d()
+    }
+
+    /**
      * 1.2.3 (issue 58): on Air glasses, 3D side by side through the Menu's Air display mode switch, only while the user has
      * that untested switch on ([com.hayeco.flipspaces.core.spatial.AirDisplayMode]); otherwise the glasses' own button.
      */
@@ -3692,7 +3901,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         for (p in panels.values) {
             val id = p.panel.id
             val panel = layout.panels.firstOrNull { it.id == id } ?: p.panel
-            val inUse = held == id || pointer.hoverOn(id) != null || pointer.grabOn(id) != null ||
+            // 1.6.23: the focused window is the one being watched, even when the gaze is a little off it or the app did
+            // not say it plays video: it stayed at 30 Hz a second after the gaze left it, which read as a stutter.
+            val inUse = id == focusedPanelId || held == id || pointer.hoverOn(id) != null || pointer.grabOn(id) != null ||
                 com.hayeco.flipspaces.core.spatial.PanelHitTester.hit(gaze, panel) != null
             val playing = p.panel.packageName in video || appDensity.isVideo(p.panel.packageName)
             val r = panelRates.rate(id, inUse, playing, nowMs)
@@ -3862,11 +4073,44 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         loggedThermal = status
     }
 
+    /** 1.6.16: apps that protect their video ([com.hayeco.flipspaces.core.spatial.ProtectedApps]). */
+    private val protectedApps = com.hayeco.flipspaces.core.spatial.ProtectedApps(store.protectedApps)
+
+    /**
+     * 1.6.16 (Crr66): [app] full screen on the glasses' own display, the only place protected video shows. The Space
+     * steps aside: it leaves its Presentation, stops drawing, and hands the pointer to the app until it closes
+     * ([SpaceActivity.handPointerToDexWindow]). A note on the phone the first time says why. UI work on the UI thread.
+     */
+    private fun openProtectedFullScreen(app: AppEntry, why: String) {
+        val activity = context as? SpaceActivity ?: return
+        val display = spaceDisplayId
+        Log.i(PANEL_TAG, "${app.label}: full screen on display $display, as it protects its video ($why)")
+        activity.runOnUiThread {
+            activity.leavePresentation("${app.label} full screen")
+            val failed = AppLauncher.openAppFullscreen(activity, app, display)
+            if (failed != null) {
+                problem = str(R.string.space_problem_dex, app.label, failed.message.toString())
+                return@runOnUiThread
+            }
+            activity.handPointerToDexWindow(app.packageName, app.label, pauseSpace = true)
+            if (store.firstProtectedNote(app.packageName)) {
+                android.widget.Toast.makeText(activity.applicationContext, activity.getString(R.string.protected_full_screen, app.label), android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     /** Opens a protected panel's app as a DeX window on the glasses and drops the panel. */
     private fun openInDex(p: PanelGl) {
         val activity = context as? android.app.Activity ?: return
         val app = AppEntry(p.panel.label, p.panel.packageName, p.panel.activityName)
         val display = spaceDisplayId
+        // 1.6.16: remembered, so next time it opens full screen at once; and full screen now as well.
+        if (protectedApps.remember(app.packageName)) store.protectedApps = protectedApps.encode()
+        if (activity is SpaceActivity) {
+            removePanel(p.panel.id)
+            openProtectedFullScreen(app, "its window turned black (protected content)")
+            return
+        }
         Log.i(PANEL_TAG, "panel ${p.panel.id} ${app.label}: open as a DeX window on display $display (protected content)")
         activity.runOnUiThread {
             // 1.6.13: a DeX window would open under a Space drawn in a Presentation (Crr66's Netflix on Android 13).
@@ -4055,6 +4299,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // 0.5.8: the quad follows every frame of a stretch or corner drag; its display follows
         // through the gate while it goes on (live), and once more at the release's commit.
         if (commit) store.saveLayout(next)
+        // 1.6.17: the size each app's window is at is remembered, so the app opens that way next time. Immersive's own
+        // enlarged copies are not what the user chose, so they are left out.
+        if (commit && !immersive.active) {
+            var changed = false
+            for (p in next.panels) {
+                if (p.packageName.isEmpty()) continue
+                if (appSizes.note(p.packageName, p.widthDeg, p.heightDeg, p.distanceM)) changed = true
+            }
+            if (changed) store.appWindowSizes = appSizes.encode()
+        }
         for (p in panels.values) {
             if (!commit && p.displayId == null) continue
             // 0.5.21: the app's own size in the window's shape, with Wide view's
@@ -4215,6 +4469,12 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * around the heading (the phone list and the glasses dock, as before 0.4.0).
      */
     private fun addApp(app: AppEntry, inFrontOfGaze: Boolean, at: Pair<Float, Float>? = null) {
+        // 1.6.16: an app that protects its video opens full screen on the glasses, not in a window it would turn black.
+        if (protectedApps.isProtected(app.packageName) && com.hayeco.flipspaces.pcscreen.PcScreenSlots.slotOf(app.activityName) < 0) {
+            launcher.clearSearch()
+            openProtectedFullScreen(app, "opened from the launcher")
+            return
+        }
         // 0.5.25 (Mike: the Android XR launcher): from the launcher, where the launcher was ([at]), fading in.
         if (at != null) windowOpenMs[-1] = SystemClock.uptimeMillis()
         // 0.5.21: an app that already has a window gets that one back, in
@@ -4250,9 +4510,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             problem = str(R.string.space_problem_six_panels)
             return
         }
-        setLayout(added.first, commit = true)
-        windowOpenMs.remove(-1)?.let { windowOpenMs[added.second.id] = it }
-        panels[added.second.id] = PanelGl(added.second, frames ?: return, wideView.isOn(app.packageName), appDensity.smallestDp(app.packageName), appTextSize.percent(app.packageName), readable)
+        // 1.6.17: an app whose window was resized before opens at that size again; its place is still in front of the gaze.
+        var next = added.first
+        var panel = added.second
+        appSizes.of(app.packageName)?.let { kept ->
+            panel = panel.copy(widthDeg = kept.widthDeg, heightDeg = kept.heightDeg, distanceM = kept.distanceM)
+            next = next.replace(panel)
+        }
+        setLayout(next, commit = true)
+        windowOpenMs.remove(-1)?.let { windowOpenMs[panel.id] = it }
+        panels[panel.id] = PanelGl(panel, frames ?: return, wideView.isOn(app.packageName), appDensity.smallestDp(app.packageName), appTextSize.percent(app.packageName), readable)
         store.recents = launcher.noteOpened(app)
         // An app opened: the search is done with, wherever the app was opened from.
         launcher.clearSearch()
@@ -4464,6 +4731,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         synchronized(override) { override.sweep(emptySet(), "the Space ended") }.forEach { runOverride(it, null) }
         launcherGl.stop()
         snapshot.stop()
+        // 1.6.15: the depth worker ends with the Space (its model is closed on the way out).
+        depth3d.release()
         PlayingMedia.stop()
         watchdog?.stop()
         watchdog = null
@@ -4642,7 +4911,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     drawOn(PanelCurve.rect(panel, box[0] + 0.01f, box[1] + 0.01f, box[0] + 0.45f, box[1] + 0.07f), viewProj, p.statsTex.id, windowAlpha)
                 }
             } else {
-                drawOn(body, viewProj, d.texture.id, a, matrixFor(d), footprint = !mips && store.footprintFilter, round = bodyRounding(panel, p, windowAlpha))
+                // 1.6.15 (AI 3D): the watched window's picture, each eye shifted by its depth (none while the window is
+                // the glasses' own side by side picture, or its two eyes have no offset: a flat 2D mode).
+                // 1.6.20: the map before this one too, so a new map fades in instead of stepping.
+                val warp = if (store.depth3dOn && !sbs && eyeOffset.x != 0f && panel.id == depthPanelId && !depthApps.isOff(panel.packageName)) depth3d.map(panel.id, nowMs) else null
+                drawOn(
+                    body, viewProj, d.texture.id, a, matrixFor(d), footprint = !mips && store.footprintFilter, round = bodyRounding(panel, p, windowAlpha),
+                    depth = warp?.cur ?: 0, warpK = com.hayeco.flipspaces.core.spatial.Depth3d.strength(store.depthStrengthLevel),
+                    eyeSign = if (eyeOffset.x < 0f) -1f else 1f,
+                    depthPrev = warp?.prev ?: 0, depthMix = warp?.mix ?: 1f, depthDisp = warp?.disp ?: 0,
+                )
             }
             if (firstEye) checkProtected(p, nowMs)
             p.offer?.takeIf { card == null }?.let { offer ->
@@ -5199,11 +5477,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val zh = (zone.bottom - zone.top + 2f * pad)
         val radiusPx = when (zone.item) {
             com.hayeco.flipspaces.core.spatial.ControlItem.Close, com.hayeco.flipspaces.core.spatial.ControlItem.SpeedDown,
-            com.hayeco.flipspaces.core.spatial.ControlItem.SpeedUp, com.hayeco.flipspaces.core.spatial.ControlItem.PageBack -> minOf(zw, zh) / 2f
+            com.hayeco.flipspaces.core.spatial.ControlItem.SpeedUp, com.hayeco.flipspaces.core.spatial.ControlItem.PageBack,
+            com.hayeco.flipspaces.core.spatial.ControlItem.DepthStrengthDown, com.hayeco.flipspaces.core.spatial.ControlItem.DepthStrengthUp,
+            com.hayeco.flipspaces.core.spatial.ControlItem.DepthSmoothingDown, com.hayeco.flipspaces.core.spatial.ControlItem.DepthSmoothingUp,
+            com.hayeco.flipspaces.core.spatial.ControlItem.DepthDetailDown, com.hayeco.flipspaces.core.spatial.ControlItem.DepthDetailUp,
+            com.hayeco.flipspaces.core.spatial.ControlItem.DepthRateDown, com.hayeco.flipspaces.core.spatial.ControlItem.DepthRateUp -> minOf(zw, zh) / 2f
             com.hayeco.flipspaces.core.spatial.ControlItem.Recentre, com.hayeco.flipspaces.core.spatial.ControlItem.Power,
             com.hayeco.flipspaces.core.spatial.ControlItem.NotesGrant, com.hayeco.flipspaces.core.spatial.ControlItem.BtGrant,
             com.hayeco.flipspaces.core.spatial.ControlItem.WifiAdd, com.hayeco.flipspaces.core.spatial.ControlItem.BtPair,
-            com.hayeco.flipspaces.core.spatial.ControlItem.NotesClearAll -> zh / 2f
+            com.hayeco.flipspaces.core.spatial.ControlItem.NotesClearAll,
+            com.hayeco.flipspaces.core.spatial.ControlItem.Depth3d, com.hayeco.flipspaces.core.spatial.ControlItem.DepthTune -> zh / 2f
             else -> 30f
         }
         val r = lift(PanelCurve.rect(shown, u0, v0, u1, v1), CONTROL_LIFT * hotV)
@@ -5306,6 +5589,49 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    /**
+     * 1.6.17: the phone's new notifications as glass cards above the view
+     * ([com.hayeco.flipspaces.core.spatial.NoticeCards]): they sit at the gaze, so a card is read whatever way the user
+     * turns, stack upward newest first, and fade by themselves. Off with the Notifications page's switch.
+     */
+    private fun drawNotices(viewProj: Mat4, nowMs: Long) {
+        val version = com.hayeco.flipspaces.phone.PhoneNotifications.version
+        if (version != noticesVersion) {
+            noticesVersion = version
+            if (store.noticeCards) notices.feed(com.hayeco.flipspaces.phone.PhoneNotifications.rows, noticesSinceMs, nowMs)
+        }
+        if (!store.noticeCards) return
+        val up = notices.visible(nowMs)
+        if (up.isEmpty()) return
+        val texs = noticeTex ?: return
+        val (yaw, pitch) = gaze()
+        // 1.6.47: at most two cards, starting 4.5 degrees above the gaze and 7 degrees apart. The old 15 degrees was
+        // outside the glasses' vertical field of view (about 11 degrees each way on a 46-degree diagonal 16:9): a card
+        // sat just past the rim and, head-locked as it is, followed the head out of view — "a card I can only see one
+        // edge of, and turning does not help".
+        up.take(2).forEachIndexed { i, n ->
+            val tex = texs.getOrNull(i) ?: return@forEachIndexed
+            val icon = com.hayeco.flipspaces.phone.PhoneNotifications.icon(context, n.pkg)
+            val row = com.hayeco.flipspaces.core.spatial.NoteRow(n.key, n.app, n.pkg, n.title, n.text, 0L, clearable = false)
+            tex.set(n.key + "\u0000" + n.title + "\u0000" + n.text + "\u0000" + System.identityHashCode(icon)) { c ->
+                NoticePainter.paint(c, row, icon)
+            }
+            // 1.6.47: above the gaze: 4.5 degrees up, each further card 7 degrees higher, at arm's length plus a little.
+            val card = SpacePanel(
+                8_000 + i,
+                n.app,
+                n.pkg,
+                "",
+                yawDeg = yaw,
+                pitchDeg = pitch + 4.5f + i * 7f,
+                distanceM = 1.4f,
+                widthDeg = 34f,
+                heightDeg = 8.5f,
+            )
+            drawLabel(tex.id, viewProj * card.model(), notices.alpha(n, nowMs))
+        }
+    }
+
     private fun drawInfo(viewProj: Mat4, nowMs: Long) {
         val tex = info ?: return
         // 0.5.30 (Mike: remove the grey debug block at the bottom of the view): off unless Developer on the Menu turns it on.
@@ -5316,7 +5642,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         if (!infoShown) return
         if (nowMs - (infoUpdatedMs) > 500) {
             infoUpdatedMs = nowMs
-            tex.set(infoLines(), Look.GLASS, Look.INK_2, 26f)
+            tex.set(infoLines(nowMs), Look.GLASS, Look.INK_2, 26f)
         }
         drawLabel(tex.id, viewProj * infoPanel.model(), 0.95f)
     }
@@ -5325,7 +5651,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var infoCheckedMs = Long.MIN_VALUE / 2
     private var infoShown = false
 
-    private fun infoLines(): List<String> = buildList {
+    private fun infoLines(nowMs: Long): List<String> = buildList {
         add(str(R.string.space_info_mode, mode?.mode?.label ?: str(R.string.space_info_starting)))
         add(str(R.string.space_info_head_tracking, HeadTracker.status.value.summary))
         add(str(R.string.space_info_panels, layout.panels.size, shizuku.label))
@@ -5333,7 +5659,44 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         add(str(R.string.space_info_black_panel))
         add(str(R.string.space_info_in_view, inView, layout.panels.size, ThermalGuard.label(thermalStatus), ThermalGuard.panelFps(thermalStatus, false), ThermalGuard.panelFps(thermalStatus, true)))
         perf.last?.let { add("Perf: ${it.line()}") }
+        depthLine(nowMs)?.let { add(it) }
+        batteryLine(nowMs)?.let { add(it) }
         problem?.let { add(str(R.string.space_info_last_problem, it)) }
+    }
+
+    /**
+     * 1.6.16: AI 3D's line for the Developer info block: a map's time and rate, and the hold when there is one (a still
+     * window, or heat: [com.hayeco.flipspaces.core.spatial.DepthGuard]). Null with AI 3D off.
+     */
+    private fun depthLine(nowMs: Long): String? {
+        if (!store.depth3dOn) return null
+        val period = com.hayeco.flipspaces.core.spatial.DepthGuard.periodMs(
+            com.hayeco.flipspaces.core.spatial.Depth3d.periodMs(store.depthRateLevel),
+            thermalStatus,
+        )
+        val held = com.hayeco.flipspaces.core.spatial.DepthGuard.holdReason(thermalStatus, nowMs - depthCopyAtMs)
+        val ms = depth3d.lastMs.toInt()
+        return "AI 3D: " + (if (ms > 0) "$ms ms a map" else "no map yet") + ", ${1000 / period} Hz" +
+            (held?.let { ", held ($it)" } ?: "")
+    }
+
+    /** 1.6.16: battery level and temperature for the info block, read at most twice a second. */
+    private var batteryLineAtMs = 0L
+    private var batteryLineText = ""
+
+    private fun batteryLine(nowMs: Long): String? {
+        if (nowMs - batteryLineAtMs < 500) return batteryLineText.ifEmpty { null }
+        batteryLineAtMs = nowMs
+        val i = runCatching {
+            context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        val level = i?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = i?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val temp = i?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+        batteryLineText = if (level >= 0 && scale > 0 && temp != Int.MIN_VALUE) {
+            "Battery: ${level * 100 / scale} %, ${String.format(java.util.Locale.ROOT, "%.1f", temp / 10f)} C"
+        } else ""
+        return batteryLineText.ifEmpty { null }
     }
 
     /**
@@ -5643,7 +6006,12 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private fun drawLabel(texture: Int, mvp: Mat4, alpha: Float) = drawTexture(texture, mvp, alpha, GlKit.FLIP_Y)
 
     /** 0.5.13: [footprint] draws through the four-tap footprint filter (panel pictures at about 1.4 texels a pixel). */
-    private fun drawTexture(texture: Int, mvp: Mat4, alpha: Float, texMatrix: FloatArray, footprint: Boolean = false, shape: PanelCurve.Rect? = null, round: Rounding? = null) {
+    private fun drawTexture(
+        texture: Int, mvp: Mat4, alpha: Float, texMatrix: FloatArray, footprint: Boolean = false,
+        shape: PanelCurve.Rect? = null, round: Rounding? = null,
+        depth: Int = 0, warpK: Float = 0f, eyeSign: Float = 0f,
+        depthPrev: Int = 0, depthMix: Float = 1f, depthDisp: Int = 0,
+    ) {
         val prog = if (footprint) GlKit.footprint else GlKit.flat
         GLES30.glUseProgram(prog.id)
         GlKit.applyRow(prog, rowFix)
@@ -5658,11 +6026,46 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
         GLES30.glUniform1i(prog.sampler, 0)
+        // Test build: this eye's shift by the window's depth ([GlKit.DEPTH_WARP]).
+        if (depth != 0 && warpK > 0f && eyeSign != 0f && prog.depth >= 0) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depth)
+            GLES30.glUniform1i(prog.depth, 1)
+            // 1.6.20: from the map before this one, over its fade; 1 draws the newest map alone.
+            var mix = 1f
+            if (depthPrev != 0 && prog.depthPrev >= 0 && depthMix < 1f) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthPrev)
+                GLES30.glUniform1i(prog.depthPrev, 2)
+                mix = depthMix.coerceIn(0f, 1f)
+            }
+            GLES30.glUniform4f(prog.warp, 1f, warpK, eyeSign, mix)
+            // 1.6.47: the window's centre the map covers; the shader maps the window's uv into it before sampling.
+            if (prog.depthCrop >= 0) {
+                val c = depth3d.crop
+                GLES30.glUniform4f(prog.depthCrop, c[0], c[1], c[2], c[3])
+            }
+            // 1.6.34: the motion field the map is carried by, between keyframes (none before the first step).
+            if (prog.dispTexel >= 0) {
+                if (depthDisp != 0 && prog.depthDisp >= 0) {
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthDisp)
+                    GLES30.glUniform1i(prog.depthDisp, 3)
+                    GLES30.glUniform2f(
+                        prog.dispTexel,
+                        1f / PanelDepth.COLS,
+                        1f / PanelDepth.ROWS,
+                    )
+                } else {
+                    GLES30.glUniform2f(prog.dispTexel, 0f, 0f)
+                }
+            }
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        }
         GlKit.drawShape(prog, shape)
     }
 
-    private fun drawColor(mvp: Mat4, rgba: FloatArray, circle: Boolean, shape: PanelCurve.Rect? = null, round: Rounding? = null) {
-        val prog = GlKit.color
+    private fun drawColor(mvp: Mat4, rgba: FloatArray, circle: Boolean, shape: PanelCurve.Rect? = null, round: Rounding? = null) {        val prog = GlKit.color
         GLES30.glUseProgram(prog.id)
         GlKit.applyRow(prog, rowFix)
         round?.let {
@@ -5677,8 +6080,12 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     /** 0.5.19: a window's rectangle ([PanelCurve.rect]), on its curve when it is curved: a label or picture. */
-    private fun drawOn(r: PanelCurve.Rect, viewProj: Mat4, texture: Int, alpha: Float, texMatrix: FloatArray = GlKit.FLIP_Y, footprint: Boolean = false, round: Rounding? = null) =
-        drawTexture(texture, viewProj * r.model, alpha, texMatrix, footprint, r, round)
+    private fun drawOn(
+        r: PanelCurve.Rect, viewProj: Mat4, texture: Int, alpha: Float, texMatrix: FloatArray = GlKit.FLIP_Y,
+        footprint: Boolean = false, round: Rounding? = null,
+        depth: Int = 0, warpK: Float = 0f, eyeSign: Float = 0f,
+        depthPrev: Int = 0, depthMix: Float = 1f, depthDisp: Int = 0,
+    ) = drawTexture(texture, viewProj * r.model, alpha, texMatrix, footprint, r, round, depth, warpK, eyeSign, depthPrev, depthMix, depthDisp)
 
     /** 0.5.19: a window's rectangle in one colour, on its curve. */
     private fun colorOn(r: PanelCurve.Rect, viewProj: Mat4, rgba: FloatArray, round: Rounding? = null) = drawColor(viewProj * r.model, rgba, circle = false, shape = r, round = round)
@@ -5757,6 +6164,8 @@ private const val TASKS_CHECK_MS = 1500L
 
 /** Launcher tile texture pixels per degree. */
 private const val TILE_PX_PER_DEG = 32f
+
+
 
 /** 0.5.14: how long the "turn the glasses' 3D mode on / off" hint shows after the view changes. */
 private const val VIEW_HINT_MS = 8_000L

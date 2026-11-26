@@ -7,11 +7,19 @@
      (and "Always" grants it with no prompt), so tracking comes back by itself after a replug. -->
 <!-- 1.5.3: the Beast on product 0x1201 too (a vivo V2562's Glasses report: "VITURE Beast XR Glasses", USB 35CA:1201). -->
 <!-- 1.6.0: the XREAL XBX A01 0x0440 and A01+ 0x0442, Air family, IMU on HID interface 1. -->
+<!-- The VITURE first generation glasses (the Pro, the Luma, the Luma Pro), 0x35CA, product ids from VITURE's SDK page
+     ([VitureGen1Protocol.PRODUCTS]). Their head tracking needs USB access as the Beast's does: without them here Android
+     never asks, so the Gen1 reader could not open them at all. -->
 <resources>
     <usb-device vendor-id="13080" product-id="1088" />
     <usb-device vendor-id="13080" product-id="1090" />
     <usb-device vendor-id="13770" product-id="4625" />
     <usb-device vendor-id="13770" product-id="4609" />
+    <usb-device vendor-id="13770" product-id="4121" />
+    <usb-device vendor-id="13770" product-id="4125" />
+    <usb-device vendor-id="13770" product-id="4401" />
+    <usb-device vendor-id="13770" product-id="4385" />
+    <usb-device vendor-id="13770" product-id="4417" />
     <usb-device vendor-id="13080" product-id="1082" />
     <usb-device vendor-id="13080" product-id="1060" />
     <usb-device vendor-id="13080" product-id="1064" />

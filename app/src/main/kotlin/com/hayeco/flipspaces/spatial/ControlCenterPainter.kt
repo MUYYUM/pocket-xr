@@ -178,7 +178,42 @@ internal object ControlCenterPainter {
                 c.drawText(ellipsized(status, r.right - bx - 90f), bx + 42f, cy + 25f, text)
                 if (item == ControlItem.Wifi || item == ControlItem.Bluetooth) chevron(c, r.right - 30f, cy, white(0.7f))
             }
-            ControlItem.SpeedDown, ControlItem.SpeedUp -> {
+            // 1.6.15: AI 3D, a pill beside the title; on in the accent, with the two eyes' pictures drawn on it.
+            ControlItem.Depth3d -> {
+                val on = s.depth3d
+                fill.color = when {
+                    on && hot -> ACCENT_HOT
+                    on -> ACCENT
+                    hot -> white(0.18f)
+                    else -> white(0.10f)
+                }
+                c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
+                val gx = r.left + 26f
+                stroke.color = WHITE
+                stroke.strokeWidth = 3f
+                c.drawRoundRect(RectF(gx - 13f, cy - 9f, gx + 5f, cy + 9f), 3f, 3f, stroke)
+                fill.color = WHITE
+                c.drawRoundRect(RectF(gx + 1f, cy - 11f, gx + 19f, cy + 7f), 3f, 3f, fill)
+                centred(c, t(R.string.space_cc_depth3d) + "  " + t(if (on) R.string.space_on else R.string.space_off), (gx + 19f + r.right) / 2f, cy + 8f, 22f, WHITE)
+            }
+            ControlItem.DepthTune -> {
+                fill.color = if (hot) white(0.18f) else white(0.06f)
+                c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
+                stroke.color = white(0.30f)
+                stroke.strokeWidth = 2.5f
+                c.drawRoundRect(rect(z, 1.5f), r.height() / 2f, r.height() / 2f, stroke)
+                centred(c, t(R.string.space_cc_depth3d_tune), cx, cy + 8f, 22f, WHITE)
+            }
+            // 1.6.17: AI 3D for the focused window's app alone, a full width button on the AI 3D page.
+            ControlItem.DepthApp -> outlineButton(
+                c, z, hot,
+                t(R.string.spatial_depth_app, t(if (s.depthAppOff == true) R.string.space_off else R.string.space_on)),
+            )
+            ControlItem.SpeedDown, ControlItem.SpeedUp,
+            ControlItem.DepthStrengthDown, ControlItem.DepthStrengthUp,
+            ControlItem.DepthSmoothingDown, ControlItem.DepthSmoothingUp,
+            ControlItem.DepthDetailDown, ControlItem.DepthDetailUp,
+            ControlItem.DepthRateDown, ControlItem.DepthRateUp -> {
                 fill.color = if (hot && z.enabled) white(0.22f) else white(0.10f)
                 c.drawCircle(cx, cy, r.width() / 2f - 6f, fill)
                 stroke.color = white(dim)
@@ -186,7 +221,9 @@ internal object ControlCenterPainter {
                 stroke.strokeCap = Paint.Cap.ROUND
                 val k = r.width() * 0.17f
                 c.drawLine(cx - k, cy, cx + k, cy, stroke)
-                if (item == ControlItem.SpeedUp) c.drawLine(cx, cy - k, cx, cy + k, stroke)
+                val plus = item == ControlItem.SpeedUp || item == ControlItem.DepthStrengthUp ||
+                    item == ControlItem.DepthSmoothingUp || item == ControlItem.DepthDetailUp || item == ControlItem.DepthRateUp
+                if (plus) c.drawLine(cx, cy - k, cx, cy + k, stroke)
                 if (item == ControlItem.SpeedUp) {
                     // The bar between the two buttons, filled to the speed, and the value over its end.
                     val b = l.speedBar
@@ -236,7 +273,11 @@ internal object ControlCenterPainter {
             }
             ControlItem.Power -> {
                 // 0.5.46: the page's switch, a pill with its knob at the right while on.
-                val on = if (s.page == com.hayeco.flipspaces.core.spatial.ControlPage.WIFI) s.wifi.enabled else s.bt.enabled
+                val on = when (s.page) {
+                    com.hayeco.flipspaces.core.spatial.ControlPage.WIFI -> s.wifi.enabled
+                    com.hayeco.flipspaces.core.spatial.ControlPage.BLUETOOTH -> s.bt.enabled
+                    else -> s.depth3d
+                }
                 fill.color = if (on) (if (hot) ACCENT_HOT else ACCENT) else if (hot) white(0.22f) else white(0.12f)
                 c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
                 fill.color = WHITE
@@ -281,6 +322,11 @@ internal object ControlCenterPainter {
             }
             ControlItem.NotesClearAll -> outlineButton(c, z, hot, t(R.string.space_cc_clear_all))
             ControlItem.NotesGrant -> filledButton(c, z, hot, t(R.string.space_cc_allow_notification_access))
+            // 1.6.17: the notification cards in the view.
+            ControlItem.NoteCards -> outlineButton(
+                c, z, hot,
+                t(R.string.spatial_notes_cards, t(if (s.noteCards) R.string.space_on else R.string.space_off)),
+            )
             ControlItem.BtGrant -> filledButton(c, z, hot, t(R.string.space_cc_allow_bluetooth_access))
             ControlItem.WifiAdd -> filledButton(c, z, hot, if (s.wifi.available) t(R.string.space_cc_add_network) else t(R.string.space_cc_open_wifi_settings))
             ControlItem.BtPair -> filledButton(c, z, hot, t(R.string.space_cc_pair_device))

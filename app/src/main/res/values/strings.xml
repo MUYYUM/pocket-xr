@@ -22,6 +22,20 @@
     <string name="space_cc_hand_tracking">Hand tracking</string>
     <string name="space_cc_cursor_follows_head">Cursor follows head</string>
     <string name="space_cc_snap_windows">Snap windows</string>
+    <string name="space_cc_depth3d">AI 3D</string>
+    <string name="space_cc_depth3d_tune">3D settings</string>
+    <string name="spatial_page_depth3d">AI 3D</string>
+    <string name="spatial_depth_what">Live 2D to 3D: each eye sees the watched window shifted by its estimated depth, so flat apps look solid. It needs the glasses\' 3D side by side view.</string>
+    <string name="spatial_depth_strength">Depth strength</string>
+    <string name="spatial_depth_smoothing">Smoothing</string>
+    <string name="spatial_depth_detail">Detail</string>
+    <string name="spatial_depth_rate">Update rate</string>
+    <string name="spatial_depth_app">This app: 3D %1$s</string>
+    <string name="spatial_depth_hint">More strength gives more depth but can show edges; smoothing damps flicker; higher detail costs speed.</string>
+    <string name="spatial_depth_off">Off</string>
+    <string name="spatial_depth_detail_fast">Fast</string>
+    <string name="spatial_depth_detail_balanced">Balanced</string>
+    <string name="spatial_depth_detail_fine">Fine</string>
     <string name="space_cc_tap_for_details">Tap for details</string>
     <string name="space_cc_not_connected">Not connected</string>
     <string name="space_cc_no_devices">No devices connected</string>
@@ -1243,6 +1257,7 @@
     <string name="spatial_notes_need_access">Pocket XR needs notification access to show your phone\'s notifications here.</string>
     <string name="spatial_notes_allow_once">Allow it once and they appear on this page as they arrive.</string>
     <string name="spatial_notes_caught_up">You\'re all caught up: no notifications on your phone.</string>
+    <string name="spatial_notes_cards">Cards in the Space: %1$s</string>
     <!-- %1$d is a number of notifications not shown -->
     <string name="spatial_notes_more">%1$d more on your phone</string>
     <string name="spatial_wifi_needs_shizuku">Wi-Fi needs Shizuku running to be read and changed from the Space.</string>
@@ -1671,4 +1686,5 @@
     <string name="tour_done_picture_open">Picture: your windows around you.</string>
     <string name="head_taps">Taps on the glasses</string>
     <string name="head_taps_help">Tap the glasses\' frame twice to recentre, three times to open or close the launcher. Not yet tried with glasses.</string>
+    <string name="protected_full_screen">%1$s plays full screen in your glasses because it protects its video. Close it to get back to your windows.</string>
 </resources>

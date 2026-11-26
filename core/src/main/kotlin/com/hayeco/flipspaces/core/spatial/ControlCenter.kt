@@ -22,6 +22,14 @@ data class ControlCenterState(
     val recording: Boolean = false,
     val cursorFollowsHead: Boolean = true,
     val snap: Boolean = true,
+    /** 1.6.15: the watched window's live 2D to 3D, and the steps of its settings ([Depth3d]). */
+    val depth3d: Boolean = Depth3d.DEFAULT_ON,
+    val depthStrength: Int = Depth3d.DEFAULT_STRENGTH,
+    val depthSmoothing: Int = Depth3d.DEFAULT_SMOOTHING,
+    val depthDetail: Int = Depth3d.DEFAULT_DETAIL,
+    val depthRate: Int = Depth3d.DEFAULT_RATE,
+    /** 1.6.17: whether AI 3D is off for the focused window's app (null: no app focused, the page leaves the row out). */
+    val depthAppOff: Boolean? = null,
     /** The trackpad's cursor speed, 0 to 100. */
     val cursorSpeed: Int = 50,
     /** 0.5.45: the saved window presets' names, newest first ([WindowPresets]); the card shows [ControlCenterLayout.PRESETS_SHOWN]. */
@@ -30,6 +38,8 @@ data class ControlCenterState(
     val page: ControlPage = ControlPage.MAIN,
     val notes: List<NoteRow> = emptyList(),
     val noteAccess: Boolean = false,
+    /** 1.6.17: new notifications also float as cards in the view ([NoticeCards]). */
+    val noteCards: Boolean = true,
     val wifi: WifiState = WifiState(),
     val bt: BtState = BtState(),
     /** 0.5.46: the minute now, so the notifications' "5 min" is painted again as time passes. */
@@ -53,6 +63,21 @@ sealed interface ControlItem {
     data object SpeedDown : ControlItem
     data object SpeedUp : ControlItem
 
+    /** 1.6.15: the title row's AI 3D switch and the page of its settings (strength, smoothing, detail, rate). */
+    data object Depth3d : ControlItem
+    data object DepthTune : ControlItem
+    data object DepthStrengthDown : ControlItem
+    data object DepthStrengthUp : ControlItem
+    data object DepthSmoothingDown : ControlItem
+    data object DepthSmoothingUp : ControlItem
+    data object DepthDetailDown : ControlItem
+    data object DepthDetailUp : ControlItem
+    data object DepthRateDown : ControlItem
+    data object DepthRateUp : ControlItem
+
+    /** 1.6.17: AI 3D for the focused window's app, on or off. */
+    data object DepthApp : ControlItem
+
     /** 0.5.45: open the saved preset at [index] (newest first). */
     data class Preset(val index: Int, val name: String) : ControlItem
 
@@ -70,6 +95,9 @@ sealed interface ControlItem {
     data class NoteDismiss(val index: Int, val key: String) : ControlItem
     data object NotesClearAll : ControlItem
     data object NotesGrant : ControlItem
+
+    /** 1.6.17: new notifications as cards in the view, on or off. */
+    data object NoteCards : ControlItem
     data object WifiCurrent : ControlItem
     data class WifiSaved(val id: Int, val ssid: String) : ControlItem
     data class WifiForget(val id: Int, val ssid: String) : ControlItem
@@ -101,6 +129,14 @@ sealed interface ControlCenterAction {
     /** 0.5.99: start or stop recording the Space. */
     data object ToggleRecord : ControlCenterAction
     data class Speed(val delta: Int) : ControlCenterAction
+
+    /** 1.6.15: AI 3D on or off, and its settings moved one step. */
+    data object ToggleDepth3d : ControlCenterAction
+    data class DepthStrength(val delta: Int) : ControlCenterAction
+    data class DepthSmoothing(val delta: Int) : ControlCenterAction
+    data class DepthDetail(val delta: Int) : ControlCenterAction
+    data class DepthRate(val delta: Int) : ControlCenterAction
+    data object ToggleDepthApp : ControlCenterAction
     data class OpenPreset(val index: Int) : ControlCenterAction
     data object SavePreset : ControlCenterAction
 
@@ -111,6 +147,9 @@ sealed interface ControlCenterAction {
     data class DismissNote(val key: String) : ControlCenterAction
     data object ClearNotes : ControlCenterAction
     data object GrantNotes : ControlCenterAction
+
+    /** 1.6.17: the notification cards in the view on or off. */
+    data object ToggleNoteCards : ControlCenterAction
     data class ForgetWifi(val id: Int, val ssid: String) : ControlCenterAction
 
     /** 0.5.46: the phone's Wi-Fi or Bluetooth settings as a window in the Space (adding networks, pairing). */
@@ -146,6 +185,10 @@ object ControlCenterLayout {
 
     /** 0.5.99: the Record pill's width. */
     const val RECORD_W = 230f
+
+    /** 1.6.15: the title row's AI 3D switch and its settings button. */
+    const val DEPTH_W = 250f
+    const val DEPTH_TUNE_W = 200f
 
     /** 0.5.45: how many saved presets the card offers (the newest), beside Save. */
     const val PRESETS_SHOWN = 3
@@ -183,6 +226,11 @@ object ControlCenterLayout {
         // 0.5.99: Record, left of Recenter view.
         val recordRight = WIDTH_PX - PAD - TITLE_H - GAP - RECENTRE_W - GAP
         zones += ControlZone(ControlItem.Record, recordRight - RECORD_W, y + 4f, recordRight, y + TITLE_H - 4f)
+        // 1.6.15: AI 3D, beside the title: the watched window's live 2D to 3D, and the page of its settings.
+        var depthX = PAD + 400f
+        zones += ControlZone(ControlItem.Depth3d, depthX, y + 8f, depthX + DEPTH_W, y + TITLE_H - 8f)
+        depthX += DEPTH_W + GAP
+        zones += ControlZone(ControlItem.DepthTune, depthX, y + 8f, depthX + DEPTH_TUNE_W, y + TITLE_H - 8f)
         y += TITLE_H + GAP
         // 1.1.15: a newer Pocket XR, one line under the title; it is installed from the phone.
         s.update?.let { v ->
@@ -358,6 +406,17 @@ class ControlCenter {
             ControlItem.Snap -> ControlCenterAction.ToggleSnap
             ControlItem.SpeedDown -> ControlCenterAction.Speed(-ControlCenterLayout.SPEED_STEP)
             ControlItem.SpeedUp -> ControlCenterAction.Speed(ControlCenterLayout.SPEED_STEP)
+            ControlItem.Depth3d -> ControlCenterAction.ToggleDepth3d
+            ControlItem.DepthTune -> turn(ControlPage.DEPTH)
+            ControlItem.DepthStrengthDown -> ControlCenterAction.DepthStrength(-1)
+            ControlItem.DepthStrengthUp -> ControlCenterAction.DepthStrength(1)
+            ControlItem.DepthSmoothingDown -> ControlCenterAction.DepthSmoothing(-1)
+            ControlItem.DepthSmoothingUp -> ControlCenterAction.DepthSmoothing(1)
+            ControlItem.DepthDetailDown -> ControlCenterAction.DepthDetail(-1)
+            ControlItem.DepthDetailUp -> ControlCenterAction.DepthDetail(1)
+            ControlItem.DepthRateDown -> ControlCenterAction.DepthRate(-1)
+            ControlItem.DepthRateUp -> ControlCenterAction.DepthRate(1)
+            ControlItem.DepthApp -> ControlCenterAction.ToggleDepthApp
             is ControlItem.Preset -> {
                 close()
                 ControlCenterAction.OpenPreset(item.index)
@@ -374,6 +433,7 @@ class ControlCenter {
             is ControlItem.NoteDismiss -> ControlCenterAction.DismissNote(item.key)
             ControlItem.NotesClearAll -> ControlCenterAction.ClearNotes
             ControlItem.NotesGrant -> ControlCenterAction.GrantNotes
+            ControlItem.NoteCards -> ControlCenterAction.ToggleNoteCards
             ControlItem.WifiCurrent, is ControlItem.WifiSaved -> ControlCenterAction.Nothing
             is ControlItem.WifiForget -> ControlCenterAction.ForgetWifi(item.id, item.ssid)
             ControlItem.WifiAdd -> {

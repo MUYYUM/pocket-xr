@@ -8,6 +8,7 @@ import com.hayeco.flipspaces.Log
 import com.hayeco.flipspaces.R
 import com.hayeco.flipspaces.core.spatial.GlassesVendors
 import com.hayeco.flipspaces.core.spatial.HidRecording
+import com.hayeco.flipspaces.core.spatial.VitureGen1Protocol
 import com.hayeco.flipspaces.core.spatial.VitureImuProtocol
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,6 +98,9 @@ object HidMotionRecorder {
         }
         val connection = manager.openDevice(device) ?: return fail(context.getString(R.string.head_motion_not_open, name))
         val viture = VitureImuProtocol.isViture(device.vendorId)
+        // First generation glasses (the Pro, the Luma, the Luma Pro) take their start on the MCU interface with a
+        // different command than the Beast's; without this the recording only showed what they send unprompted.
+        val gen1 = VitureGen1Protocol.isGen1(device.productId)
         val hids = (0 until device.interfaceCount).map { device.getInterface(it) }.filter { it.interfaceClass == android.hardware.usb.UsbConstants.USB_CLASS_HID }
         val claimed = mutableListOf<UsbInterface>()
         val descriptors = mutableListOf<HidRecording.Descriptor>()
@@ -129,23 +133,43 @@ object HidMotionRecorder {
         }
         if (readers.isEmpty()) notes += "No HID interface with an interrupt IN endpoint could be read."
         Log.i(TAG, "motion recording: $name, ${claimed.size} of ${hids.size} HID interfaces claimed, ${readers.size} read, ${HidRecording.SECONDS} s")
-        val commandIf = claimed.firstOrNull { VitureImuLink.inEndpoint(it) != null }
+        // Gen1 commands go to the MCU interface; the later glasses answer to the first interface with an IN endpoint.
+        val commandIf = if (gen1) {
+            claimed.firstOrNull { it.id == VitureGen1Protocol.MCU_INTERFACE } ?: claimed.firstOrNull { VitureImuLink.inEndpoint(it) != null }
+        } else {
+            claimed.firstOrNull { VitureImuLink.inEndpoint(it) != null }
+        }
         var startSent = false
         try {
             for (s in 0 until HidRecording.SECONDS * 4) {
                 val elapsedMs = (System.nanoTime() - start) / 1_000_000L
                 if (viture && !startSent && elapsedMs >= HidRecording.START_COMMAND_AT_MS && commandIf != null) {
                     startSent = true
-                    val ok = VitureImuLink.send(connection, commandIf, VitureImuProtocol.startRaw(), 1000)
-                    sent += System.nanoTime() to "VITURE raw IMU stream start (0x0301, 02 02) on interface ${commandIf.id}: ${if (ok) "accepted" else "not accepted"}"
+                    if (gen1) {
+                        // The write-ups build the command two ways; send both, so the file shows which one the glasses answer.
+                        for (v in VitureGen1Protocol.Variant.values()) {
+                            val ok = VitureImuLink.send(connection, commandIf, VitureGen1Protocol.imuOn(1, v), 1000)
+                            sent += System.nanoTime() to "VITURE Gen1 IMU stream start (0x15, 01; ${v.label}) on interface ${commandIf.id}: ${if (ok) "accepted" else "not accepted"}"
+                        }
+                    } else {
+                        val ok = VitureImuLink.send(connection, commandIf, VitureImuProtocol.startRaw(), 1000)
+                        sent += System.nanoTime() to "VITURE raw IMU stream start (0x0301, 02 02) on interface ${commandIf.id}: ${if (ok) "accepted" else "not accepted"}"
+                    }
                 }
                 show(context.getString(R.string.head_motion_recording, name, HidRecording.SECONDS - s / 4), progress = true)
                 Thread.sleep(250)
             }
         } finally {
             if (viture && startSent && commandIf != null) {
-                val ok = VitureImuLink.send(connection, commandIf, VitureImuProtocol.stop(), 1000)
-                sent += System.nanoTime() to "VITURE IMU stream stop (0x0301, 00 00): ${if (ok) "accepted" else "not accepted"}"
+                if (gen1) {
+                    for (v in VitureGen1Protocol.Variant.values()) {
+                        val ok = VitureImuLink.send(connection, commandIf, VitureGen1Protocol.imuOff(2, v), 1000)
+                        sent += System.nanoTime() to "VITURE Gen1 IMU stream stop (0x15, 00; ${v.label}): ${if (ok) "accepted" else "not accepted"}"
+                    }
+                } else {
+                    val ok = VitureImuLink.send(connection, commandIf, VitureImuProtocol.stop(), 1000)
+                    sent += System.nanoTime() to "VITURE IMU stream stop (0x0301, 00 00): ${if (ok) "accepted" else "not accepted"}"
+                }
             }
             readers.forEach { it.interrupt() }
             readers.forEach { it.join(500) }

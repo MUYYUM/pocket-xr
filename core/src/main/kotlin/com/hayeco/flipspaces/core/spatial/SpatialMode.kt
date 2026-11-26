@@ -52,10 +52,15 @@ sealed interface HeadTrackingStatus {
      */
     data class VitureNotYet(val productId: Int, val experimentalOn: Boolean = false) : HeadTrackingStatus {
         // 1.2.12: the Beast is read by default; with its switch turned off, the status says so rather than "not supported".
-        override val summary: String get() = if (VitureDevices.isBeast(productId) && !experimentalOn) {
-            UiText.format("spatial_head_viture_beast_off", "VITURE head tracking is turned off for the VITURE Beast (USB %1\$04X:%2\$04X), so the Space stays in front of you and turns with your head. Turn on VITURE head tracking on the head tracking screen to look around the Space.", VitureImuProtocol.VENDOR, productId)
-        } else {
-            UiText.format("spatial_head_viture_not_yet", "Head tracking isn't supported yet on VITURE glasses (USB %1\$04X:%2\$04X). The Space stays in front of you and turns with your head.", VitureImuProtocol.VENDOR, productId) + " " +
+        // 1.6.29: the same for the first generation, which 1.6.20 made on by default. It said "isn't supported yet" for a
+        // Pro (35CA:101D) whose switch had been left off before that, which sent its owner looking for a bug in the reader
+        // (11-24's log) — the switch was simply off, and turning it on fixed it.
+        override val summary: String get() = when {
+            VitureDevices.isBeast(productId) && !experimentalOn ->
+                UiText.format("spatial_head_viture_beast_off", "VITURE head tracking is turned off for these VITURE glasses (USB %1\$04X:%2\$04X), so the Space stays in front of you and turns with your head. Turn on VITURE head tracking on the head tracking screen to look around the Space.", VitureImuProtocol.VENDOR, productId)
+            VitureGen1Protocol.isGen1(productId) && !experimentalOn ->
+                UiText.format("spatial_head_viture_gen1_off", "VITURE head tracking is turned off for these glasses (USB %1\$04X:%2\$04X), so the Space stays in front of you and turns with your head. Turn on Experimental VITURE head tracking on the head tracking screen to look around the Space.", VitureImuProtocol.VENDOR, productId)
+            else -> UiText.format("spatial_head_viture_not_yet", "Head tracking isn't supported yet on VITURE glasses (USB %1\$04X:%2\$04X). The Space stays in front of you and turns with your head.", VitureImuProtocol.VENDOR, productId) + " " +
                 if (experimentalOn) UiText.get("spatial_head_viture_experimental_no_motion", "The experimental VITURE reader is on but got no motion from these glasses. Record motion for 20 seconds on the head tracking screen and send logs, so they can be added.")
                 else UiText.get("spatial_head_viture_try_experimental", "You can try the experimental VITURE reader on the head tracking screen, or record motion for 20 seconds there and send logs.")
         }

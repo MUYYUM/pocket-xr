@@ -105,6 +105,8 @@ enum class SpaceLayer {
     DELAY_CHECK,
     LEVEL_CHECK,
     EDGE_HINT,
+    /** 1.6.17: phone notifications as cards ([NoticeCards]), over the windows and the Control Center, under the cursor. */
+    NOTICE,
     CURSOR,
     ;
 

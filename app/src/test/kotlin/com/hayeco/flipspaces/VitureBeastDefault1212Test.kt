@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.hayeco.flipspaces.core.spatial.VitureDevices
+import com.hayeco.flipspaces.core.spatial.VitureGen1Protocol
 import com.hayeco.flipspaces.spatial.SpaceStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,5 +86,21 @@ class VitureBeastDefault1212Test {
         assertTrue((0x3318 to 0x043A) in ids)
         // The microphone has no motion and is not offered.
         assertFalse((0x35CA to 0x1102) in ids)
+    }
+
+    @Test fun everyGen1VitureGlassesIsInThePlugInDeviceFilter() {
+        // The first generation glasses (the Pro, the Luma, the Luma Pro) are spoken over VitureGen1Protocol; without a
+        // filter entry Android never asks for USB access, so the Gen1 reader could not open them at all.
+        val ids = mutableListOf<Pair<Int, Int>>()
+        app.resources.getXml(R.xml.usb_glasses).use { x ->
+            while (x.next() != XmlPullParser.END_DOCUMENT) {
+                if (x.eventType == XmlPullParser.START_TAG && x.name == "usb-device") {
+                    ids += x.getAttributeValue(null, "vendor-id").toInt() to x.getAttributeValue(null, "product-id").toInt()
+                }
+            }
+        }
+        for (product in VitureGen1Protocol.PRODUCTS) {
+            assertTrue("35CA:%04X missing: $ids".format(product), (0x35CA to product) in ids)
+        }
     }
 }

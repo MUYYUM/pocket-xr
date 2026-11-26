@@ -61,10 +61,13 @@ object VitureDevices {
 
     /**
      * 1.2.12 (Discussion #24, third report: 1.2.10 worked on the Beast, "other than having to turn the feature on at
-     * first"): VITURE head tracking with nothing saved. On for the Beast, which the tester has run since 1.2.8; off on
-     * other VITURE models, where the reader is still a first try.
+     * first"): VITURE head tracking with nothing saved. On for the Beast, which the tester has run since 1.2.8.
+     *
+     * 1.6.20: on for the first generation too (the Pro, 35CA:101D, the Luma, the Luma Pro): [VitureGen1Protocol] reads
+     * them, and a VITURE Pro owner had to turn the switch on by hand after every fresh start to get the glasses' axes.
+     * Off on any other VITURE model, where the reader has not been seen to work.
      */
-    fun headTrackingByDefault(productId: Int?): Boolean = isBeast(productId)
+    fun headTrackingByDefault(productId: Int?): Boolean = isBeast(productId) || VitureGen1Protocol.isGen1(productId)
 
     /** The VITURE head tracking switch: the [saved] one when the user set it (on or off), else the model's default. */
     fun headTrackingOn(saved: Boolean?, productId: Int?): Boolean = saved ?: headTrackingByDefault(productId)

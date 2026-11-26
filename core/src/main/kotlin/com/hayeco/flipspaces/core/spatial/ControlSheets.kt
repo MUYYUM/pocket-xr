@@ -15,6 +15,8 @@ enum class ControlPage(private val key: String, private val english: String) {
     NOTIFICATIONS("spatial_page_notifications", "Notifications"),
     WIFI("spatial_page_wifi", "Wi-Fi"),
     BLUETOOTH("spatial_page_bluetooth", "Bluetooth"),
+    /** 1.6.15: the watched window's live 2D to 3D and its settings. */
+    DEPTH("spatial_page_depth3d", "AI 3D"),
     ;
 
     /** The page's title as shown, in the phone's language. */
@@ -82,6 +84,9 @@ object ControlSheets {
         when (s.page) {
             ControlPage.WIFI -> if (s.wifi.available) zones += ControlZone(ControlItem.Power, powerRight - POWER_W, y + 4f, powerRight, y + titleH - 4f)
             ControlPage.BLUETOOTH -> if (s.bt.permitted) zones += ControlZone(ControlItem.Power, powerRight - POWER_W, y + 4f, powerRight, y + titleH - 4f)
+            ControlPage.DEPTH -> zones += ControlZone(ControlItem.Power, powerRight - POWER_W, y + 4f, powerRight, y + titleH - 4f)
+            // 1.6.17: the notification cards switch sits in the title row, so the page keeps its height.
+            ControlPage.NOTIFICATIONS -> if (s.noteAccess) zones += ControlZone(ControlItem.NoteCards, powerRight - 420f, y + 4f, powerRight, y + titleH - 4f)
             else -> Unit
         }
         y += titleH + gap + 6f
@@ -184,6 +189,45 @@ object ControlSheets {
                     button(ControlItem.BtPair, pad, 480f)
                     y += ControlCenterLayout.ROW_H
                 }
+            }
+            // 1.6.15: AI 3D's steps: the strength of the shift, the smoothing, the readback's detail and its rate.
+            ControlPage.DEPTH -> {
+                message(UiText.get("spatial_depth_what", "Live 2D to 3D: the watched window's depth is estimated and each eye sees it shifted, so flat apps look solid. It needs the glasses' 3D side by side view."))
+                val rowH = ControlCenterLayout.ROW_H
+                fun row(down: ControlItem, up: ControlItem, label: String, value: String, canDown: Boolean, canUp: Boolean) {
+                    headings += ControlHeading("$label  ·  $value", pad, y + headingH * 0.62f)
+                    y += headingH
+                    zones += ControlZone(down, pad, y, pad + rowH, y + rowH, canDown)
+                    zones += ControlZone(up, pad + inner - rowH, y, pad + inner, y + rowH, canUp)
+                    y += rowH + ControlCenterLayout.SECTION_GAP
+                }
+                row(
+                    ControlItem.DepthStrengthDown, ControlItem.DepthStrengthUp,
+                    UiText.get("spatial_depth_strength", "Depth strength"), Depth3d.strengthText(s.depthStrength),
+                    s.depthStrength > Depth3d.strengthLevels().first, s.depthStrength < Depth3d.strengthLevels().last,
+                )
+                row(
+                    ControlItem.DepthSmoothingDown, ControlItem.DepthSmoothingUp,
+                    UiText.get("spatial_depth_smoothing", "Smoothing"), Depth3d.smoothingText(s.depthSmoothing),
+                    s.depthSmoothing > Depth3d.smoothingLevels().first, s.depthSmoothing < Depth3d.smoothingLevels().last,
+                )
+                row(
+                    ControlItem.DepthDetailDown, ControlItem.DepthDetailUp,
+                    UiText.get("spatial_depth_detail", "Detail"), Depth3d.detailText(s.depthDetail),
+                    s.depthDetail > Depth3d.detailLevels().first, s.depthDetail < Depth3d.detailLevels().last,
+                )
+                row(
+                    ControlItem.DepthRateDown, ControlItem.DepthRateUp,
+                    UiText.get("spatial_depth_rate", "Update rate"), Depth3d.rateText(s.depthRate),
+                    s.depthRate > Depth3d.rateLevels().first, s.depthRate < Depth3d.rateLevels().last,
+                )
+                // 1.6.17: AI 3D for the focused window's app alone: a page of text, a spreadsheet or a toolbar of icons
+                // reads better flat, and the depth estimate only makes it shimmer.
+                if (s.depthAppOff != null) {
+                    button(ControlItem.DepthApp, pad, inner)
+                    y += ControlCenterLayout.ROW_H + ControlCenterLayout.SECTION_GAP
+                }
+                message(UiText.get("spatial_depth_hint", "More strength gives more depth but can show edges; smoothing damps flicker; higher detail costs speed."))
             }
         }
         y += pad

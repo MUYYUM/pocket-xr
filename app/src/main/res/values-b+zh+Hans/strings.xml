@@ -16,6 +16,20 @@
     <string name="space_cc_hand_tracking">手部追踪</string>
     <string name="space_cc_cursor_follows_head">光标跟随头部</string>
     <string name="space_cc_snap_windows">窗口吸附</string>
+    <string name="space_cc_depth3d">AI 3D</string>
+    <string name="space_cc_depth3d_tune">3D 设置</string>
+    <string name="spatial_page_depth3d">AI 3D</string>
+    <string name="spatial_depth_what">实时 2D 转 3D：估算所看窗口的深度，让双眼看到轻微错位，平面的应用也有立体感。需要眼镜处于 3D 左右分屏模式。</string>
+    <string name="spatial_depth_strength">立体强度</string>
+    <string name="spatial_depth_smoothing">平滑</string>
+    <string name="spatial_depth_detail">细节</string>
+    <string name="spatial_depth_rate">刷新率</string>
+    <string name="spatial_depth_app">此应用：3D %1$s</string>
+    <string name="spatial_depth_hint">强度越高立体感越强，但边缘可能露出来；平滑可抑制闪烁；细节越高越耗性能。</string>
+    <string name="spatial_depth_off">关闭</string>
+    <string name="spatial_depth_detail_fast">流畅</string>
+    <string name="spatial_depth_detail_balanced">均衡</string>
+    <string name="spatial_depth_detail_fine">精细</string>
     <string name="space_cc_tap_for_details">点按查看详情</string>
     <string name="space_cc_not_connected">未连接</string>
     <string name="space_cc_no_devices">没有已连接的设备</string>
@@ -985,6 +999,7 @@
     <string name="spatial_notes_need_access">Pocket XR 需要通知访问权限，才能在这里显示手机通知。</string>
     <string name="spatial_notes_allow_once">允许一次后，通知到达时就会显示在此页面上。</string>
     <string name="spatial_notes_caught_up">你已看完所有通知：手机上没有通知。</string>
+    <string name="spatial_notes_cards">空间内浮卡：%1$s</string>
     <string name="spatial_notes_more">手机上还有 %1$d 条</string>
     <string name="spatial_wifi_needs_shizuku">要在空间中读取和更改 Wi-Fi，需要 Shizuku 正在运行。</string>
     <string name="spatial_wifi_add_in_settings">请在手机的 Wi-Fi 设置中添加网络，它会在这里以窗口形式打开。</string>
@@ -1295,4 +1310,5 @@
     <string name="tour_done_picture_open">图片：环绕在你周围的窗口。</string>
     <string name="head_taps">轻点眼镜</string>
     <string name="head_taps_help">轻点镜框两次重新居中，三次打开或关闭启动器。尚未在眼镜上测试。</string>
+    <string name="protected_full_screen">%1$s 会在眼镜中全屏播放，因为它保护其视频。关闭它即可回到你的窗口。</string>
 </resources>

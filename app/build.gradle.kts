@@ -19,8 +19,8 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        versionCode = 200
-        versionName = "1.6.14"
+        versionCode = 233
+        versionName = "1.6.47"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB
@@ -167,6 +167,8 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    // Test build: live 2D to 3D (com.hayeco.depthcore, the same ONNX Runtime setup as depth-android's bench and demo).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     // 1.6.3 (Google Play): the add-on's pointer service, notification listener, link and setup screen, built from the
     // add-on's own files (addon-play/build.gradle.kts; the module exists only in the Play build, settings.gradle.kts).
     if ((findProperty("pocketxr.play") as String?) == "true") implementation(project(":addon-play"))
@@ -190,6 +192,10 @@ dependencies {
     // build are not in the public repository; without them hand tracking runs MediaPipe on the GPU or CPU. 1.1.14: GitHub
     // releases fetch them into src/npu (sourceSets below, docs/RELEASE.md).
     implementation("com.google.ai.edge.litert:litert:2.3.2")
+    // 1.6.36: the GPU accelerator (libLiteRtClGlAccelerator.so, OpenCL) for live 2D to 3D's depth model (DepthLite): the
+    // LiteRT build above has no GPU kernels of its own. Kept as the AAR itself (app/libs) rather than a coordinate, so the
+    // offline build does not have to reach Google's Maven; its one dependency, litert 2.3.2, is the line above.
+    implementation(files("libs/litert-gpu-2.3.2.aar"))
     // 0.5.3: EGL images of the panel ImageReaders' HardwareBuffers (eglCreateImageFromHardwareBuffer).
     implementation(libs.androidx.graphics.core)
     // 0.5.49: the release build's lint (InvalidFragmentVersionForActivityResult): a library brings an old Fragment, under
