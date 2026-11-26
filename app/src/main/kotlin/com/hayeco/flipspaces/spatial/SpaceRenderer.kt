@@ -144,6 +144,10 @@ private class PanelGl(var panel: SpacePanel, private val frames: PanelDrain, bro
     var fitArmed = false
     var fitNudges = 0
 
+    /** 1.6.48: when the display was last really resized, so a fit check just after it waits for the app to settle
+     * (its recreate or its relayout) instead of reading the size it had before and nudging it again. */
+    var fitAtMs = 0L
+
     /** Written by the panel host thread's callbacks too, so volatile. */
     @Volatile var state: PanelState = PanelState.Waiting(com.hayeco.flipspaces.FlipSpacesApp.text(R.string.space_waiting_shizuku))
 
@@ -2767,7 +2771,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             val dpi = resizeGate.appliedDpi(id)
             // 0.5.30: the size the app had before, for the relayout nudge ([com.hayeco.flipspaces.core.spatial.ResizeRelayout]).
             val before = com.hayeco.flipspaces.core.spatial.PanelDisplaySpec(p.width, p.height, p.dpi)
-            if (w != p.width || h != p.height) p.resize(w, h)
+            if (w != p.width || h != p.height) {
+                p.resize(w, h)
+                p.fitAtMs = nowMs
+            }
             p.dpi = dpi
             val live = if (pointer.grabOn(id) != null) " (live, still held)" else ""
             val spec = com.hayeco.flipspaces.core.spatial.PanelDisplaySpec(w, h, dpi)
@@ -3363,6 +3370,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      */
     private fun checkFit(p: PanelGl, display: Int, shape: com.hayeco.flipspaces.core.spatial.AppShape) {
         if (!p.fitArmed || grabbedNow(p.panel.id) || resizeGate.pending(p.panel.id)) return
+        // 1.6.48: a resize just sent may still be settling in the app (its recreate, or its own relayout): a fit read
+        // in that time sees the size it had before, and the two nudges below would restart the app again for nothing.
+        // The check comes around again in [SHAPE_EVERY_MS], once the app has laid out at the new size.
+        if (SystemClock.uptimeMillis() - p.fitAtMs < FIT_SETTLE_MS) return
         val spec = com.hayeco.flipspaces.core.spatial.PanelDisplaySpec(p.width, p.height, p.dpi)
         val misfit = com.hayeco.flipspaces.core.spatial.PanelFit.misfit(spec, shape)
         if (misfit == null) {
@@ -6248,6 +6259,10 @@ private const val PIN_NOTICE_MS = 2_000L
 
 /** 0.5.22: the first read of what an app asks for, after its launch or a new display size. */
 private const val SHAPE_AFTER_LAUNCH_MS = 1_500L
+
+/** 1.6.48: how long a fit check waits after a real resize before it may nudge, so an app that is recreating or
+ * laying out at the new size is not read at its old one (the two nudge resizes restart it again). */
+private const val FIT_SETTLE_MS = 4_000L
 
 /** 0.5.21: the least time between two reads of what the apps ask for, over every window (each read is a dumpsys). */
 private const val SHAPE_GAP_MS = 2_000L
