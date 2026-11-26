@@ -25,7 +25,7 @@ class SpaceStore(context: Context) {
      * EDID), so the optics, the screen sizes and hand tracking follow the glasses, not the Aura.
      */
     val model: com.hayeco.flipspaces.core.spatial.GlassesModel
-        get() = com.hayeco.flipspaces.core.spatial.GlassesModel.detect(glasses, xrealUsbProduct(), vitureOnUsb)
+        get() = com.hayeco.flipspaces.core.spatial.GlassesModel.detect(glasses, xrealUsbProduct(), vitureOnUsb, rayneoOnUsb)
 
     private val usb = context.applicationContext.getSystemService(android.hardware.usb.UsbManager::class.java)
     private var usbProduct: Int? = null
@@ -33,6 +33,9 @@ class SpaceStore(context: Context) {
 
     /** 1.5.3: VITURE glasses on USB at the last read ([xrealUsbProduct]), so [model] is not "Unknown glasses" before a Space. */
     private var vitureOnUsb = false
+
+    /** 1.6.21: RayNeo glasses on USB at the last read, likewise. */
+    private var rayneoOnUsb = false
 
     /**
      * 1.1.0: the product id of the XREAL glasses on USB, for [model] when the display's name does not say which they
@@ -45,6 +48,7 @@ class SpaceStore(context: Context) {
         val devices = runCatching { usb?.deviceList?.values?.toList() }.getOrNull().orEmpty()
         usbProduct = devices.firstOrNull { com.hayeco.flipspaces.core.hands.GlassesUsb.isXreal(it.vendorId) }?.productId
         vitureOnUsb = devices.any { com.hayeco.flipspaces.core.spatial.VitureImuProtocol.isViture(it.vendorId) }
+        rayneoOnUsb = devices.any { com.hayeco.flipspaces.core.spatial.RayNeoProtocol.isRayNeo(it.vendorId) }
         return usbProduct
     }
 
@@ -117,7 +121,11 @@ class SpaceStore(context: Context) {
     // 0.5.91 (Mike's One: "everything is upside down"): per model, its default until one is picked; the Aura keeps its key.
     // 1.2.10 (Discussion #24): VITURE glasses' default by the USB product plugged in, so the Beast starts the right way up.
     var axisMap: AxisMap
-        get() = prefs.getString(perModel(KEY_AXES), null)?.let { name -> AxisMap.entries.firstOrNull { it.name == name } } ?: defaultAxes()
+        get() {
+            // 1.6.20: a layout the gravity check picked for a tested model is not used: its own is known ([GravityAxes]).
+            if (model.tested && prefs.contains(perModel(KEY_AXES_GRAVITY))) return defaultAxes()
+            return prefs.getString(perModel(KEY_AXES), null)?.let { name -> AxisMap.entries.firstOrNull { it.name == name } } ?: defaultAxes()
+        }
         set(value) = prefs.edit().putString(perModel(KEY_AXES), value.name).remove(perModel(KEY_AXES_GRAVITY)).apply()
 
     /**
@@ -129,6 +137,30 @@ class SpaceStore(context: Context) {
         prefs.edit().putString(perModel(KEY_AXES), axes.name).putString(perModel(KEY_AXES_GRAVITY), line).apply()
     }
 
+    /**
+     * 1.6.23: a tested model's older gravity check pick (no longer used since 1.6.20) is dropped, and the biases saved in
+     * its axes are carried back to the model's own ([com.hayeco.flipspaces.core.spatial.GravityAxes.carryBack]). Null when
+     * there was nothing to do, else a line for the log.
+     */
+    fun dropOldGravityPick(): String? {
+        if (!prefs.contains(perModel(KEY_AXES_GRAVITY))) return null
+        val pick = prefs.getString(perModel(KEY_AXES), null)?.let { name -> AxisMap.entries.firstOrNull { it.name == name } }
+        val own = defaultAxes()
+        // 1.6.25: an untested model's pick too, when it only agrees with the model's own layout on which way is up
+        if (!model.tested && (pick == null || pick == own || !com.hayeco.flipspaces.core.spatial.GravityAxes.sameUp(pick, own))) return null
+        fun back(v: com.hayeco.flipspaces.core.spatial.Vec3?) = com.hayeco.flipspaces.core.spatial.GravityAxes.carryBack(v, pick, own)
+        val static = staticGyroBias
+        val worn = wornGyroBias
+        val old = gyroBias
+        staticGyroBias = back(static)
+        wornGyroBias = back(worn)
+        gyroBias = back(old)
+        prefs.edit().remove(perModel(KEY_AXES)).remove(perModel(KEY_AXES_GRAVITY)).apply()
+        fun show(v: com.hayeco.flipspaces.core.spatial.Vec3?) = v?.let { "%.5f, %.5f, %.5f".format(java.util.Locale.ROOT, it.x, it.y, it.z) } ?: "none"
+        return "head axes: the ${model.label}'s older gravity check pick (${pick?.label ?: "unknown"}) dropped; saved static bias ${show(static)} " +
+            "carried back to its own layout (${own.label}) as ${show(staticGyroBias)}, worn ${show(worn)} as ${show(wornGyroBias)}"
+    }
+
     /** 1.2.13: the model's own default layout, what the gravity check prefers when it fits. */
     val modelAxes: AxisMap get() = defaultAxes()
 
@@ -136,6 +168,7 @@ class SpaceStore(context: Context) {
     fun axesFrom(): String {
         val gravity = prefs.getString(perModel(KEY_AXES_GRAVITY), null)
         return when {
+            gravity != null && model.tested -> "the ${model.label}'s default, known; an older gravity check's pick is not used: $gravity"
             gravity != null -> "set by the gravity check: $gravity"
             prefs.contains(perModel(KEY_AXES)) -> "picked on the head tracking screen; the ${model.label}'s default is ${defaultAxes().label}"
             else -> "the ${model.label}'s default"
@@ -294,8 +327,9 @@ class SpaceStore(context: Context) {
         get() = prefs.getFloat(perModel(KEY_MOUNT_ROLL), 0f)
         set(value) = prefs.edit().putFloat(perModel(KEY_MOUNT_ROLL), value).apply()
 
+    // 1.6.24: until a level is saved, the model's usual tilt (GlassesModel.defaultMountPitchDeg)
     var mountPitchDeg: Float
-        get() = prefs.getFloat(perModel(KEY_MOUNT_PITCH), 0f)
+        get() = prefs.getFloat(perModel(KEY_MOUNT_PITCH), model.defaultMountPitchDeg)
         set(value) = prefs.edit().putFloat(perModel(KEY_MOUNT_PITCH), value).apply()
 
     val levelCalibrated: Boolean get() = prefs.contains(perModel(KEY_MOUNT_ROLL))
@@ -476,11 +510,6 @@ class SpaceStore(context: Context) {
             .putString(KEY_DISTANCE_3D + "_from", from)
             .apply()
     }
-
-    /** 0.5.30: the Space's debug info panel below the view (Developer on the Menu); off by default. */
-    var debugInfo: Boolean
-        get() = prefs.getBoolean(KEY_DEBUG_INFO, false)
-        set(value) = prefs.edit().putBoolean(KEY_DEBUG_INFO, value).apply()
 
     /** 0.5.32: the still head's lock ([com.hayeco.flipspaces.core.spatial.RestLock]); on by default, off on the Developer card for an A/B. */
     var stillLock: Boolean
@@ -762,6 +791,17 @@ class SpaceStore(context: Context) {
         get() = prefs.getBoolean(KEY_LATE_WARP_SBS, true)
         set(value) = prefs.edit().putBoolean(KEY_LATE_WARP_SBS, value).apply()
 
+    /** 1.6.17: Tap sensitivity, percent ([com.hayeco.flipspaces.core.spatial.GlassesTaps.sensitivity]). */
+    var tapSensitivity: Int
+        get() = prefs.getInt(KEY_TAP_SENSITIVITY, 100)
+        set(value) = prefs.edit().putInt(KEY_TAP_SENSITIVITY, value).apply()
+
+    /** 1.6.20: Windows in the Space, how many the Space holds ([com.hayeco.flipspaces.core.spatial.PanelLimits]). */
+    var maxWindows: Int
+        get() = prefs.getInt(KEY_MAX_WINDOWS, com.hayeco.flipspaces.core.spatial.PanelLimits.MAX_PANELS)
+            .coerceIn(com.hayeco.flipspaces.core.spatial.PanelLimits.MAX_PANELS, com.hayeco.flipspaces.core.spatial.PanelLimits.MOST_PANELS)
+        set(value) = prefs.edit().putInt(KEY_MAX_WINDOWS, value).apply()
+
     /** 1.6.12: taps on the glasses ([com.hayeco.flipspaces.core.spatial.GlassesTaps]); off until tried with glasses. */
     var glassesTaps: Boolean
         get() = prefs.getBoolean(KEY_GLASSES_TAPS, false)
@@ -832,7 +872,6 @@ class SpaceStore(context: Context) {
         private const val KEY_ROW_POSE_SBS = "row_pose_sbs_0525"
         private const val KEY_DISTANCE_3D = "glasses_distance_3d_0529"
         private const val KEY_DISTANCE_FIX = "distance_fix_0529"
-        private const val KEY_DEBUG_INFO = "debug_info_0530"
         private const val KEY_HEAD_CURSOR = "head_cursor_0532"
         private const val KEY_STILL_LOCK = "still_lock_0532"
         private const val KEY_DRAW_SMOOTHING = "draw_smoothing_0564"
@@ -875,6 +914,8 @@ class SpaceStore(context: Context) {
         private const val KEY_PRESETS = "window_presets_0537"
         private const val KEY_LATE_WARP_SBS = "late_warp_sbs_0525"
         private const val KEY_GLASSES_TAPS = "glasses_taps_1612"
+        private const val KEY_TAP_SENSITIVITY = "tap_sensitivity_1617"
+        private const val KEY_MAX_WINDOWS = "max_windows_1620"
         private const val KEY_EDGE_FADE = "edge_fade_0561"
         private const val KEY_GYRO_BIAS_STATIC = "head_gyro_bias_static_0515"
         private const val KEY_GYRO_BIAS_WORN = "head_gyro_bias_worn_0515"

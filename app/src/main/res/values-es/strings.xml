@@ -44,7 +44,7 @@
     <string name="space_cc_save_windows">+ Guardar estas ventanas</string>
     <string name="space_cc_save_current">+ Guardar las actuales</string>
     <string name="space_launcher_no_apps">No se encontraron apps</string>
-    <string name="space_launcher_depth">Profundidad</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">Buscar apps</string>
     <string name="space_home_apps">Apps</string>
     <string name="space_home_close">Cerrar</string>
@@ -104,6 +104,7 @@
     <string name="space_problem_service_restarted">El servicio de paneles se reinició; reabriendo los paneles.</string>
     <string name="space_problem_protects">%1$s protege su pantalla; pellizca su banner para abrirla como ventana de DeX.</string>
     <string name="space_problem_looks_protected">%1$s parece protegida en su panel; pellizca su banner para abrirla como ventana de DeX.</string>
+
     <string name="space_info_mode">Pocket XR: %1$s</string>
     <string name="space_info_starting">iniciando</string>
     <string name="space_info_head_tracking">Seguimiento de cabeza: %1$s</string>
@@ -112,6 +113,7 @@
     <string name="space_info_black_panel">Un panel que se queda en negro (FLAG_SECURE o DRM, como Netflix) ofrece abrir su app como ventana de DeX.</string>
     <string name="space_info_in_view">A la vista: %1$d de %2$d. Temperatura: %3$s, paneles hasta %4$d fps (con foco %5$d).</string>
     <string name="space_info_last_problem">Último problema: %1$s</string>
+
     <string name="panel_service_stopped">El servicio de paneles se detuvo (%1$s). Reconectando.</string>
     <string name="panel_shizuku_would_not_start">Shizuku no pudo iniciar el servicio de paneles: %1$s</string>
     <string name="panel_service_not_connected">El servicio de paneles no está conectado</string>
@@ -242,7 +244,6 @@
     <string name="pad_reset_message">Las velocidades del cursor, del desplazamiento y de la barra, el lado de la barra, la dirección en horizontal, cursor sigue la cabeza, mantener la pantalla encendida, el modo de seguimiento, acoplar ventanas, las nuevas instancias y la curva de las ventanas nuevas vuelven a los valores de Pocket XR. El tipo de panel táctil, tus ventanas y tus grupos se mantienen.</string>
     <string name="pad_reset">Restablecer</string>
     <string name="pad_developer_settings">Ajustes de desarrollador</string>
-    <string name="pad_dev_debug_info">Panel de información de depuración</string>
     <string name="pad_dev_still_lock">Bloqueo en reposo</string>
     <string name="pad_dev_draw_smoothing">Suavizado de dibujo</string>
     <string name="pad_dev_auto_glasses_view">Cambiar el 3D / 2D de las gafas</string>
@@ -340,8 +341,6 @@
     <string name="pad_edge_check_on">Comprobación de bordes activada: un ojo cada vez, cuenta las marcas de cada lado.</string>
     <string name="pad_edge_check_off">Comprobación de bordes desactivada.</string>
     <string name="pad_edge_check_eyes">Comprobación de bordes: %1$s.</string>
-    <string name="pad_debug_info_on">Panel de información de depuración activado.</string>
-    <string name="pad_debug_info_off">Panel de información de depuración desactivado.</string>
     <string name="pad_head_cursor_auto">El cursor de cabeza se oculta cuando no lo usas.</string>
     <string name="pad_head_cursor_always">Cursor de cabeza siempre visible.</string>
     <string name="pad_head_cursor_off">Cursor de cabeza desactivado.</string>
@@ -427,6 +426,7 @@
     <string name="head_level">Nivel</string>
     <string name="head_level_calibrated">Calibrado: el sensor de las gafas marca roll %1$.2f y pitch %2$.2f grados cuando la imagen está nivelada.</string>
     <string name="head_level_not_calibrated">Sin calibrar: se considera que el sensor está nivelado con la imagen.</string>
+    <string name="head_level_default">Sin calibrar: se usa la inclinación habitual de las %1$s (pitch %2$.1f grados, medida en otras gafas). Calibrar el nivel la ajusta exactamente a las tuyas.</string>
     <string name="head_level_howto">Una vez por cada par de gafas: con el Espacio en las gafas, toca Comprobar nivel. Aparece una línea verde en el centro de la vista. Mira un borde horizontal a la altura de los ojos (el horizonte, un estante lejano o el marco de una ventana), inclina la cabeza hasta que la línea quede sobre él, quédate quieto y toca Guardar nivel. El sensor puede marcar hasta 50 grados de pitch (el de las Aura está inclinado unos 14,5 grados, el de unas One Pro más, el de unas One Pro+ unos 40) y 10 de roll.</string>
     <string name="head_stop_level">Detener nivel</string>
     <string name="head_check_level">Comprobar nivel</string>
@@ -884,6 +884,11 @@
     <string name="core_testers_already_joined">Ya me uní</string>
     <string name="core_support_label">Invítame a una cerveza</string>
     <string name="core_support_description">Invítame a una cerveza en Ko-fi. Abre ko-fi.com en el navegador.</string>
+    <string name="core_support_description_play">Invítame a una cerveza: una propina única a través de Google Play.</string>
+    <string name="tip_thanks">¡Salud! Gracias por la cerveza.</string>
+    <string name="tip_pending">Tu propina está esperando el pago. ¡Gracias!</string>
+    <string name="tip_failed">Google Play no pudo cobrar la propina ahora. Inténtalo de nuevo más tarde.</string>
+    <string name="tip_no_play">Google Play no está listo para propinas en este teléfono ahora mismo.</string>
     <string name="core_update_banner">Actualización disponible: %1$s</string>
     <string name="core_update_notification_title">Pocket XR %1$s está listo</string>
     <string name="core_update_notification_text">Toca para ver la actualización.</string>
@@ -1315,4 +1320,12 @@
     <string name="tour_done_picture_open">Imagen: tus ventanas a tu alrededor.</string>
     <string name="head_taps">Toques en las gafas</string>
     <string name="head_taps_help">Toca la montura dos veces para recentrar y tres veces para abrir o cerrar el lanzador. Aún no probado con gafas.</string>
+    <string name="protected_full_screen">%1$s se reproduce a pantalla completa en tus gafas porque protege su vídeo. Ciérralo para volver a tus ventanas.</string>
+    <string name="head_tap_sensitivity">Sensibilidad de toque %1$d %%</string>
+    <string name="head_tap_sensitivity_help">Más alto cuenta toques más suaves; más bajo solo los firmes. Con sensibilidad alta, pulsar los botones de las gafas puede contar como toque. Toca unas dos veces por segundo con la cabeza quieta.</string>
+    <string name="home_logs_send_to">Envíalo a %1$s (la dirección está copiada)</string>
+    <string name="protected_full_screen_no_addon">%1$s se reproduce a pantalla completa. Para hacer clic, instala el complemento de Pocket XR y activa su puntero, o usa el panel táctil de DeX en tu teléfono.</string>
+    <string name="home_max_windows">Ventanas en el Space: %1$d</string>
+    <string name="home_max_windows_detail">Cuántas ventanas pueden estar abiertas a la vez, pantallas del PC incluidas. Más ventanas necesitan más potencia del teléfono, y cada pantalla del PC es un vídeo que el teléfono decodifica.</string>
+    <string name="space_problem_panel_limit">El límite es de %1$d ventanas; cierra una primero o sube Ventanas en el Space en los ajustes del teléfono.</string>
 </resources>

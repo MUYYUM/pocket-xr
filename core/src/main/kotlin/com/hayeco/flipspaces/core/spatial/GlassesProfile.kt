@@ -81,6 +81,13 @@ enum class GlassesModel(
     // own settings (axes, screen size) are kept apart from other glasses'. The experimental reader turns its reports into
     // head axes itself ([VitureAxes]), so the default axes.
     VITURE("VITURE glasses", "viture", tested = false, camera = false, diagonalFovDeg = null),
+    // 1.6.21: RayNeo's glasses (TCL), by their USB vendor id 1BBB or their display's name; their motion comes from
+    // [RayNeoProtocol] in the sensor's own axes, which the gravity check turns while they are untested.
+    // 1.6.25 (a RayNeo GT's Send logs on an XREAL Beam Pro: "moving the head up rotates the whole display 90 degrees
+    // clockwise"): its sensor's up is z (-0.01, -0.85, 9.73 m/s2 with the head level) and its x leans with the head
+    // looking down at the phone (3.6 to 5.0 m/s2 on x), so x is front and y, the third, left. The gravity check could only
+    // tell it z was up, and took x for right, so a nod was read as a roll.
+    RAYNEO("RayNeo glasses", "rayneo", tested = false, camera = false, diagonalFovDeg = null, defaultAxes = AxisMap.XFRONT_YLEFT_ZUP),
     UNKNOWN("Unknown glasses", "unknown", tested = false, camera = false, diagonalFovDeg = null);
 
     /**
@@ -106,10 +113,26 @@ enum class GlassesModel(
     val factoryMountChecked: Boolean get() = this == AURA
 
     /**
+     * 1.6.24 (a Reddit user's One Pro, 25 Nov 2026: turning the head "makes the screen start to tilt very harshly"; and
+     * Discussion #81's One Pro+: "as I rotate my head in one direction, it's as if I'm also tilting my head"): the pitch
+     * of the level calibration's mount ([LevelCalibration]) used until one is saved, degrees. Without it these models'
+     * sensor, which sits steeply tilted in the frame, was taken as level with the picture, so a turn of the head was read
+     * partly as a roll. The One Pro's is a tester's saved level calibration (thejoeba, issue 30: roll -2.21, pitch -30.44,
+     * kept from 7 to 10 Nov 2026; the roll is the head's, so it is left out). The One Pro+'s is the middle of its tester's
+     * steady recentres, 29 to 49 degrees up (Discussion #81), with the One Pro's sign; no level was saved on one yet.
+     */
+    val defaultMountPitchDeg: Float
+        get() = when (this) {
+            ONE_PRO -> -30.44f
+            ONE_PRO_PLUS -> -40f
+            else -> 0f
+        }
+
+    /**
      * 1.2.8: an XREAL model, whose 3840 x 1080 mode is always their side by side 3D (or an Ultrawide their control link
      * says). Other glasses' wide mode may be one 32:9 canvas ([WideCanvas]).
      */
-    val isXreal: Boolean get() = this != VITURE && this != UNKNOWN
+    val isXreal: Boolean get() = this != VITURE && this != RAYNEO && this != UNKNOWN
 
     /** Whether [tanPerPx1to1] comes from this model's own figure. */
     val fovKnown: Boolean get() = this == AURA || diagonalFovDeg != null
@@ -164,7 +187,7 @@ enum class GlassesModel(
          * glasses on USB, names them when nothing else does. Before a Space has opened on them there is no saved display
          * name, and only XREAL's vendor id was looked at on USB, so the zip and the head axes said "Unknown glasses".
          */
-        fun detect(id: GlassesId?, usbProduct: Int? = null, vitureOnUsb: Boolean = false): GlassesModel {
+        fun detect(id: GlassesId?, usbProduct: Int? = null, vitureOnUsb: Boolean = false, rayneoOnUsb: Boolean = false): GlassesModel {
             val name = id?.name?.trim().orEmpty()
             val lower = name.lowercase()
             return when {
@@ -175,12 +198,14 @@ enum class GlassesModel(
                 lower.contains("one pro") || lower.contains("1 pro") -> ONE_PRO
                 lower.contains("1s") || lower.contains("one s") -> ONE_S
                 lower.contains("viture") -> VITURE
+                lower.contains("rayneo") -> RAYNEO
                 usbProduct == USB_AURA -> AURA
                 usbProduct == USB_ONE -> ONE
                 usbProduct == USB_ONE_PRO_PLUS -> ONE_PRO_PLUS
                 usbProduct?.let(AirImuProtocol::modelName) != null || lower.contains("xreal air") || lower.contains("nreal air") -> AIR
                 lower.contains("xreal") || lower.contains("nreal") || usbProduct != null -> OTHER_XREAL
                 vitureOnUsb -> VITURE
+                rayneoOnUsb -> RAYNEO
                 else -> UNKNOWN
             }
         }

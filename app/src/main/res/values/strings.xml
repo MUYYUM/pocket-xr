@@ -69,7 +69,7 @@
     <!-- App launcher on the glasses -->
     <string name="space_launcher_no_apps">No apps found</string>
     <!-- Launcher button's top word, over On or Off: the 3D view -->
-    <string name="space_launcher_depth">Depth</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">Search apps</string>
     <!-- The round home button on the glasses: opens or closes the launcher -->
     <string name="space_home_apps">Apps</string>
@@ -158,6 +158,12 @@
     <!-- %1$d: panels in view, %2$d: panels open, %3$s: thermal state, %4$d and %5$d: frames per second -->
     <string name="space_info_in_view">In view: %1$d of %2$d. Thermal: %3$s, panels up to %4$d fps (focused %5$d).</string>
     <string name="space_info_last_problem">Last problem: %1$s</string>
+
+
+    <!-- The Space's debug info panel (Developer) -->
+    <!-- %1$s: the display mode -->
+    <!-- %1$d: panels open, %2$s: Shizuku's state -->
+    <!-- %1$d: panels in view, %2$d: panels open, %3$s: thermal state, %4$d and %5$d: frames per second -->
 
     <!-- values\strings_b.xml -->
     <!-- %1$s is the internal reason, in English (e.g. "Shizuku stopped"). -->
@@ -316,7 +322,6 @@
     <string name="pad_reset">Reset</string>
     <string name="pad_developer_settings">Developer settings</string>
     <!-- The Developer card's switches -->
-    <string name="pad_dev_debug_info">Debug info panel</string>
     <string name="pad_dev_still_lock">Still lock</string>
     <string name="pad_dev_draw_smoothing">Draw smoothing</string>
     <string name="pad_dev_auto_glasses_view">Switch the glasses\' 3D / 2D</string>
@@ -438,8 +443,6 @@
     <string name="pad_edge_check_off">Edge check off.</string>
     <!-- %1$s is which eye or eyes the edge check shows -->
     <string name="pad_edge_check_eyes">Edge check: %1$s.</string>
-    <string name="pad_debug_info_on">Debug info panel on.</string>
-    <string name="pad_debug_info_off">Debug info panel off.</string>
     <string name="pad_head_cursor_auto">Head cursor hides when you\'re not using it.</string>
     <string name="pad_head_cursor_always">Head cursor always shown.</string>
     <string name="pad_head_cursor_off">Head cursor off.</string>
@@ -536,6 +539,7 @@
     <string name="head_level">Level</string>
     <string name="head_level_calibrated">Calibrated: the glasses\' sensor reads roll %1$.2f, pitch %2$.2f degrees when the picture is level.</string>
     <string name="head_level_not_calibrated">Not calibrated: the sensor is taken as level with the picture.</string>
+    <string name="head_level_default">Not calibrated: the %1$s\'s usual tilt is used (pitch %2$.1f degrees, measured on another pair). Saving a level fits it to yours exactly.</string>
     <string name="head_level_howto">Once per pair of glasses: with the Space on the glasses, tap Check level. A green line appears across the middle of the view. Look at a level edge at eye height (the horizon, a far shelf or window frame), tilt your head until the line lies on it, hold still, then tap Save level. The sensor may read up to 50 degrees of pitch (the Aura\'s sits about 14.5 degrees tilted, a One Pro more, a One Pro+ about 40) and 10 of roll.</string>
     <string name="head_stop_level">Stop level</string>
     <string name="head_check_level">Check level</string>
@@ -1104,6 +1108,11 @@
     <string name="core_testers_already_joined">I already joined</string>
     <string name="core_support_label">Buy me a beer</string>
     <string name="core_support_description">Buy me a beer on Ko-fi. Opens ko-fi.com in the browser.</string>
+    <string name="core_support_description_play">Buy me a beer: a one-time tip through Google Play.</string>
+    <string name="tip_thanks">Cheers! Thank you for the beer.</string>
+    <string name="tip_pending">Your tip is waiting on the payment. Thank you!</string>
+    <string name="tip_failed">Google Play couldn\'t take the tip just now. Please try again later.</string>
+    <string name="tip_no_play">Google Play isn\'t ready for tips on this phone just now.</string>
     <!-- %1$s: the version, e.g. 1.4.2 -->
     <string name="core_update_banner">Update available: %1$s</string>
     <!-- %1$s: the version, e.g. 1.4.2 -->
@@ -1687,4 +1696,11 @@
     <string name="head_taps">Taps on the glasses</string>
     <string name="head_taps_help">Tap the glasses\' frame twice to recentre, three times to open or close the launcher. Not yet tried with glasses.</string>
     <string name="protected_full_screen">%1$s plays full screen in your glasses because it protects its video. Close it to get back to your windows.</string>
+    <string name="head_tap_sensitivity">Tap sensitivity %1$d %%</string>
+    <string name="head_tap_sensitivity_help">Higher counts softer taps; lower only firm ones. At high sensitivity, pressing the glasses\' buttons can count as a tap. Tap about twice a second with your head still.</string>
+    <string name="home_logs_send_to">Send it to %1$s (the address is copied)</string>
+    <string name="protected_full_screen_no_addon">%1$s plays full screen. To click in it, install the Pocket XR add-on and turn on its pointer, or use DeX\'s touchpad on your phone.</string>
+    <string name="home_max_windows">Windows in the Space: %1$d</string>
+    <string name="home_max_windows_detail">How many windows can be open at once, PC screens included. More windows need more of your phone\'s power, and each PC screen is a video your phone decodes.</string>
+    <string name="space_problem_panel_limit">%1$d windows is the limit; close one first, or raise Windows in the Space in the phone\'s settings.</string>
 </resources>

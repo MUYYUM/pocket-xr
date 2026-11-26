@@ -2,6 +2,150 @@
 
 Each release lists what changed for people using Pocket XR. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.6.28: recentre where you look, a simpler Curve key, 3D, no slim DeX bar
+
+- **Recentre puts the windows where you look.** A recentre with the head less than 15 degrees up or down put the
+  windows on the horizon instead, so after a small nod they landed above or below the view. Now they always land
+  straight in front of you. Turn off Recenter follows head tilt to keep them on the horizon.
+- **Curve acts on a tap.** Under the trackpad, Further and Closer act each time they're tapped, but Curve picked the
+  window up and waited for the trackpad. Now each tap curves the window you point at a step: flat, half, full, then
+  flat again. Sliding along the key still curves it by any amount.
+- **"3D" instead of "Depth"** on the launcher button that turns on side-by-side 3D, in every language.
+- **No slim white bar over the Space (Galaxy S20, Android 13):** DeX's title bar can be made slimmer, and a slim one
+  (12 pixels) was too thin for Pocket XR's check, so the Space stayed in its window under it. The check now catches
+  a bar from 8 pixels.
+
+Found by Crr66. Not yet tried on an S20.
+
+## 1.6.27: Netflix full screen with no title bar, Back closes it, no debug panel
+
+- **No white title bar on Netflix full screen (Galaxy S20, Android 13):** Pocket XR opened Netflix and other apps that
+  protect their video as large as the glasses' display, but still as a DeX window, and DeX puts a title bar on any
+  window that isn't showing a video full screen. On Netflix's home page that bar couldn't be moved, resized or closed.
+  The window is now made a true full screen one as soon as it opens, which has no title bar. The log says whether
+  Android took it. Found by Crr66; not yet tried on an S20.
+- **Back closes it:** the trackpad's Back now goes to an app open full screen over the Space, as the phone's Back
+  does. At the app's first page it closes it, and the Space comes back. Before, Back went to the Space's windows
+  behind it, so there was no way to close the app from the glasses.
+- **The debug info panel is gone:** a developer readout (a block of text about head tracking, windows and the
+  trackpad) that the Developer settings at the end of the trackpad's Menu could switch on. Crr66 took it for
+  instructions that came and went; it isn't needed any more, so it can't be switched on by accident now.
+
+## 1.6.26: buy me a beer on Google Play too
+
+- **A tip through Google Play.** The "Buy me a beer" pill at the top of the trackpad's Menu was hidden in the Google
+  Play version, as Play doesn't allow a link to tip outside its own payments. It is back there now as a one-time tip
+  through Google Play's own payment sheet, with its price where "Ko-fi" was. A tip unlocks nothing and can be given
+  again. Pocket XR from GitHub still opens Ko-fi and has no billing in it at all.
+
+## 1.6.25: RayNeo GT the right way round
+
+- **RayNeo GT: looking up and down no longer turns the picture.** 1.6.23 started its head tracking, but looking up
+  turned the whole picture 90 degrees one way and looking down the other. Its sensor's up is its z axis, which Pocket XR
+  found from gravity, but gravity can't tell front from right, and Pocket XR took the front for the right, so a nod was
+  read as a roll. Its log shows the front is the sensor's x (it leans when the head looks down at the phone), so RayNeo
+  glasses now start from x front, y left, z up. A layout the gravity check saved that only agrees on which way is up
+  is dropped once, so the right one is used without a reset. Not yet tried on RayNeo glasses.
+
+## 1.6.24: XREAL One Pro and One Pro+ level from the start
+
+- **Windows no longer tilt as you turn on a One Pro or One Pro+.** These glasses' motion sensor sits steeply tilted in
+  the frame, and until a level calibration was saved Pocket XR took it as level with the picture. So turning the head
+  was read partly as tilting it, and the windows rolled (a Reddit user's One Pro, and gegonut's One Pro+ in Discussion
+  #81). Pocket XR now starts these models from their usual tilt: the One Pro from thejoeba's saved level (pitch -30.44
+  degrees, issue 30), the One Pro+ from the middle of its tester's readings (about -40). The Level card on the head
+  tracking screen says which is used, and saving a level still fits it to your own pair exactly. Not yet tried on
+  either model with the default.
+
+## 1.6.23: windows that slowly drifted sideways; the RayNeo GT
+
+- **Windows creeping sideways on XREAL glasses:** before 1.6.20, the check that reads the glasses' axes from gravity
+  could turn a tested model's axes (the glasses upside down on a table, or a head lying back), and the gyro's saved bias
+  was turned with them. 1.6.20 went back to the model's own axes but kept the saved bias in the turned ones, so each
+  session started from a bias the wrong way round and the windows crept to one side (0.4 degrees a second on Mike's
+  Aura) until the glasses next lay still. The saved bias is now turned back once, and the old pick dropped.
+- **RayNeo GT (experimental):** these glasses use USB 3941:AF50, the same product as the RayNeo Air 4 Pro under another
+  vendor id, and showed as "Unknown glasses" with no head tracking. Pocket XR now reads them with its RayNeo reader, and
+  sends the start a second way when the glasses refuse it on their output endpoint. Not yet tried on a RayNeo GT.
+
+## 1.6.22: a mouse clicks in Netflix full screen
+
+- **Netflix and other protected apps full screen, with a mouse:** the Space kept the mouse captured for its own pointer,
+  so over the app there was no arrow to click with unless the Pocket XR add-on's pointer was on. While such an app is
+  full screen, the Space now lets go of the mouse: DeX's own arrow shows and clicks in the app, add-on or not. The
+  Space takes the mouse back once the app closes. The phone's trackpad still needs the add-on's pointer there. Thanks to
+  Crr66; not yet tried.
+
+## 1.6.21: RayNeo glasses' head tracking; protected apps in front on newer phones
+
+- **RayNeo glasses (experimental):** the RayNeo Air 4 Pro and Air 3S Pro (USB 1BBB:AF50) showed as "Unknown glasses"
+  with no head tracking. Pocket XR now reads their motion over USB, as the open source RayNeo SDK by verncat describes
+  it, and offers itself when they are plugged in. The first reports go into the log, so Send logs shows what they
+  send. Not yet tried on RayNeo glasses.
+- **Netflix and other protected apps full screen on newer phones:** where Pocket XR holds the Space in a task of its
+  own (One UI 8 and later), the app opened full screen underneath it and never showed. The Space now steps behind the
+  app, and comes back in front once the app closes. Seen in the log of a Galaxy Z Fold 6 on Android 17; not yet tried.
+
+## 1.6.20: up to six PC screens and twelve windows; tracking lying back
+
+- **Up to six PC screens at once**, up from three: the launcher's PC screen button opens the next one each time. Each
+  is still its own window, its own stream and its own host on the computer, so it needs a computer that offers that
+  many (Pocket XR for Windows, Mac and Linux: Screens in their settings, now up to six) and a phone that can decode
+  that many videos at once.
+- **Windows in the Space**, a slider in the phone's settings: how many windows the Space holds, 6 (as before) to 12,
+  PC screens included.
+
+From a Reddit user with a Galaxy S26 Ultra. Not yet tried with more than three PC screens or six windows.
+
+- **Lying on your back:** if the Space started while you were already lying back, the glasses were far from upright and
+  Pocket XR took that for glasses whose motion sensor is mounted a quarter turn off, so it read every head turn about
+  the wrong axis: looking at the ceiling, turning your head left or right moved the windows with it. For glasses whose
+  layout is known (the XREAL Aura and One), that check now never changes it, and a layout it changed before is not used.
+  Found on Mike's Aura; the log shows the cause, the fix is checked by tests, not yet tried lying down.
+
+## 1.6.19: Send logs says where to send them; full screen apps say they need the add-on
+
+- **Send logs with no email app:** Android's share sheet opened with the zip but no address, so the logs could not
+  reach Mike. Its title now says to send it to connect@mikehaye.com, the address is copied, and a note says so.
+- **Netflix and other protected apps full screen without the add-on:** they could not be clicked and showed no
+  pointer, as only the Pocket XR add-on's pointer reaches a full screen app. Each time one opens without it, a note
+  now says to install the add-on and turn on its pointer, or to use DeX's touchpad on the phone.
+
+Thanks to Crr66; not yet tried on a phone.
+
+## 1.6.18: Pocket XR offered for first generation VITURE glasses
+
+- **Plugging in a VITURE Pro, Luma or Luma Pro:** Android's "which app" prompt now offers Pocket XR for these glasses,
+  as it already did for XREAL glasses and the VITURE Beast. Before, it listed other apps (a camera app, for one tester)
+  but not Pocket XR. Thanks to Crr66; not yet tried with those glasses.
+
+## 1.6.17: softer taps and a tap sensitivity slider
+
+- **Taps on the glasses:** 1.6.12's first version needed firm taps. Taps now count by how suddenly they start, as in
+  Pocket XR for Steam Deck 0.7.11, which Pierre Zammit tuned with recordings from his glasses: soft taps on the frame
+  count, about two a second with the head still, while head movement, walking and pushes don't. A **Tap sensitivity**
+  slider (25 to 300 %) sits under the switch on the head tracking screen; at high sensitivity pressing the glasses'
+  buttons can count too. Every jolt is in the log with why it did or didn't count. Not yet tried on glasses with
+  Android.
+
+## 1.6.16: protected apps play full screen
+
+- **Netflix and other apps that protect their video play full screen in the glasses:** Android never lets another app
+  capture protected video, so in a Pocket XR window these apps played black, and the offer to reopen them in a DeX
+  window started them again and lost your place. Now Netflix, Disney+, Prime Video, Max and Hulu open straight away
+  full screen on the glasses' own display, as does any other app once Pocket XR has seen it protect its screen. The
+  Space steps aside meanwhile: it stops drawing and the app has the pointer. Close the app and your windows come back
+  as they were. The first time, the phone says why. Video in these apps can't follow head tracking, as Android keeps
+  it out of the Space. Thanks to Crr66; not yet tried on glasses.
+
+## 1.6.15: DeX windows over the Space can be used
+
+- **Netflix and other protected apps in DeX:** Pocket XR opens an app that protects its picture (Netflix) in a DeX
+  window over the Space, the only place its video shows. But while the Space was up, its pointer only reached its own
+  windows, so that DeX window couldn't be clicked or closed. Now the DeX window gets the pointer (Pocket XR's cursor
+  on the glasses) while it is open, and the Space takes it back once the window closes. Needs the Pocket XR add-on,
+  which draws that cursor. Found by Crr66; not yet tried on glasses.
+
 ## 1.6.14: PC screen size
 
 - **Screen size for each PC screen:** a new setting under each PC screen's Picture settings: Window (the window's own

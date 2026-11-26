@@ -43,7 +43,7 @@
     <string name="space_cc_save_windows">+ Diese Fenster speichern</string>
     <string name="space_cc_save_current">+ Aktuelle speichern</string>
     <string name="space_launcher_no_apps">Keine Apps gefunden</string>
-    <string name="space_launcher_depth">Tiefe</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">Apps suchen</string>
     <string name="space_home_apps">Apps</string>
     <string name="space_home_close">Schließen</string>
@@ -102,6 +102,7 @@
     <string name="space_problem_service_restarted">Der Panel-Dienst wurde neu gestartet; die Panels werden neu geöffnet.</string>
     <string name="space_problem_protects">%1$s schützt seinen Bildschirm; mach auf dem Banner einen Pinch, um es als DeX-Fenster zu öffnen.</string>
     <string name="space_problem_looks_protected">%1$s wirkt auf seinem Panel geschützt; mach auf dem Banner einen Pinch, um es als DeX-Fenster zu öffnen.</string>
+
     <string name="space_info_mode">Pocket XR: %1$s</string>
     <string name="space_info_starting">startet</string>
     <string name="space_info_head_tracking">Kopf-Tracking: %1$s</string>
@@ -110,6 +111,7 @@
     <string name="space_info_black_panel">Ein Panel, das schwarz bleibt (FLAG_SECURE oder DRM, z. B. Netflix), bietet an, seine App als DeX-Fenster zu öffnen.</string>
     <string name="space_info_in_view">Im Blick: %1$d von %2$d. Temperatur: %3$s, Panels bis %4$d fps (im Fokus %5$d).</string>
     <string name="space_info_last_problem">Letztes Problem: %1$s</string>
+
     <string name="panel_service_stopped">Der Panel-Dienst wurde beendet (%1$s). Verbinde neu.</string>
     <string name="panel_shizuku_would_not_start">Shizuku konnte den Panel-Dienst nicht starten: %1$s</string>
     <string name="panel_service_not_connected">Der Panel-Dienst ist nicht verbunden</string>
@@ -235,7 +237,6 @@
     <string name="pad_reset_message">Cursor-, Scroll- und Leistentempo, die Seite der Leiste, die seitliche Richtung, Cursor folgt Kopf, Bildschirm anlassen, der Tracking-Modus, Fenster einrasten, neue Instanzen und die Krümmung neuer Fenster werden auf Pocket XR-Standard zurückgesetzt. Trackpad-Typ, deine Fenster und Presets bleiben.</string>
     <string name="pad_reset">Zurücksetzen</string>
     <string name="pad_developer_settings">Entwickleroptionen</string>
-    <string name="pad_dev_debug_info">Debug-Infopanel</string>
     <string name="pad_dev_still_lock">Ruhesperre</string>
     <string name="pad_dev_draw_smoothing">Zeichenglättung</string>
     <string name="pad_dev_auto_glasses_view">3D / 2D der Brille umschalten</string>
@@ -333,8 +334,6 @@
     <string name="pad_edge_check_on">Randprüfung an: ein Auge nach dem anderen, zähl die Striche an jeder Seite.</string>
     <string name="pad_edge_check_off">Randprüfung aus.</string>
     <string name="pad_edge_check_eyes">Randprüfung: %1$s.</string>
-    <string name="pad_debug_info_on">Debug-Infopanel an.</string>
-    <string name="pad_debug_info_off">Debug-Infopanel aus.</string>
     <string name="pad_head_cursor_auto">Kopf-Cursor verschwindet, wenn du ihn nicht nutzt.</string>
     <string name="pad_head_cursor_always">Kopf-Cursor immer sichtbar.</string>
     <string name="pad_head_cursor_off">Kopf-Cursor aus.</string>
@@ -420,6 +419,7 @@
     <string name="head_level">Ausrichtung</string>
     <string name="head_level_calibrated">Kalibriert: der Brillensensor misst Roll %1$.2f, Pitch %2$.2f Grad, wenn das Bild waagerecht ist.</string>
     <string name="head_level_not_calibrated">Nicht kalibriert: der Sensor gilt als waagerecht zum Bild.</string>
+    <string name="head_level_default">Nicht kalibriert: Die übliche Neigung der %1$s wird verwendet (Pitch %2$.1f Grad, an einem anderen Exemplar gemessen). Eine eigene Kalibrierung passt sie genau an deine an.</string>
     <string name="head_level_howto">Einmal pro Brille: mit dem Space auf der Brille tippe auf „Ausrichtung prüfen“. Eine grüne Linie erscheint quer durch die Mitte der Ansicht. Schau auf eine waagerechte Kante auf Augenhöhe (den Horizont, ein fernes Regal oder einen Fensterrahmen), neige den Kopf, bis die Linie darauf liegt, halt still und tippe dann auf „Ausrichtung speichern“. Der Sensor kann bis zu 50 Grad Pitch messen (die Aura sitzt etwa 14,5 Grad geneigt, eine One Pro mehr, eine One Pro+ etwa 40) und 10 Grad Roll.</string>
     <string name="head_stop_level">Ausrichtung stoppen</string>
     <string name="head_check_level">Ausrichtung prüfen</string>
@@ -874,6 +874,11 @@
     <string name="core_testers_already_joined">Bin schon dabei</string>
     <string name="core_support_label">Spendier mir ein Bier</string>
     <string name="core_support_description">Spendier mir ein Bier auf Ko-fi. Öffnet ko-fi.com im Browser.</string>
+    <string name="core_support_description_play">Spendier mir ein Bier: ein einmaliges Trinkgeld über Google Play.</string>
+    <string name="tip_thanks">Prost! Danke für das Bier.</string>
+    <string name="tip_pending">Dein Trinkgeld wartet noch auf die Zahlung. Danke!</string>
+    <string name="tip_failed">Google Play konnte das Trinkgeld gerade nicht annehmen. Bitte versuch es später noch einmal.</string>
+    <string name="tip_no_play">Google Play ist auf diesem Handy gerade nicht für Trinkgeld bereit.</string>
     <string name="core_update_banner">Update verfügbar: %1$s</string>
     <string name="core_update_notification_title">Pocket XR %1$s ist bereit</string>
     <string name="core_update_notification_text">Tippe, um das Update zu sehen.</string>
@@ -1305,4 +1310,12 @@
     <string name="tour_done_picture_open">Bild: deine Fenster um dich herum.</string>
     <string name="head_taps">Tippen auf die Brille</string>
     <string name="head_taps_help">Zweimal auf den Brillenrahmen tippen zentriert neu, dreimal öffnet oder schließt den Launcher. Noch nicht mit Brillen getestet.</string>
+    <string name="protected_full_screen">%1$s läuft im Vollbild in deiner Brille, weil es sein Video schützt. Schließe es, um zu deinen Fenstern zurückzukehren.</string>
+    <string name="head_tap_sensitivity">Tippempfindlichkeit %1$d %%</string>
+    <string name="head_tap_sensitivity_help">Höher zählt sanftere Tipper, niedriger nur feste. Bei hoher Empfindlichkeit können Tastendrücke an der Brille als Tippen zählen. Tippe etwa zweimal pro Sekunde mit ruhigem Kopf.</string>
+    <string name="home_logs_send_to">Sende es an %1$s (die Adresse ist kopiert)</string>
+    <string name="protected_full_screen_no_addon">%1$s läuft im Vollbild. Um darin zu klicken, installiere das Pocket XR Add-on und schalte seinen Zeiger ein, oder nutze das DeX-Touchpad auf deinem Handy.</string>
+    <string name="home_max_windows">Fenster im Space: %1$d</string>
+    <string name="home_max_windows_detail">Wie viele Fenster gleichzeitig offen sein können, PC-Bildschirme eingeschlossen. Mehr Fenster brauchen mehr Leistung deines Handys, und jeder PC-Bildschirm ist ein Video, das dein Handy dekodiert.</string>
+    <string name="space_problem_panel_limit">Maximal %1$d Fenster; schließ zuerst eins oder erhöhe „Fenster im Space“ in den Einstellungen auf dem Handy.</string>
 </resources>

@@ -56,7 +56,7 @@
     <string name="space_cc_save_windows">+ 保存这些窗口</string>
     <string name="space_cc_save_current">+ 保存当前</string>
     <string name="space_launcher_no_apps">未找到应用</string>
-    <string name="space_launcher_depth">深度</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">搜索应用</string>
     <string name="space_home_apps">应用</string>
     <string name="space_home_close">关闭</string>
@@ -114,6 +114,7 @@
     <string name="space_problem_service_restarted">面板服务已重启，正在重新打开面板。</string>
     <string name="space_problem_protects">%1$s 会保护其屏幕内容；捏合它的横幅即可以 DeX 窗口打开。</string>
     <string name="space_problem_looks_protected">%1$s 在其面板上似乎受保护；捏合它的横幅即可以 DeX 窗口打开。</string>
+
     <string name="space_info_mode">Pocket XR：%1$s</string>
     <string name="space_info_starting">正在启动</string>
     <string name="space_info_head_tracking">头部追踪：%1$s</string>
@@ -122,6 +123,7 @@
     <string name="space_info_black_panel">一直黑屏的面板（FLAG_SECURE 或 DRM，例如 Netflix）会提供以 DeX 窗口打开其应用的选项。</string>
     <string name="space_info_in_view">视野内：%1$d / %2$d。温度：%3$s，面板最高 %4$d fps（聚焦 %5$d）。</string>
     <string name="space_info_last_problem">最近的问题：%1$s</string>
+
     <string name="panel_service_stopped">面板服务已停止（%1$s），正在重新连接。</string>
     <string name="panel_shizuku_would_not_start">Shizuku 无法启动面板服务：%1$s</string>
     <string name="panel_service_not_connected">面板服务未连接</string>
@@ -242,7 +244,6 @@
     <string name="pad_reset_message">光标、滚动和滚动条速度，滚动条位置，横向方向，光标跟随头部，屏幕常亮，追踪模式，窗口吸附，新实例以及新窗口的弧度都会恢复为 Pocket XR 的默认值。触控板类型、你的窗口和预设会保留。</string>
     <string name="pad_reset">重置</string>
     <string name="pad_developer_settings">开发者设置</string>
-    <string name="pad_dev_debug_info">调试信息面板</string>
     <string name="pad_dev_still_lock">静止锁定</string>
     <string name="pad_dev_draw_smoothing">绘制平滑</string>
     <string name="pad_dev_auto_glasses_view">切换眼镜的 3D / 2D</string>
@@ -340,8 +341,6 @@
     <string name="pad_edge_check_on">边缘检查已开启：一次看一只眼睛，数一数每一侧的刻度。</string>
     <string name="pad_edge_check_off">边缘检查已关闭。</string>
     <string name="pad_edge_check_eyes">边缘检查：%1$s。</string>
-    <string name="pad_debug_info_on">调试信息面板已开启。</string>
-    <string name="pad_debug_info_off">调试信息面板已关闭。</string>
     <string name="pad_head_cursor_auto">头部光标在你不用时会隐藏。</string>
     <string name="pad_head_cursor_always">头部光标始终显示。</string>
     <string name="pad_head_cursor_off">头部光标已关闭。</string>
@@ -427,6 +426,7 @@
     <string name="head_level">水平</string>
     <string name="head_level_calibrated">已校准：画面水平时，眼镜传感器读数为翻滚 %1$.2f 度、俯仰 %2$.2f 度。</string>
     <string name="head_level_not_calibrated">未校准：默认传感器与画面同样水平。</string>
+    <string name="head_level_default">未校准：使用 %1$s 的常见倾角（俯仰 %2$.1f 度，在另一副眼镜上测得）。保存水平可精确匹配你的眼镜。</string>
     <string name="head_level_howto">每副眼镜做一次：在眼镜上打开空间，点“检查水平”。视图中间会出现一条绿线。看向与眼睛同高的一条水平边缘（地平线、远处的架子或窗框），倾斜头部直到绿线与它重合，保持不动，然后点“保存水平”。传感器的俯仰读数最多可达 50 度（Aura 约倾斜 14.5 度，One Pro 更多，One Pro+ 约 40 度），翻滚最多 10 度。</string>
     <string name="head_stop_level">停止水平检查</string>
     <string name="head_check_level">检查水平</string>
@@ -878,6 +878,11 @@
     <string name="core_testers_already_joined">我已经加入了</string>
     <string name="core_support_label">请我喝杯啤酒</string>
     <string name="core_support_description">在 Ko-fi 上请我喝杯啤酒。会在浏览器中打开 ko-fi.com。</string>
+    <string name="core_support_description_play">请我喝杯啤酒：通过 Google Play 的一次性打赏。</string>
+    <string name="tip_thanks">干杯！谢谢你的啤酒。</string>
+    <string name="tip_pending">你的打赏正在等待付款。谢谢！</string>
+    <string name="tip_failed">Google Play 暂时无法收取打赏，请稍后再试。</string>
+    <string name="tip_no_play">这部手机上的 Google Play 暂时无法打赏。</string>
     <string name="core_update_banner">有可用更新：%1$s</string>
     <string name="core_update_notification_title">Pocket XR %1$s 已就绪</string>
     <string name="core_update_notification_text">点按查看更新。</string>
@@ -1311,4 +1316,11 @@
     <string name="head_taps">轻点眼镜</string>
     <string name="head_taps_help">轻点镜框两次重新居中，三次打开或关闭启动器。尚未在眼镜上测试。</string>
     <string name="protected_full_screen">%1$s 会在眼镜中全屏播放，因为它保护其视频。关闭它即可回到你的窗口。</string>
+    <string name="head_tap_sensitivity">轻点灵敏度 %1$d %%</string>
+    <string name="head_tap_sensitivity_help">越高越能识别轻点，越低只识别用力的轻点。灵敏度高时，按眼镜按钮也可能被当作轻点。保持头部不动，每秒轻点约两次。</string>
+    <string name="home_logs_send_to">请发送到 %1$s（地址已复制）</string>
+    <string name="protected_full_screen_no_addon">%1$s 会全屏播放。要点按其中内容，请安装 Pocket XR 附加组件并打开其指针，或在手机上使用 DeX 触控板。</string>
+    <string name="home_max_windows">Space 中的窗口数：%1$d</string>
+    <string name="home_max_windows_detail">同时可打开的窗口数，包括电脑屏幕。窗口越多越耗手机性能，每个电脑屏幕都是手机要解码的视频。</string>
+    <string name="space_problem_panel_limit">最多 %1$d 个窗口；请先关闭一个，或在手机设置中调高“Space 中的窗口数”。</string>
 </resources>

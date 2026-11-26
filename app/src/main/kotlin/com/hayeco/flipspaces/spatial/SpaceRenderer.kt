@@ -484,8 +484,6 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var modeCheckedMs = 0L
     private var publishedMs = 0L
     private var problem: String? = null
-    private var info: LabelTexture? = null
-    private val infoPanel = SpacePanel(0, "Pocket XR", "", "", yawDeg = 0f, pitchDeg = -30f, distanceM = 1.6f, widthDeg = 34f, heightDeg = 15f)
 
     /** Display ids still open, readable from any thread for teardown. */
     private val openDisplays = ConcurrentHashMap.newKeySet<Int>()
@@ -787,7 +785,6 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             onRelease = { releaseForStall() },
             onRecover = { _, _ -> recoverFromStall() },
         )
-        info = LabelTexture(1024, 448)
         edgeHintLabel = LabelTexture(1024, 96)
         homeTexture = LabelTexture(192, 192)
         // 1.6.17: one card per notification the view shows at once ([com.hayeco.flipspaces.core.spatial.NoticeCards]).
@@ -1650,9 +1647,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             // them in the room too, so both eyes see it on top.
             val rays = pointerRays()
             for (layer in com.hayeco.flipspaces.core.spatial.SpaceLayer.ORDER) when (layer) {
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.INFO -> drawInfo(viewProj, nowMs)
                 // Back to front, in the order hit tests use: nearer panels, then the most recently
                 // raised or focused, cover the others.
+                com.hayeco.flipspaces.core.spatial.SpaceLayer.INFO -> drawInfo(viewProj, nowMs)
                 com.hayeco.flipspaces.core.spatial.SpaceLayer.WINDOWS -> layout.drawOrder().forEach { drawPanel(it, viewProj, nowMs) }
                 com.hayeco.flipspaces.core.spatial.SpaceLayer.CONTROL_PANEL -> if (controls.isOpen) drawControls(viewProj, rays)
                 com.hayeco.flipspaces.core.spatial.SpaceLayer.LAUNCHER -> drawLauncherTiles(viewProj, rays)
@@ -3199,6 +3196,18 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * empty, so the panel asks (Back anyway, Close panel) instead, until Mike once says Back anyway.
      */
     private fun back(named: Int?) {
+        // 1.6.27 (Crr66: "I didn't find a way to close that window. In normal Netflix app I use the back button from the
+        // phone"): while a protected app is full screen over the Space, Back goes to it, as the phone's Back would; at its
+        // first page it closes the app, and the Space comes back in front ([SpaceActivity.protectedFullScreen]).
+        SpaceSession.protectedOver?.let { pkg ->
+            val display = spaceDisplayId
+            Log.i(PANEL_TAG, "Back to $pkg, full screen on display $display")
+            val down = SystemClock.uptimeMillis()
+            listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { action ->
+                PanelHost.key(display, action, KeyRouting.KEYCODE_BACK, 0, 0, down) { problem = str(R.string.space_problem_back, pkg, it) }
+            }
+            return
+        }
         val id = KeyRouting.backTarget(named, focusedPanelId, layout.panels.map { it.id }) ?: return
         val p = panels[id] ?: return
         val display = p.displayId ?: return
@@ -4092,8 +4101,15 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 problem = str(R.string.space_problem_dex, app.label, failed.message.toString())
                 return@runOnUiThread
             }
+            // 1.6.21: the Space's held task goes under the app until it closes ([SpaceActivity.protectedFullScreen]).
+            activity.protectedFullScreen(app.packageName, app.label)
             activity.handPointerToDexWindow(app.packageName, app.label, pauseSpace = true)
-            if (store.firstProtectedNote(app.packageName)) {
+            // 1.6.19 (Crr66: Netflix full screen showed but could not be clicked, with no cursor; the add-on was not
+            // installed): only the add-on's pointer reaches a full screen app, so without it each time says so.
+            if (!com.hayeco.flipspaces.pointer.PointerHub.connected.value) {
+                Log.i(PANEL_TAG, "${app.label} full screen: the pointer add-on is not on, so it cannot be clicked from Pocket XR")
+                android.widget.Toast.makeText(activity.applicationContext, activity.getString(R.string.protected_full_screen_no_addon, app.label), android.widget.Toast.LENGTH_LONG).show()
+            } else if (store.firstProtectedNote(app.packageName)) {
                 android.widget.Toast.makeText(activity.applicationContext, activity.getString(R.string.protected_full_screen, app.label), android.widget.Toast.LENGTH_LONG).show()
             }
         }
@@ -4115,7 +4131,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         activity.runOnUiThread {
             // 1.6.13: a DeX window would open under a Space drawn in a Presentation (Crr66's Netflix on Android 13).
             (activity as? SpaceActivity)?.leavePresentation("a DeX window for ${app.label}")
-            AppLauncher.openDexWindow(activity, app, display)?.let { problem = str(R.string.space_problem_dex, app.label, it.message.toString()) }
+            val failed = AppLauncher.openDexWindow(activity, app, display)
+            failed?.let { problem = str(R.string.space_problem_dex, app.label, it.message.toString()) }
+            // 1.6.15: the window can only be clicked with the DeX cursor; it has the pointer until it closes.
+            if (failed == null) (activity as? SpaceActivity)?.handPointerToDexWindow(app.packageName, app.label)
         }
         removePanel(p.panel.id)
     }
@@ -4434,6 +4453,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     windowGlowPercent = store.windowGlowPercent
                     windowGlowColor = store.windowGlowColor
                     readabilityChanged(store.readability)
+                    // 1.6.20: Windows in the Space (the phone's settings).
+                    com.hayeco.flipspaces.core.spatial.PanelLimits.maxPanels = store.maxWindows
                     // Steady mode's Screen gap: the windows on the canvas are arranged again at once with it.
                     val gap = store.steadyScreenGap
                     if (gap != steadyGap) {
@@ -4449,7 +4470,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     /**
      * The launcher's PC screen button: the first PC screen not open yet ([com.hayeco.flipspaces.pcscreen.PcScreenSlots]),
-     * each its own window, process and PC; with all three open, the first comes to the front.
+     * each its own window, process and PC; with all open, the first comes to the front.
      */
     private fun openPcScreen() {
         val slots = com.hayeco.flipspaces.pcscreen.PcScreenSlots
@@ -4459,7 +4480,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         )
         val open = layout.panels.map { it.activityName }.toSet()
         val free = (0 until slots.COUNT).firstOrNull { slots.activity(it) !in open }
-        Log.i(tag, "launcher: PC screen button: ${if (free != null) "opens PC screen ${free + 1}" else "all three open, PC screen 1 to the front"}")
+        Log.i(tag, "launcher: PC screen button: ${if (free != null) "opens PC screen ${free + 1}" else "all open, PC screen 1 to the front"}")
         addApp(entry(free ?: 0), inFrontOfGaze = true)
         launcher.close()
     }
@@ -4507,7 +4528,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
         if (added == null) {
             windowOpenMs.remove(-1)
-            problem = str(R.string.space_problem_six_panels)
+            problem = context.getString(R.string.space_problem_panel_limit, com.hayeco.flipspaces.core.spatial.PanelLimits.maxPanels)
             return
         }
         // 1.6.17: an app whose window was resized before opens at that size again; its place is still in front of the gaze.

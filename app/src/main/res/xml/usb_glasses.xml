@@ -9,7 +9,9 @@
 <!-- 1.6.0: the XREAL XBX A01 0x0440 and A01+ 0x0442, Air family, IMU on HID interface 1. -->
 <!-- The VITURE first generation glasses (the Pro, the Luma, the Luma Pro), 0x35CA, product ids from VITURE's SDK page
      ([VitureGen1Protocol.PRODUCTS]). Their head tracking needs USB access as the Beast's does: without them here Android
-     never asks, so the Gen1 reader could not open them at all. -->
+     never asks, so the Gen1 reader could not open them at all. 1.6.18 (Crr66, a VITURE Luma on a Galaxy S20): the plug-in
+     prompt did not offer Pocket XR for them. -->
+<!-- 1.6.21: RayNeo glasses (TCL), vendor 0x1BBB: the Air 4 Pro and Air 3S Pro on product 0xAF50, head tracking on USB HID. 1.6.23: the RayNeo GT, vendor 0x3941, same product. -->
 <resources>
     <usb-device vendor-id="13080" product-id="1088" />
     <usb-device vendor-id="13080" product-id="1090" />
@@ -20,6 +22,8 @@
     <usb-device vendor-id="13770" product-id="4401" />
     <usb-device vendor-id="13770" product-id="4385" />
     <usb-device vendor-id="13770" product-id="4417" />
+    <usb-device vendor-id="7099" product-id="44880" />
+    <usb-device vendor-id="14657" product-id="44880" />
     <usb-device vendor-id="13080" product-id="1082" />
     <usb-device vendor-id="13080" product-id="1060" />
     <usb-device vendor-id="13080" product-id="1064" />

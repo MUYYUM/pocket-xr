@@ -529,7 +529,15 @@ object HeadTracker {
      */
     /** 1.6.12: taps on the glasses ([GlassesTaps]), read on the head reader's thread; set from [SpaceStore.glassesTaps]. */
     @Volatile var glassesTaps = false
-    private val taps = com.hayeco.flipspaces.core.spatial.GlassesTaps()
+    // 1.6.17: every jolt logged, with why it did or didn't count.
+    private val taps = com.hayeco.flipspaces.core.spatial.GlassesTaps { Log.i(TAG, it) }
+
+    /** 1.6.17: Tap sensitivity, percent (25 to 300); 100 is the Deck's tuned values. */
+    fun setTapSensitivity(context: Context, percent: Int) {
+        SpaceStore(context).tapSensitivity = percent
+        taps.sensitivity = percent
+        Log.i(TAG, "tap sensitivity ${taps.sensitivity} %")
+    }
 
     fun setGlassesTaps(context: Context, on: Boolean) {
         SpaceStore(context).glassesTaps = on
@@ -647,6 +655,8 @@ object HeadTracker {
         // 0.5.15: the last static measurement (and a worn bias saved near it); 0.5.14's key held
         // the worn bias it saved while walking, so it is not used.
         val store = SpaceStore(context)
+        // 1.6.23: biases saved under an older gravity check's layout, carried back before they seed the fusion.
+        store.dropOldGravityPick()?.let { Log.i(TAG, it) }
         val staticSeed = store.staticGyroBias
         if (staticSeed != null) {
             val worn = store.wornGyroBias?.takeIf { BiasSavePolicy.decide(it, staticSeed, staticThisSession = false).worn != null }
@@ -671,7 +681,7 @@ object HeadTracker {
             old?.let(fusion::offerOldBias)
             Log.i(TAG, "head fusion: no static gyro bias saved yet" + (old?.let { b -> " (0.5.14's saved bias %.5f, %.5f, %.5f rad/s is offered: taken once this session's worn x and z come within %.4f rad/s of it)".format(java.util.Locale.ROOT, b.x, b.y, b.z, settings.oldBiasConfirm) } ?: "") + "; learning it while worn, or on a table")
         }
-        Log.i(TAG, com.hayeco.flipspaces.core.spatial.LevelCalibration.line(settings.mountRollDeg, settings.mountPitchDeg, store.levelCalibrated))
+        Log.i(TAG, com.hayeco.flipspaces.core.spatial.LevelCalibration.line(settings.mountRollDeg, settings.mountPitchDeg, store.levelCalibrated, store.model))
         // Once per start: the glasses were found as eth interfaces and handled one way or another.
         var ethernetTried = false
         // 0.5.6: 3 s after a failed round, doubling up to 60 s; back to 3 s on plug-in or a network change.
@@ -698,6 +708,15 @@ object HeadTracker {
             // glasses have no USB network. With the experimental reader on, their HID is read; otherwise the status says
             // plainly that they are not supported yet, and nothing is opened on them.
             glassesTaps = SpaceStore(context).glassesTaps
+            taps.sensitivity = SpaceStore(context).tapSensitivity
+            // 1.6.21: RayNeo glasses (USB 1BBB:AF50, the Air 4 Pro and Air 3S Pro) read the same way as VITURE's, with
+            // their own reader ([RayNeoLink]); there is no switch for them, it is their only head tracking.
+            val rayneo = RayNeoLink.find(context)
+            if (rayneo != null) {
+                synchronized(vitureReconnect) { vitureReconnect.setEnabled(true) }
+                if (!streamViture(rayneo, context, fusion, backoff, com.hayeco.flipspaces.core.spatial.VitureAxes())) return
+                continue
+            }
             val viture = VitureImuLink.find(context)
             val vitureOn = SpaceStore(context).vitureHeadTracking
             synchronized(vitureReconnect) { vitureReconnect.setEnabled(vitureOn) }
@@ -994,7 +1013,9 @@ object HeadTracker {
      * family. A round that gets no motion at all says plainly that these glasses are not supported yet.
      */
     private fun streamViture(device: android.hardware.usb.UsbDevice, context: Context, fusion: HeadFusion, backoff: HeadRetryBackoff, axes: com.hayeco.flipspaces.core.spatial.VitureAxes): Boolean {
-        val name = VitureImuLink.glassesName(device)
+        // 1.6.21: RayNeo glasses come through here too, with their own reader.
+        val rayneo = com.hayeco.flipspaces.core.spatial.RayNeoProtocol.isRayNeo(device.vendorId)
+        val name = if (rayneo) RayNeoLink.glassesName(device) else VitureImuLink.glassesName(device)
         val print = GlassesNetwork.scan(context).fingerprint
         // 1.2.10 (Discussion #24, second report): USB access checked before every open, and asked for again after a
         // plug-in, the switch turned on or access lost ([VitureReconnect]); 1.2.8 asked once per device name for good.
@@ -1026,26 +1047,27 @@ object HeadTracker {
             VitureReconnect.Step.OPEN -> Unit
         }
         // 1.6.7: first generation glasses (the Luma, the Pro) speak another protocol, on two interfaces at once.
-        val gen1 = com.hayeco.flipspaces.core.spatial.VitureGen1Protocol.isGen1(device.productId)
+        val gen1 = !rayneo && com.hayeco.flipspaces.core.spatial.VitureGen1Protocol.isGen1(device.productId)
         val link: VitureLink = try {
-            if (gen1) VitureGen1Link.open(context, device, axes, READ_TIMEOUT_MS)
+            if (rayneo) RayNeoLink.open(context, device, axes, READ_TIMEOUT_MS)
+            else if (gen1) VitureGen1Link.open(context, device, axes, READ_TIMEOUT_MS)
             else VitureImuLink.open(context, device, axes, READ_TIMEOUT_MS, vitureInterfaceFor(device))
         } catch (e: Exception) {
             if (Thread.currentThread().isInterrupted) return false
             val error = "${e.javaClass.simpleName}: ${e.message}"
             // 1.6.5: an interface that would not open or start counts as silent, so the next try is the next one.
-            if (!gen1 && VitureImuLink.manager(context).hasPermission(device)) vitureInterfaceAfter(device, 0)
+            if (!gen1 && !rayneo && VitureImuLink.manager(context).hasPermission(device)) vitureInterfaceAfter(device, 0)
             val delay = backoff.nextDelayMs()
             report(HeadTrackingStatus.UsbFailed(name, error))
-            _attempts.value = listOf("$name over USB HID (experimental VITURE reader): $error")
+            _attempts.value = listOf("$name over USB HID (experimental ${if (rayneo) "RayNeo" else "VITURE"} reader): $error")
             Log.w(TAG, "head tracking: $name over USB HID failed: $error; next try in ${delay / 1000} s")
             return waitFor(delay, print, context)
         }
         synchronized(vitureReconnect) {
             vitureReconnect.opened(device.deviceName)
             vitureLink = link
-            // Switches changed while it opened are taken now.
-            link.axes = SpaceStore(context).vitureAxes
+            // Switches changed while it opened are taken now (VITURE's; RayNeo glasses have none).
+            if (!rayneo) link.axes = SpaceStore(context).vitureAxes
         }
         _attempts.value = listOf("${link.label}: opened, the raw stream start sent")
         _route.value = link.label
@@ -1060,7 +1082,7 @@ object HeadTracker {
             _route.value = null
         }
         Log.i(TAG, "head tracking stream over ${link.label} ended after ${(SystemClock.elapsedRealtime() - opened) / 1000.0} s: ${_status.value.summary}; ${link.clockLine}; ${link.counts}")
-        if (!gen1) vitureInterfaceAfter(device, link.counts.bytes)
+        if (!gen1 && !rayneo) vitureInterfaceAfter(device, link.counts.bytes)
         if (Thread.currentThread().isInterrupted) return false
         if (streamed) backoff.reset()
         val delay = backoff.nextDelayMs()
@@ -1068,6 +1090,9 @@ object HeadTracker {
             val stopped = FlipSpacesApp.text(R.string.head_stream_stopped)
             _answer.value = stopped
             report(HeadTrackingStatus.RetryLater(stopped, (delay / 1000).toInt()))
+        } else if (rayneo) {
+            _answer.value = link.noReportsHint
+            report(HeadTrackingStatus.RetryLater(link.noReportsHint, (delay / 1000).toInt()))
         } else {
             _answer.value = HeadTrackingStatus.VITURE_HINT
             report(HeadTrackingStatus.VitureNotYet(device.productId, experimentalOn = true))
@@ -1115,7 +1140,8 @@ object HeadTracker {
         val rest = fusion.takeRestGravity() ?: return
         val c = appContext ?: return
         val store = SpaceStore(c)
-        val verdict = com.hayeco.flipspaces.core.spatial.GravityAxes.check(rest, settings.axes, store.modelAxes)
+        // 1.6.20: a tested model's own layout is known, so a head lying back never turns it ([GravityAxes]).
+        val verdict = com.hayeco.flipspaces.core.spatial.GravityAxes.check(rest, settings.axes, store.modelAxes, store.model.tested)
         lastRestGravity = rest.raw
         lastAxesCheck = verdict.line
         Log.i(TAG, verdict.line)

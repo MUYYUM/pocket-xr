@@ -884,9 +884,6 @@ interface PadHost {
     fun distanceFixOn(): Boolean
     fun distanceFixChosen(on: Boolean)
 
-    /** 0.5.30: the Space's debug info panel (the grey block of text below the view), off by default, on the hidden Developer card. */
-    fun debugInfoOn(): Boolean
-    fun debugInfoChosen(on: Boolean)
 
     /** 0.5.32: the head cursor's mode ([com.hayeco.flipspaces.core.spatial.HeadCursorMode]), auto hide by default. */
     fun headCursorMode(): com.hayeco.flipspaces.core.spatial.HeadCursorMode
@@ -2692,7 +2689,6 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                 buildDrawer()
             }
         }
-        switch(c.getString(R.string.pad_dev_debug_info), host.debugInfoOn()) { host.debugInfoChosen(it) }
         // 0.5.32: the still head's lock, on by default; off for an A/B against 0.5.31's tremor.
         switch(c.getString(R.string.pad_dev_still_lock), host.stillLockOn()) { host.stillLockChosen(it) }
         // 0.5.64: the drawn orientation's One Euro filter, on by default; off for an A/B.
@@ -3034,9 +3030,10 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         addView(context.icon(R.drawable.ic_beer, 18f).apply { setColorFilter(com.hayeco.flipspaces.core.Support.WHERE_TEXT) })
         addView(context.padText(com.hayeco.flipspaces.core.Support.LABEL, 14f, com.hayeco.flipspaces.core.Support.TEXT).apply { setSingleLine(true) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(10f) })
-        addView(context.padText(com.hayeco.flipspaces.core.Support.WHERE, 12f, com.hayeco.flipspaces.core.Support.WHERE_TEXT, bold = true))
+        // 1.6.26: in the Play build the tip's price, once Play has said it (TipJar)
+        addView(context.padText(com.hayeco.flipspaces.core.Support.where(BuildConfig.PLAY_BUILD, TipJar.price), 12f, com.hayeco.flipspaces.core.Support.WHERE_TEXT, bold = true))
         // TalkBack reads one button, not its parts.
-        contentDescription = com.hayeco.flipspaces.core.Support.DESCRIPTION
+        contentDescription = com.hayeco.flipspaces.core.Support.description(BuildConfig.PLAY_BUILD)
         for (i in 0 until childCount) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
@@ -3049,7 +3046,9 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         setOnClickListener {
             tick(this)
             closeDrawer()
-            SupportLink.open(context)
+            // 1.6.26: the Play build tips through Play's own purchase sheet; the others open Ko-fi
+            val activity = context as? android.app.Activity
+            if (!(BuildConfig.PLAY_BUILD && activity != null && TipJar.tip(activity))) SupportLink.open(context)
         }
     }
 

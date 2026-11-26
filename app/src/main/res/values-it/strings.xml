@@ -44,7 +44,7 @@
     <string name="space_cc_save_windows">+ Salva queste finestre</string>
     <string name="space_cc_save_current">+ Salva attuali</string>
     <string name="space_launcher_no_apps">Nessuna app trovata</string>
-    <string name="space_launcher_depth">Profondità</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">Cerca app</string>
     <string name="space_home_apps">App</string>
     <string name="space_home_close">Chiudi</string>
@@ -104,6 +104,7 @@
     <string name="space_problem_service_restarted">Il servizio pannelli si è riavviato; riapertura dei pannelli.</string>
     <string name="space_problem_protects">%1$s protegge il suo schermo; pizzica il suo banner per aprirla come finestra DeX.</string>
     <string name="space_problem_looks_protected">%1$s sembra protetta sul suo pannello; pizzica il suo banner per aprirla come finestra DeX.</string>
+
     <string name="space_info_mode">Pocket XR: %1$s</string>
     <string name="space_info_starting">avvio</string>
     <string name="space_info_head_tracking">Tracciamento della testa: %1$s</string>
@@ -112,6 +113,7 @@
     <string name="space_info_black_panel">Un pannello che resta nero (FLAG_SECURE o DRM, come Netflix) propone di aprire la sua app come finestra DeX.</string>
     <string name="space_info_in_view">In vista: %1$d di %2$d. Temperatura: %3$s, pannelli fino a %4$d fps (in primo piano %5$d).</string>
     <string name="space_info_last_problem">Ultimo problema: %1$s</string>
+
     <string name="panel_service_stopped">Il servizio pannelli si è fermato (%1$s). Riconnessione.</string>
     <string name="panel_shizuku_would_not_start">Shizuku non è riuscito ad avviare il servizio pannelli: %1$s</string>
     <string name="panel_service_not_connected">Il servizio pannelli non è connesso</string>
@@ -242,7 +244,6 @@
     <string name="pad_reset_message">Velocità di cursore, scorrimento e barra, il lato della barra, la direzione orizzontale, cursore segue la testa, schermo sempre acceso, la modalità di tracciamento, aggancia finestre, nuove istanze e la curvatura delle nuove finestre tornano ai valori predefiniti di Pocket XR. Il tipo di trackpad, le finestre e i preset restano.</string>
     <string name="pad_reset">Reimposta</string>
     <string name="pad_developer_settings">Impostazioni sviluppatore</string>
-    <string name="pad_dev_debug_info">Pannello info di debug</string>
     <string name="pad_dev_still_lock">Blocco da fermo</string>
     <string name="pad_dev_draw_smoothing">Smussatura del disegno</string>
     <string name="pad_dev_auto_glasses_view">Cambia 3D / 2D degli occhiali</string>
@@ -340,8 +341,6 @@
     <string name="pad_edge_check_on">Verifica bordi attiva: un occhio alla volta, conta le tacche su ogni lato.</string>
     <string name="pad_edge_check_off">Verifica bordi disattivata.</string>
     <string name="pad_edge_check_eyes">Verifica bordi: %1$s.</string>
-    <string name="pad_debug_info_on">Pannello info di debug attivo.</string>
-    <string name="pad_debug_info_off">Pannello info di debug disattivato.</string>
     <string name="pad_head_cursor_auto">Il cursore della testa si nasconde quando non lo usi.</string>
     <string name="pad_head_cursor_always">Cursore della testa sempre visibile.</string>
     <string name="pad_head_cursor_off">Cursore della testa disattivato.</string>
@@ -427,6 +426,7 @@
     <string name="head_level">Livello</string>
     <string name="head_level_calibrated">Calibrato: il sensore degli occhiali legge roll %1$.2f, pitch %2$.2f gradi quando l\'immagine è in piano.</string>
     <string name="head_level_not_calibrated">Non calibrato: il sensore è considerato in piano con l\'immagine.</string>
+    <string name="head_level_default">Non calibrato: si usa l\'inclinazione tipica degli %1$s (pitch %2$.1f gradi, misurata su un altro paio). Calibrare il livello la adatta esattamente ai tuoi.</string>
     <string name="head_level_howto">Una volta per ogni paio di occhiali: con lo Spazio sugli occhiali, tocca Verifica livello. Appare una linea verde al centro della vista. Guarda un bordo orizzontale all\'altezza degli occhi (l\'orizzonte, una mensola lontana o il telaio di una finestra), inclina la testa finché la linea si posa su di esso, resta fermo, poi tocca Salva livello. Il sensore può leggere fino a 50 gradi di pitch (quello degli Aura è inclinato di circa 14,5 gradi, quello di un One Pro di più, quello di un One Pro+ di circa 40) e 10 di roll.</string>
     <string name="head_stop_level">Ferma livello</string>
     <string name="head_check_level">Verifica livello</string>
@@ -884,6 +884,11 @@
     <string name="core_testers_already_joined">Mi sono già unito</string>
     <string name="core_support_label">Offrimi una birra</string>
     <string name="core_support_description">Offrimi una birra su Ko-fi. Apre ko-fi.com nel browser.</string>
+    <string name="core_support_description_play">Offrimi una birra: una mancia una tantum tramite Google Play.</string>
+    <string name="tip_thanks">Salute! Grazie per la birra.</string>
+    <string name="tip_pending">La tua mancia è in attesa del pagamento. Grazie!</string>
+    <string name="tip_failed">Google Play non è riuscito a ricevere la mancia ora. Riprova più tardi.</string>
+    <string name="tip_no_play">Google Play non è pronto per le mance su questo telefono al momento.</string>
     <string name="core_update_banner">Aggiornamento disponibile: %1$s</string>
     <string name="core_update_notification_title">Pocket XR %1$s è pronta</string>
     <string name="core_update_notification_text">Tocca per vedere l\'aggiornamento.</string>
@@ -1315,4 +1320,12 @@
     <string name="tour_done_picture_open">Immagine: le tue finestre intorno a te.</string>
     <string name="head_taps">Tocchi sugli occhiali</string>
     <string name="head_taps_help">Tocca la montatura due volte per ricentrare, tre volte per aprire o chiudere il launcher. Non ancora provato con occhiali.</string>
+    <string name="protected_full_screen">%1$s va a schermo intero negli occhiali perché protegge il suo video. Chiudilo per tornare alle tue finestre.</string>
+    <string name="head_tap_sensitivity">Sensibilità tocchi %1$d %%</string>
+    <string name="head_tap_sensitivity_help">Più alta conta tocchi più leggeri, più bassa solo quelli decisi. Ad alta sensibilità, premere i tasti degli occhiali può contare come tocco. Tocca circa due volte al secondo con la testa ferma.</string>
+    <string name="home_logs_send_to">Invialo a %1$s (l\'indirizzo è copiato)</string>
+    <string name="protected_full_screen_no_addon">%1$s va a schermo intero. Per cliccarci, installa il componente aggiuntivo di Pocket XR e attiva il suo puntatore, oppure usa il touchpad DeX sul telefono.</string>
+    <string name="home_max_windows">Finestre nello Space: %1$d</string>
+    <string name="home_max_windows_detail">Quante finestre possono essere aperte insieme, schermi PC compresi. Più finestre richiedono più potenza al telefono, e ogni schermo PC è un video che il telefono decodifica.</string>
+    <string name="space_problem_panel_limit">Il limite è %1$d finestre; chiudine una prima, oppure aumenta Finestre nello Space nelle impostazioni del telefono.</string>
 </resources>

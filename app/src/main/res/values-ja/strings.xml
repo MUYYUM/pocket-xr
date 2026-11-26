@@ -42,7 +42,7 @@
     <string name="space_cc_save_windows">+ このウィンドウを保存</string>
     <string name="space_cc_save_current">+ 現在の状態を保存</string>
     <string name="space_launcher_no_apps">アプリが見つかりません</string>
-    <string name="space_launcher_depth">立体</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">アプリを検索</string>
     <string name="space_home_apps">アプリ</string>
     <string name="space_home_close">閉じる</string>
@@ -100,6 +100,7 @@
     <string name="space_problem_service_restarted">パネルサービスが再起動しました。パネルを開き直しています。</string>
     <string name="space_problem_protects">%1$s は画面を保護しています。バナーをピンチすると DeX ウィンドウで開けます。</string>
     <string name="space_problem_looks_protected">%1$s はパネル上で保護されているようです。バナーをピンチすると DeX ウィンドウで開けます。</string>
+
     <string name="space_info_mode">Pocket XR: %1$s</string>
     <string name="space_info_starting">起動中</string>
     <string name="space_info_head_tracking">ヘッドトラッキング: %1$s</string>
@@ -108,6 +109,7 @@
     <string name="space_info_black_panel">黒いままのパネル（FLAG_SECURE や Netflix などの DRM）では、アプリを DeX ウィンドウで開くよう案内します。</string>
     <string name="space_info_in_view">表示中: %1$d/%2$d。温度: %3$s、パネルは最大 %4$d fps（フォーカス中 %5$d）。</string>
     <string name="space_info_last_problem">最後の問題: %1$s</string>
+
     <string name="panel_service_stopped">パネルサービスが停止しました（%1$s）。再接続しています。</string>
     <string name="panel_shizuku_would_not_start">Shizuku がパネルサービスを起動できませんでした: %1$s</string>
     <string name="panel_service_not_connected">パネルサービスが接続されていません</string>
@@ -228,7 +230,6 @@
     <string name="pad_reset_message">カーソル、スクロール、ストリップの速度、ストリップの位置、横向きの方向、カーソルの頭への追従、画面をオンのまま、トラッキングモード、ウィンドウのスナップ、新しいインスタンス、新しいウィンドウのカーブが Pocket XR の初期設定に戻ります。トラックパッドの種類、ウィンドウ、プリセットはそのままです。</string>
     <string name="pad_reset">リセット</string>
     <string name="pad_developer_settings">開発者向け設定</string>
-    <string name="pad_dev_debug_info">デバッグ情報パネル</string>
     <string name="pad_dev_still_lock">静止ロック</string>
     <string name="pad_dev_draw_smoothing">描画スムージング</string>
     <string name="pad_dev_auto_glasses_view">グラスの 3D / 2D を切り替え</string>
@@ -326,8 +327,6 @@
     <string name="pad_edge_check_on">エッジチェック オン: 片目ずつ、両側の目盛りを数えてください。</string>
     <string name="pad_edge_check_off">エッジチェック オフ。</string>
     <string name="pad_edge_check_eyes">エッジチェック: %1$s。</string>
-    <string name="pad_debug_info_on">デバッグ情報パネル: オン。</string>
-    <string name="pad_debug_info_off">デバッグ情報パネル: オフ。</string>
     <string name="pad_head_cursor_auto">ヘッドカーソルは使っていないときに隠れます。</string>
     <string name="pad_head_cursor_always">ヘッドカーソルを常に表示します。</string>
     <string name="pad_head_cursor_off">ヘッドカーソル: オフ。</string>
@@ -413,6 +412,7 @@
     <string name="head_level">水平</string>
     <string name="head_level_calibrated">キャリブレーション済み: 映像が水平のとき、グラスのセンサーはロール %1$.2f 度、ピッチ %2$.2f 度を示します。</string>
     <string name="head_level_not_calibrated">未キャリブレーション: センサーは映像と水平とみなされます。</string>
+    <string name="head_level_default">未キャリブレーション: %1$s の標準的な傾き (ピッチ %2$.1f 度、別の個体で測定) を使用しています。水平を保存すると、お使いのグラスに正確に合わせられます。</string>
     <string name="head_level_howto">グラスごとに 1 回: グラスにスペースを表示した状態で「水平をチェック」をタップします。視界の中央を横切る緑の線が表示されます。目の高さにある水平な縁（地平線、遠くの棚や窓枠）を見て、線が重なるまで頭を傾け、静止して「水平を保存」をタップします。センサーはピッチ最大 50 度（Aura は約 14.5 度傾いて、One Pro はそれ以上、One Pro+ は約 40 度）、ロール最大 10 度まで読み取れます。</string>
     <string name="head_stop_level">水平チェックを停止</string>
     <string name="head_check_level">水平をチェック</string>
@@ -864,6 +864,11 @@
     <string name="core_testers_already_joined">参加済み</string>
     <string name="core_support_label">ビールをおごる</string>
     <string name="core_support_description">Ko-fi でビールをおごる。ブラウザで ko-fi.com を開きます。</string>
+    <string name="core_support_description_play">ビールをおごる: Google Play での1回限りのチップです。</string>
+    <string name="tip_thanks">乾杯! ビールをありがとうございます。</string>
+    <string name="tip_pending">チップは支払いの完了を待っています。ありがとうございます!</string>
+    <string name="tip_failed">Google Play で今チップを受け付けられませんでした。しばらくしてからもう一度お試しください。</string>
+    <string name="tip_no_play">このスマートフォンでは今 Google Play でチップを使えません。</string>
     <string name="core_update_banner">アップデートがあります: %1$s</string>
     <string name="core_update_notification_title">Pocket XR %1$s の準備ができました</string>
     <string name="core_update_notification_text">タップしてアップデートを確認</string>
@@ -1295,4 +1300,12 @@
     <string name="tour_done_picture_open">図: あなたのまわりのウィンドウ。</string>
     <string name="head_taps">グラスをタップ</string>
     <string name="head_taps_help">フレームを2回タップで正面に戻し、3回でランチャーを開閉します。まだグラスで試していません。</string>
+    <string name="protected_full_screen">%1$s は動画を保護しているため、グラスに全画面で表示されます。閉じるとウィンドウに戻ります。</string>
+    <string name="head_tap_sensitivity">タップ感度 %1$d %%</string>
+    <string name="head_tap_sensitivity_help">高いほど軽いタップも数え、低いほど強いタップだけを数えます。感度が高いとグラスのボタンを押してもタップになることがあります。頭を動かさず1秒に2回ほどタップしてください。</string>
+    <string name="home_logs_send_to">%1$s に送ってください（アドレスはコピー済み）</string>
+    <string name="protected_full_screen_no_addon">%1$s は全画面で表示されます。操作するには Pocket XR アドオンを入れてポインターをオンにするか、スマホで DeX のタッチパッドを使ってください。</string>
+    <string name="home_max_windows">Space のウィンドウ数: %1$d</string>
+    <string name="home_max_windows_detail">同時に開けるウィンドウの数です（PC 画面を含む）。ウィンドウが多いほどスマホの処理能力が必要で、PC 画面はそれぞれスマホがデコードする動画です。</string>
+    <string name="space_problem_panel_limit">ウィンドウは %1$d 個までです。先に 1 つ閉じるか、スマホの設定で「Space のウィンドウ数」を増やしてください。</string>
 </resources>

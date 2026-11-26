@@ -44,7 +44,7 @@
     <string name="space_cc_save_windows">+ Salvar estas janelas</string>
     <string name="space_cc_save_current">+ Salvar atuais</string>
     <string name="space_launcher_no_apps">Nenhum app encontrado</string>
-    <string name="space_launcher_depth">Profundidade</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">Pesquisar apps</string>
     <string name="space_home_apps">Apps</string>
     <string name="space_home_close">Fechar</string>
@@ -104,14 +104,6 @@
     <string name="space_problem_service_restarted">O serviço de painéis reiniciou; reabrindo os painéis.</string>
     <string name="space_problem_protects">%1$s protege a própria tela; faça pinça no banner dele para abri-lo como janela do DeX.</string>
     <string name="space_problem_looks_protected">%1$s parece protegido no painel dele; faça pinça no banner dele para abri-lo como janela do DeX.</string>
-    <string name="space_info_mode">Pocket XR: %1$s</string>
-    <string name="space_info_starting">iniciando</string>
-    <string name="space_info_head_tracking">Rastreamento de cabeça: %1$s</string>
-    <string name="space_info_panels">Painéis: %1$d de 6. %2$s.</string>
-    <string name="space_info_trackpad">Trackpad: deslize para mover o cursor, toque para clicar, toque com dois dedos: clique direito, deslize com dois dedos: rolar, pinça: zoom. Toque numa barra de título para pegar uma janela: deslizar a move, dois dedos do mesmo jeito a empurram para longe (para cima) ou a puxam para perto, pinça redimensiona, toque ou Início a solta. Na barra de título, Redefinir e Fechar. Três dedos para cima: apps recentes, para baixo: painel de controle. Início: o inicializador; segure Início: recentraliza o cursor.</string>
-    <string name="space_info_black_panel">Um painel que fica preto (FLAG_SECURE ou DRM, como a Netflix) oferece abrir o app como janela do DeX.</string>
-    <string name="space_info_in_view">À vista: %1$d de %2$d. Temperatura: %3$s, painéis até %4$d fps (em foco %5$d).</string>
-    <string name="space_info_last_problem">Último problema: %1$s</string>
     <string name="panel_service_stopped">O serviço de painéis parou (%1$s). Reconectando.</string>
     <string name="panel_shizuku_would_not_start">O Shizuku não iniciou o serviço de painéis: %1$s</string>
     <string name="panel_service_not_connected">O serviço de painéis não está conectado</string>
@@ -242,7 +234,6 @@
     <string name="pad_reset_message">Velocidades do cursor, da rolagem e da faixa, o lado da faixa, a direção na horizontal, cursor segue a cabeça, manter a tela ligada, o modo de rastreamento, encaixar janelas, novas instâncias e a curvatura das novas janelas voltam ao padrão do Pocket XR. O tipo de trackpad, suas janelas e predefinições continuam.</string>
     <string name="pad_reset">Redefinir</string>
     <string name="pad_developer_settings">Configurações de desenvolvedor</string>
-    <string name="pad_dev_debug_info">Painel de informações de depuração</string>
     <string name="pad_dev_still_lock">Trava em repouso</string>
     <string name="pad_dev_draw_smoothing">Suavização do desenho</string>
     <string name="pad_dev_auto_glasses_view">Alternar 3D / 2D dos óculos</string>
@@ -340,8 +331,6 @@
     <string name="pad_edge_check_on">Verificação de bordas ligada: um olho por vez, conte as marcas de cada lado.</string>
     <string name="pad_edge_check_off">Verificação de bordas desligada.</string>
     <string name="pad_edge_check_eyes">Verificação de bordas: %1$s.</string>
-    <string name="pad_debug_info_on">Painel de informações de depuração ligado.</string>
-    <string name="pad_debug_info_off">Painel de informações de depuração desligado.</string>
     <string name="pad_head_cursor_auto">O cursor de cabeça some quando você não o usa.</string>
     <string name="pad_head_cursor_always">Cursor de cabeça sempre visível.</string>
     <string name="pad_head_cursor_off">Cursor de cabeça desligado.</string>
@@ -427,6 +416,7 @@
     <string name="head_level">Nível</string>
     <string name="head_level_calibrated">Calibrado: o sensor dos óculos lê roll %1$.2f e pitch %2$.2f graus quando a imagem está nivelada.</string>
     <string name="head_level_not_calibrated">Não calibrado: o sensor é considerado nivelado com a imagem.</string>
+    <string name="head_level_default">Não calibrado: é usada a inclinação habitual dos %1$s (pitch %2$.1f graus, medida noutro par). Calibrar o nível ajusta-a exatamente aos seus.</string>
     <string name="head_level_howto">Uma vez por par de óculos: com o Espaço nos óculos, toque em Verificar nível. Uma linha verde aparece no meio da visão. Olhe para uma borda nivelada na altura dos olhos (o horizonte, uma prateleira distante ou o batente de uma janela), incline a cabeça até a linha ficar sobre ela, fique parado e toque em Salvar nível. O sensor pode ler até 50 graus de pitch (o dos Aura fica uns 14,5 graus inclinado, o de um One Pro mais, o de um One Pro+ uns 40) e 10 de roll.</string>
     <string name="head_stop_level">Parar nível</string>
     <string name="head_check_level">Verificar nível</string>
@@ -884,6 +874,11 @@
     <string name="core_testers_already_joined">Já participo</string>
     <string name="core_support_label">Me pague uma cerveja</string>
     <string name="core_support_description">Me pague uma cerveja no Ko-fi. Abre ko-fi.com no navegador.</string>
+    <string name="core_support_description_play">Paga-me uma cerveja: uma gorjeta única através do Google Play.</string>
+    <string name="tip_thanks">Saúde! Obrigado pela cerveja.</string>
+    <string name="tip_pending">A tua gorjeta está à espera do pagamento. Obrigado!</string>
+    <string name="tip_failed">O Google Play não conseguiu receber a gorjeta agora. Tenta novamente mais tarde.</string>
+    <string name="tip_no_play">O Google Play não está pronto para gorjetas neste telemóvel neste momento.</string>
     <string name="core_update_banner">Atualização disponível: %1$s</string>
     <string name="core_update_notification_title">O Pocket XR %1$s está pronto</string>
     <string name="core_update_notification_text">Toque para ver a atualização.</string>
@@ -1315,4 +1310,12 @@
     <string name="tour_done_picture_open">Imagem: suas janelas ao seu redor.</string>
     <string name="head_taps">Toques nos óculos</string>
     <string name="head_taps_help">Toque na armação duas vezes para recentrar e três vezes para abrir ou fechar o iniciador. Ainda não testado com óculos.</string>
+    <string name="protected_full_screen">%1$s reproduz em ecrã inteiro nos óculos porque protege o vídeo. Fecha-o para voltar às tuas janelas.</string>
+    <string name="head_tap_sensitivity">Sensibilidade dos toques %1$d %%</string>
+    <string name="head_tap_sensitivity_help">Mais alto conta toques mais suaves, mais baixo só os firmes. Com sensibilidade alta, premir os botões dos óculos pode contar como toque. Toca cerca de duas vezes por segundo com a cabeça parada.</string>
+    <string name="home_logs_send_to">Envia para %1$s (o endereço está copiado)</string>
+    <string name="protected_full_screen_no_addon">%1$s reproduz em ecrã inteiro. Para clicar, instala o suplemento Pocket XR e liga o ponteiro, ou usa o touchpad do DeX no telemóvel.</string>
+    <string name="home_max_windows">Janelas no Space: %1$d</string>
+    <string name="home_max_windows_detail">Quantas janelas podem estar abertas ao mesmo tempo, ecrãs do PC incluídos. Mais janelas precisam de mais potência do telemóvel, e cada ecrã do PC é um vídeo que o telemóvel descodifica.</string>
+    <string name="space_problem_panel_limit">O limite é de %1$d janelas; fecha uma primeiro ou aumenta Janelas no Space nas definições do telemóvel.</string>
 </resources>

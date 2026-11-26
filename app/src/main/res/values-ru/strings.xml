@@ -45,7 +45,7 @@
     <string name="space_cc_save_windows">+ Сохранить эти окна</string>
     <string name="space_cc_save_current">+ Сохранить текущие</string>
     <string name="space_launcher_no_apps">Приложения не найдены</string>
-    <string name="space_launcher_depth">Глубина</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">Поиск приложений</string>
     <string name="space_home_apps">Приложения</string>
     <string name="space_home_close">Закрыть</string>
@@ -106,14 +106,6 @@
     <string name="space_problem_service_restarted">Служба панелей перезапустилась; открываем панели снова.</string>
     <string name="space_problem_protects">%1$s защищает свой экран; сведите пальцы на его баннере, чтобы открыть как окно DeX.</string>
     <string name="space_problem_looks_protected">%1$s, похоже, защищено на своей панели; сведите пальцы на его баннере, чтобы открыть как окно DeX.</string>
-    <string name="space_info_mode">Pocket XR: %1$s</string>
-    <string name="space_info_starting">запуск</string>
-    <string name="space_info_head_tracking">Отслеживание головы: %1$s</string>
-    <string name="space_info_panels">Панели: %1$d из 6. %2$s.</string>
-    <string name="space_info_trackpad">Трекпад: проведите, чтобы двигать курсор, нажмите для клика, нажатие двумя пальцами: правый клик, проведение двумя пальцами: прокрутка, сведение пальцев: масштаб. Нажмите на строку заголовка, чтобы взять окно: проведение двигает его, двумя пальцами так же: отодвинуть (вверх) или приблизить, сведение пальцев меняет размер, нажатие или «Домой» отпускает. В строке заголовка: «Сбросить» и «Закрыть». Три пальца вверх: недавние приложения, вниз: панель управления. «Домой»: лаунчер; удерживайте «Домой»: центрировать курсор.</string>
-    <string name="space_info_black_panel">Панель, которая остаётся чёрной (FLAG_SECURE или DRM, например Netflix), предлагает открыть своё приложение как окно DeX.</string>
-    <string name="space_info_in_view">В поле зрения: %1$d из %2$d. Нагрев: %3$s, панели до %4$d fps (в фокусе %5$d).</string>
-    <string name="space_info_last_problem">Последняя проблема: %1$s</string>
     <string name="panel_service_stopped">Служба панелей остановилась (%1$s). Переподключаемся.</string>
     <string name="panel_shizuku_would_not_start">Shizuku не запустил службу панелей: %1$s</string>
     <string name="panel_service_not_connected">Служба панелей не подключена</string>
@@ -249,7 +241,6 @@
     <string name="pad_reset_message">Скорости курсора, прокрутки и полосы, сторона полосы, горизонтальное направление, курсор за головой, экран не гаснет, режим отслеживания, привязка окон, новые экземпляры и изгиб новых окон вернутся к значениям Pocket XR по умолчанию. Тип трекпада, ваши окна и наборы останутся.</string>
     <string name="pad_reset">Сбросить</string>
     <string name="pad_developer_settings">Настройки для разработчиков</string>
-    <string name="pad_dev_debug_info">Панель отладочной информации</string>
     <string name="pad_dev_still_lock">Фиксация в покое</string>
     <string name="pad_dev_draw_smoothing">Сглаживание отрисовки</string>
     <string name="pad_dev_auto_glasses_view">Переключать 3D / 2D очков</string>
@@ -347,8 +338,6 @@
     <string name="pad_edge_check_on">Проверка краёв включена: по одному глазу, посчитайте деления с каждой стороны.</string>
     <string name="pad_edge_check_off">Проверка краёв выключена.</string>
     <string name="pad_edge_check_eyes">Проверка краёв: %1$s.</string>
-    <string name="pad_debug_info_on">Панель отладочной информации включена.</string>
-    <string name="pad_debug_info_off">Панель отладочной информации выключена.</string>
     <string name="pad_head_cursor_auto">Курсор головы скрывается, когда вы им не пользуетесь.</string>
     <string name="pad_head_cursor_always">Курсор головы показан всегда.</string>
     <string name="pad_head_cursor_off">Курсор головы выключен.</string>
@@ -434,6 +423,7 @@
     <string name="head_level">Уровень</string>
     <string name="head_level_calibrated">Откалибровано: датчик очков показывает roll %1$.2f, pitch %2$.2f градуса, когда изображение ровное.</string>
     <string name="head_level_not_calibrated">Не откалибровано: датчик считается ровным относительно изображения.</string>
+    <string name="head_level_default">Не откалибровано: используется обычный наклон %1$s (тангаж %2$.1f°, измерен на другом экземпляре). Калибровка уровня точно подгонит его под ваши очки.</string>
     <string name="head_level_howto">Один раз для каждых очков: когда в очках открыто Пространство, нажмите «Проверить уровень». Посередине вида появится зелёная линия. Посмотрите на ровный край на уровне глаз (горизонт, дальняя полка или оконная рама), наклоняйте голову, пока линия не ляжет на него, замрите и нажмите «Сохранить уровень». Датчик может показывать до 50 градусов pitch (у Aura он наклонён примерно на 14,5 градуса, у One Pro больше, у One Pro+ около 40) и до 10 градусов roll.</string>
     <string name="head_stop_level">Остановить уровень</string>
     <string name="head_check_level">Проверить уровень</string>
@@ -894,6 +884,11 @@
     <string name="core_testers_already_joined">Я уже участвую</string>
     <string name="core_support_label">Угостить пивом</string>
     <string name="core_support_description">Угостить меня пивом на Ko-fi. Открывает ko-fi.com в браузере.</string>
+    <string name="core_support_description_play">Угостить пивом: разовые чаевые через Google Play.</string>
+    <string name="tip_thanks">Ваше здоровье! Спасибо за пиво.</string>
+    <string name="tip_pending">Чаевые ждут оплаты. Спасибо!</string>
+    <string name="tip_failed">Google Play сейчас не смог принять чаевые. Попробуйте позже.</string>
+    <string name="tip_no_play">Google Play сейчас не готов принимать чаевые на этом телефоне.</string>
     <string name="core_update_banner">Доступно обновление: %1$s</string>
     <string name="core_update_notification_title">Pocket XR %1$s готов</string>
     <string name="core_update_notification_text">Нажмите, чтобы посмотреть обновление.</string>
@@ -1325,4 +1320,12 @@
     <string name="tour_done_picture_open">Картинка: ваши окна вокруг вас.</string>
     <string name="head_taps">Касания очков</string>
     <string name="head_taps_help">Коснитесь оправы дважды, чтобы центрировать, трижды — чтобы открыть или закрыть лаунчер. Ещё не проверено с очками.</string>
+    <string name="protected_full_screen">%1$s открывается на весь экран в очках, потому что защищает своё видео. Закройте его, чтобы вернуться к окнам.</string>
+    <string name="head_tap_sensitivity">Чувствительность касаний %1$d %%</string>
+    <string name="head_tap_sensitivity_help">Выше — засчитываются лёгкие касания, ниже — только сильные. При высокой чувствительности нажатие кнопок очков может считаться касанием. Касайтесь примерно два раза в секунду, не двигая головой.</string>
+    <string name="home_logs_send_to">Отправьте на %1$s (адрес скопирован)</string>
+    <string name="protected_full_screen_no_addon">%1$s открывается на весь экран. Чтобы нажимать в нём, установите дополнение Pocket XR и включите его указатель или используйте тачпад DeX на телефоне.</string>
+    <string name="home_max_windows">Окон в Space: %1$d</string>
+    <string name="home_max_windows_detail">Сколько окон может быть открыто одновременно, включая экраны PC. Больше окон требует больше ресурсов телефона, а каждый экран PC — это видео, которое декодирует телефон.</string>
+    <string name="space_problem_panel_limit">Не больше %1$d окон; сначала закройте одно или увеличьте «Окон в Space» в настройках на телефоне.</string>
 </resources>

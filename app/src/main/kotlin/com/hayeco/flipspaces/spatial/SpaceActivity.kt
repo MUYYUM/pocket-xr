@@ -448,6 +448,53 @@ class SpaceActivity : Activity() {
 
     private var dexWindowMisses = 0
 
+    /**
+     * 1.6.21: the protected app opened full screen over the Space ([SpaceRenderer.openProtectedFullScreen]), and whether
+     * its task was seen. The Space's held task was sent down for it; once the app has no task left on the glasses, the
+     * Space is held in front again. Watched apart from the pointer hand-over, which a stop of the Space ends.
+     */
+    private var protectedOver: String? = null
+    private var protectedSeen = false
+    private var protectedMisses = 0
+
+    fun protectedFullScreen(packageName: String, label: String) {
+        protectedOver = packageName
+        protectedSeen = false
+        protectedMisses = 0
+        // 1.6.22: the mouse is let go of, so DeX's own arrow moves and clicks in the app (no add-on needed).
+        SpaceSession.protectedOver = packageName
+        com.hayeco.flipspaces.pointer.MouseRoute.release(view)
+        Log.i(MODE_TAG, "$label full screen: the mouse is not captured by the Space meanwhile, so DeX's own arrow can click in it")
+        PanelHost.lowerSpace(openedOn, "$label full screen")
+        main.removeCallbacks(protectedCheck)
+        main.postDelayed(protectedCheck, DEX_WINDOW_CHECK_MS)
+    }
+
+    private val protectedCheck = object : Runnable {
+        override fun run() {
+            val pkg = protectedOver ?: return
+            PanelHost.rootTasks(openedOn) { tasks ->
+                main.post {
+                    if (protectedOver != pkg || isFinishing) return@post
+                    val open = tasks?.any { it.packageName == pkg }
+                    // 1.6.27: once seen, its DeX window made full screen, so DeX draws no title bar on it
+                    if (open == true && !protectedSeen) PanelHost.fullScreenApp(openedOn, pkg, "full screen over the Space")
+                    if (open == true) protectedSeen = true
+                    if (open == false && (protectedSeen || ++protectedMisses >= 3)) {
+                        protectedOver = null
+                        SpaceSession.protectedOver = null
+                        com.hayeco.flipspaces.pointer.MouseRoute.capture(view)
+                        Log.i(MODE_TAG, "$pkg has no task left on display $openedOn: the Space is held in front again")
+                        PanelHost.holdSpace(openedOn, true, "$pkg closed") { reply ->
+                            main.post { if (!isFinishing) Log.i(MODE_TAG, "the Space back in front after $pkg: $reply") }
+                        }
+                    } else {
+                        main.postDelayed(this, DEX_WINDOW_CHECK_MS)
+                    }
+                }
+            }
+        }
+    }
     private fun dexPointerBack(why: String) {
         main.removeCallbacks(dexWindowCheck)
         dexWindowMisses = 0
@@ -1319,6 +1366,9 @@ class SpaceActivity : Activity() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(protectedCheck)
+        protectedOver = null
+        SpaceSession.protectedOver = null
         if (com.hayeco.flipspaces.pcvr.AlvrBridge.available) pcVrStatus.stop()
         com.hayeco.flipspaces.pcvr.PcVrSession.close("the Space closed", now = true)
         PanelHost.onReady -= coverOnReady
@@ -1515,7 +1565,7 @@ class SpaceActivity : Activity() {
         /** How long after the hold answers the window's mode is read (the shell's transition runs first). */
         private const val SURFACE_SETTLE_MS = 800L
 
-        /** 1.6.15: how often a DeX window over the Space is looked for, to give the Space the pointer back. */
+        /** 1.6.15: how often a DeX window holding the pointer is looked for. */
         private const val DEX_WINDOW_CHECK_MS = 2_000L
 
         /** 1.6.8: how long the Space's surface stays short before that is taken as a caption in its window. */

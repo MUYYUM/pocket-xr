@@ -44,7 +44,7 @@
     <string name="space_cc_save_windows">+ Enregistrer ces fenêtres</string>
     <string name="space_cc_save_current">+ Enregistrer l\'actuel</string>
     <string name="space_launcher_no_apps">Aucune app trouvée</string>
-    <string name="space_launcher_depth">Profondeur</string>
+    <string name="space_launcher_depth">3D</string>
     <string name="space_launcher_search_apps">Rechercher des apps</string>
     <string name="space_home_apps">Apps</string>
     <string name="space_home_close">Fermer</string>
@@ -104,6 +104,7 @@
     <string name="space_problem_service_restarted">Le service des panneaux a redémarré ; réouverture des panneaux.</string>
     <string name="space_problem_protects">%1$s protège son écran ; pincez sa bannière pour l\'ouvrir en fenêtre DeX.</string>
     <string name="space_problem_looks_protected">%1$s semble protégé sur son panneau ; pincez sa bannière pour l\'ouvrir en fenêtre DeX.</string>
+
     <string name="space_info_mode">Pocket XR : %1$s</string>
     <string name="space_info_starting">démarrage</string>
     <string name="space_info_head_tracking">Suivi de la tête : %1$s</string>
@@ -112,6 +113,7 @@
     <string name="space_info_black_panel">Un panneau qui reste noir (FLAG_SECURE ou DRM, comme Netflix) propose d\'ouvrir son app en fenêtre DeX.</string>
     <string name="space_info_in_view">Visibles : %1$d sur %2$d. Thermique : %3$s, panneaux jusqu\'à %4$d i/s (actif %5$d).</string>
     <string name="space_info_last_problem">Dernier problème : %1$s</string>
+
     <string name="panel_service_stopped">Le service des panneaux s\'est arrêté (%1$s). Reconnexion.</string>
     <string name="panel_shizuku_would_not_start">Shizuku n\'a pas pu démarrer le service des panneaux : %1$s</string>
     <string name="panel_service_not_connected">Le service des panneaux n\'est pas connecté</string>
@@ -242,7 +244,6 @@
     <string name="pad_reset_message">Les vitesses du curseur, du défilement et de la bande, le côté de la bande, le sens horizontal, le curseur qui suit la tête, l\'écran toujours allumé, le mode de suivi, l\'aimantation des fenêtres, les nouvelles instances et la courbure des nouvelles fenêtres reviennent aux valeurs par défaut de Pocket XR. Le type de pavé tactile, vos fenêtres et vos préréglages sont conservés.</string>
     <string name="pad_reset">Réinitialiser</string>
     <string name="pad_developer_settings">Paramètres développeur</string>
-    <string name="pad_dev_debug_info">Panneau d\'infos de débogage</string>
     <string name="pad_dev_still_lock">Verrouillage à l\'arrêt</string>
     <string name="pad_dev_draw_smoothing">Lissage de l\'affichage</string>
     <string name="pad_dev_auto_glasses_view">Basculer la 3D / 2D des lunettes</string>
@@ -340,8 +341,6 @@
     <string name="pad_edge_check_on">Vérification des bords activée : un œil à la fois, comptez les graduations de chaque côté.</string>
     <string name="pad_edge_check_off">Vérification des bords désactivée.</string>
     <string name="pad_edge_check_eyes">Vérification des bords : %1$s.</string>
-    <string name="pad_debug_info_on">Panneau d\'infos de débogage activé.</string>
-    <string name="pad_debug_info_off">Panneau d\'infos de débogage désactivé.</string>
     <string name="pad_head_cursor_auto">Le curseur de tête se masque quand vous ne l\'utilisez pas.</string>
     <string name="pad_head_cursor_always">Curseur de tête toujours affiché.</string>
     <string name="pad_head_cursor_off">Curseur de tête désactivé.</string>
@@ -427,6 +426,7 @@
     <string name="head_level">Niveau</string>
     <string name="head_level_calibrated">Calibré : le capteur des lunettes indique un roulis de %1$.2f et un tangage de %2$.2f degrés quand l\'image est de niveau.</string>
     <string name="head_level_not_calibrated">Non calibré : le capteur est considéré de niveau avec l\'image.</string>
+    <string name="head_level_default">Non calibré : l\'inclinaison habituelle des %1$s est utilisée (tangage %2$.1f degrés, mesuré sur une autre paire). Calibrer le niveau l\'ajuste exactement aux vôtres.</string>
     <string name="head_level_howto">Une fois par paire de lunettes : avec l\'Espace sur les lunettes, touchez Vérifier le niveau. Une ligne verte traverse le milieu de la vue. Regardez un bord horizontal à hauteur des yeux (l\'horizon, une étagère ou un cadre de fenêtre éloigné), inclinez la tête jusqu\'à ce que la ligne s\'y aligne, restez immobile, puis touchez Enregistrer le niveau. Le capteur peut indiquer jusqu\'à 50 degrés de tangage (celui des Aura est incliné d\'environ 14,5 degrés, celui des One Pro davantage, celui des One Pro+ d\'environ 40) et 10 de roulis.</string>
     <string name="head_stop_level">Arrêter le niveau</string>
     <string name="head_check_level">Vérifier le niveau</string>
@@ -884,6 +884,11 @@
     <string name="core_testers_already_joined">J\'ai déjà rejoint</string>
     <string name="core_support_label">Offrez-moi une bière</string>
     <string name="core_support_description">Offrez-moi une bière sur Ko-fi. Ouvre ko-fi.com dans le navigateur.</string>
+    <string name="core_support_description_play">Offre-moi une bière : un pourboire unique via Google Play.</string>
+    <string name="tip_thanks">Santé ! Merci pour la bière.</string>
+    <string name="tip_pending">Ton pourboire attend le paiement. Merci !</string>
+    <string name="tip_failed">Google Play n\'a pas pu prendre le pourboire pour le moment. Réessaie plus tard.</string>
+    <string name="tip_no_play">Google Play n\'est pas prêt pour les pourboires sur ce téléphone pour le moment.</string>
     <string name="core_update_banner">Mise à jour disponible : %1$s</string>
     <string name="core_update_notification_title">Pocket XR %1$s est prêt</string>
     <string name="core_update_notification_text">Touchez pour voir la mise à jour.</string>
@@ -1315,4 +1320,12 @@
     <string name="tour_done_picture_open">Image : vos fenêtres autour de vous.</string>
     <string name="head_taps">Tapes sur les lunettes</string>
     <string name="head_taps_help">Tapez deux fois sur la monture pour recentrer, trois fois pour ouvrir ou fermer le lanceur. Pas encore essayé avec des lunettes.</string>
+    <string name="protected_full_screen">%1$s s\'affiche en plein écran dans tes lunettes car il protège sa vidéo. Ferme-le pour revenir à tes fenêtres.</string>
+    <string name="head_tap_sensitivity">Sensibilité des tapes %1$d %%</string>
+    <string name="head_tap_sensitivity_help">Plus haut compte des tapes plus douces, plus bas seulement les fermes. À haute sensibilité, appuyer sur les boutons des lunettes peut compter comme une tape. Tape environ deux fois par seconde, la tête immobile.</string>
+    <string name="home_logs_send_to">Envoie-le à %1$s (l\'adresse est copiée)</string>
+    <string name="protected_full_screen_no_addon">%1$s s\'affiche en plein écran. Pour cliquer dedans, installe le module Pocket XR et active son pointeur, ou utilise le pavé tactile DeX sur ton téléphone.</string>
+    <string name="home_max_windows">Fenêtres dans le Space : %1$d</string>
+    <string name="home_max_windows_detail">Combien de fenêtres peuvent être ouvertes à la fois, écrans PC compris. Plus de fenêtres demandent plus de puissance au téléphone, et chaque écran PC est une vidéo que le téléphone décode.</string>
+    <string name="space_problem_panel_limit">%1$d fenêtres au maximum ; ferme-en une d\'abord, ou augmente Fenêtres dans le Space dans les réglages du téléphone.</string>
 </resources>
