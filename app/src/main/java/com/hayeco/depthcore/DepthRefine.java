@@ -188,6 +188,11 @@ public final class DepthRefine {
      * out as a grid of 14-pixel patches, which a radius of 2 could not smooth — the glasses read the map as "blocks
      * with mismatched depths". A radius of 5 now spans most of a patch, and the luma guide keeps the edges the picture
      * has. The cost stays small (a few ms at 280x154).
+     *
+     * 1.6.49: the radii are back to mw/96 and mw/48. On the glasses the wider guided pass flattened the map where the
+     * picture's luma varies little (most of a video's background): its depth came out nearly one value, so the window
+     * read flat — "no 3D at all, whatever the settings". The ViT's patch grid is still smoothed (a 3 px radius spans
+     * most of a patch) and the luma guide still keeps the edges; the depth between them is the model's own.
      */
     public static float[] refineLow(int[] rgb, int w, int h, float[] disp, int mw, int mh, Scratch s) {
         float[] d01 = normalise(disp, s);
@@ -196,14 +201,14 @@ public final class DepthRefine {
         float[] luma = lumaOfLow(rgb, w, h, mw, mh, s);
         float[] d = ensure(s.guided1, mw * mh);
         s.guided1 = d;
-        int r1 = Math.max(3, mw / 48);
+        int r1 = Math.max(3, mw / 96);
         d = guided(luma, d01, mw, mh, r1, 1e-3f, s, d);
         float[] mask = textMask(luma, mw, mh, s);
         float[] flat = d;
         if (s.maskMax > 0.02f) {
             flat = ensure(s.guided2, mw * mh);
             s.guided2 = flat;
-            int r2 = Math.max(6, mw / 24);
+            int r2 = Math.max(6, mw / 48);
             flat = guided(d, d, mw, mh, r2, 4e-3f, s, flat);
         }
 
