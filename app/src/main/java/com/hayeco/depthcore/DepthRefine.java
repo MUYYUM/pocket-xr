@@ -193,6 +193,11 @@ public final class DepthRefine {
      * picture's luma varies little (most of a video's background): its depth came out nearly one value, so the window
      * read flat — "no 3D at all, whatever the settings". The ViT's patch grid is still smoothed (a 3 px radius spans
      * most of a patch) and the luma guide still keeps the edges; the depth between them is the model's own.
+     *
+     * 1.6.50: the radii grow again, to mw/32 and mw/16. On the test phone's glasses the mw/96 map read as the model's
+     * 14 px ViT patches — every patch a step in the picture's shift, which at full strength read as "the picture
+     * bends, worse than before, and even at the least strength a little". The luma guide keeps the picture's edges;
+     * the guided pass now spans most of a patch row so the shift reads smooth.
      */
     public static float[] refineLow(int[] rgb, int w, int h, float[] disp, int mw, int mh, Scratch s) {
         float[] d01 = normalise(disp, s);
@@ -201,14 +206,14 @@ public final class DepthRefine {
         float[] luma = lumaOfLow(rgb, w, h, mw, mh, s);
         float[] d = ensure(s.guided1, mw * mh);
         s.guided1 = d;
-        int r1 = Math.max(3, mw / 96);
+        int r1 = Math.max(4, mw / 32);
         d = guided(luma, d01, mw, mh, r1, 1e-3f, s, d);
         float[] mask = textMask(luma, mw, mh, s);
         float[] flat = d;
         if (s.maskMax > 0.02f) {
             flat = ensure(s.guided2, mw * mh);
             s.guided2 = flat;
-            int r2 = Math.max(6, mw / 48);
+            int r2 = Math.max(8, mw / 16);
             flat = guided(d, d, mw, mh, r2, 4e-3f, s, flat);
         }
 
