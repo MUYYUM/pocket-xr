@@ -471,8 +471,36 @@ internal class PanelDepth(private val context: Context) {
         if (lastShiftPx > peakShiftPx) peakShiftPx = lastShiftPx
         lastMatched = matched
         luma.copyInto(lumaPrev)
+        // 1.6.51: one block's bad match must not tear the depth: the field is smoothed over its 3x3 neighbourhood
+        // before it is encoded. Measured on real video (the glasses owner's recording, 96x48 grid, this match):
+        // about a third of the block borders had a step over 2 px — each step drags the depth map apart there, and
+        // at full strength that read as "the picture bends". A moving picture's real motion is a whole-field shift
+        // (the smoothing does not touch it); the tears are the local matches the smoothing removes.
+        smoothField(shiftX)
+        smoothField(shiftY)
         encodeDisp()
         dispDirty = true
+    }
+
+    /** 1.6.51: a 3x3 box over the field, reflect at the borders (the field is COLS x ROWS blocks). */
+    private fun smoothField(f: FloatArray) {
+        val tmp = FloatArray(f.size)
+        for (y in 0 until ROWS) {
+            for (x in 0 until COLS) {
+                var s = 0f
+                var n = 0
+                for (dy in -1..1) {
+                    val yy = (y + dy).coerceIn(0, ROWS - 1)
+                    for (dx in -1..1) {
+                        val xx = (x + dx).coerceIn(0, COLS - 1)
+                        s += f[yy * COLS + xx]
+                        n++
+                    }
+                }
+                tmp[y * COLS + x] = s / n
+            }
+        }
+        tmp.copyInto(f)
     }
 
     /** 1.6.34: the sum of |a - b| over a block's taps (every [SAD_STEP] pixels), the shift applied inside the grid.
