@@ -699,6 +699,13 @@ object HeadTracker {
             // 1.1.12 (an Air 2 Pro user: "head tracking is not working even though it shows 3dof"): the Air family
             // streams its IMU on USB HID and has no USB network, so it is read there; up to 1.1.11 only the One family's
             // network was read and the Space stayed head locked on an Air.
+            // 1.6.52: the stream link's IMU first (a OnePlus 11 rendering for an Edge S Pro's glasses: the IMU comes
+            // over WiFi from the display phone, and there is no glasses on USB here).
+            val wireless = com.hayeco.flipspaces.streamout.WirelessImu.source
+            if (wireless != null) {
+                if (!stream(wireless, "the stream link's IMU", fusion)) return
+                continue
+            }
             val air = AirImuLink.find(context)
             if (air != null) {
                 if (!streamAir(air, context, fusion, backoff)) return
@@ -1436,6 +1443,9 @@ object HeadTracker {
                 }
                 val imu = fused.size
                 fusedSamples += imu
+                // 1.6.52: the stream link's display phone (Edge S Pro) forwards these reports to the rendering phone
+                // (the OnePlus 11) over WiFi, so its head follows the glasses.
+                com.hayeco.flipspaces.streamout.WirelessImu.forward?.invoke(reports)
                 if (imu > 0) {
                     // 0.5.6: a pose that is not a finite rotation is dropped, never drawn ([HeadView]).
                     pose = fused.last().takeIf { HeadView.isUsable(it.orientation) } ?: pose

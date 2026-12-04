@@ -1,0 +1,126 @@
+package com.hayeco.flipspaces.streamlink
+
+import android.util.Log
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.ServerSocket
+import java.net.Socket
+
+/**
+ * 1.6.52: 手机间串流的连接层。TCP 控制面（JSON 行）负责配对、参数协商和一次时钟同步；
+ * UDP 流面（[Wire.PORT_STREAM]）随后由会话层建立。服务端 = Edge S Pro（显示端），客户端 = 一加 11（计算端）。
+ *
+ * 握手时序：
+ *   client → {"v":1,"name":"...","code":"PXRLINK"}            配对
+ *   server → {"ok":true,"name":"...","w":3840,"h":1080,"fps":60}  参数确认（w/h=编码画面尺寸）
+ *   client → {"clock":t1}  →  server → {"clock":t1,"clock2":t2}  客户端记录接收时刻 t3
+ *   时钟偏移 θ = ((t2-t1) - (t3-t2)) / 2（NTP 推导，往返对称假设），RTT = t3-t1
+ */
+class LinkSession(
+    private val name: String,
+    private val pairCode: String,
+    private val width: Int,
+    private val height: Int,
+    private val fps: Int,
+) {
+    var peerName: String = ""
+        private set
+    var peerWidth: Int = width
+        private set
+    var peerHeight: Int = height
+        private set
+    var peerFps: Int = fps
+        private set
+
+    /** 时钟同步结果（客户端）：与服务端时钟的偏移 ns（服务端 - 客户端），以及 RTT ns。服务端侧为 0。 */
+    var clockOffsetNs: Long = 0L
+        private set
+    var rttNs: Long = 0L
+        private set
+
+    /** 客户端一侧：连到 [host] 并完成握手。返回 null 表示成功，否则返回错误。 */
+    fun connect(host: String): String? {
+        val s = try {
+            Socket(host, Wire.PORT_CONTROL).apply { soTimeout = 10_000 }
+        } catch (e: Exception) {
+            return "connect: ${e.message}"
+        }
+        return handshake(s, client = true)
+    }
+
+    /** 服务端一侧：接受一个连接并完成握手。 */
+    fun accept(server: ServerSocket): String? {
+        val s = try {
+            server.accept().apply { soTimeout = 10_000 }
+        } catch (e: Exception) {
+            return "accept: ${e.message}"
+        }
+        return handshake(s, client = false)
+    }
+
+    private fun handshake(s: Socket, client: Boolean): String? {
+        try {
+            val out = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
+            val inp = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+            if (client) {
+                send(out, JSONObject().put("v", 1).put("name", name).put("code", pairCode).toString())
+            }
+            val first = inp.readLine() ?: return "no handshake line"
+            val j = JSONObject(first)
+            if (client) {
+                if (!j.optBoolean("ok", false)) return j.optString("err", "refused")
+                peerName = j.optString("name", "")
+                peerWidth = j.optInt("w", width)
+                peerHeight = j.optInt("h", height)
+                peerFps = j.optInt("fps", fps)
+                // 客户端先发时钟探测，等应答计算偏移
+                val t1 = System.nanoTime()
+                send(out, JSONObject().put("clock", t1).toString())
+                val line = inp.readLine() ?: return "no clock line"
+                val c = JSONObject(line)
+                if (c.optLong("clock", -1L) == t1) {
+                    val t2 = c.optLong("clock2", -1L)
+                    val t3 = System.nanoTime()
+                    if (t2 >= 0L) {
+                        rttNs = t3 - t1
+                        clockOffsetNs = ((t2 - t1) - (t3 - t2)) / 2L
+                    }
+                }
+            } else {
+                if (j.optInt("v", 0) != 1) {
+                    send(out, JSONObject().put("ok", false).put("err", "version").toString())
+                    return "bad version"
+                }
+                peerName = j.optString("name", "?")
+                if (j.optString("code", "") != pairCode) {
+                    send(out, JSONObject().put("ok", false).put("err", "bad code").toString())
+                    return "bad pair code"
+                }
+                send(out, JSONObject()
+                    .put("ok", true).put("name", name).put("w", width).put("h", height).put("fps", fps).toString())
+                val clock = inp.readLine()?.let { JSONObject(it).optLong("clock", -1L) } ?: -1L
+                if (clock >= 0L) {
+                    send(out, JSONObject().put("clock", clock).put("clock2", System.nanoTime()).toString())
+                }
+            }
+            Log.i(TAG, "link: $peerName (${peerWidth}x${peerHeight}@${peerFps}), rtt ${rttNs / 1e6} ms")
+            return null
+        } catch (e: Exception) {
+            return "${e.javaClass.simpleName}: ${e.message}"
+        } finally {
+            runCatching { s.close() }
+        }
+    }
+
+    private fun send(out: OutputStreamWriter, line: String) {
+        out.write(line)
+        out.write("\n")
+        out.flush()
+    }
+
+    companion object {
+        private const val TAG = "StreamLink"
+    }
+}

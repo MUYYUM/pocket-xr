@@ -7,6 +7,10 @@
          INTERNET: one-time download of MediaPipe's hand model. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 1.6.52: the phone-to-phone stream link (WiFi Direct discovery needs location on Android 12, and Nearby on 13+). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <!-- 1.3.1: PC VR finds the PC's streamer by mDNS on Wi-Fi (PcVrSession); 1.3.0 had these in debug builds only. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -234,6 +238,18 @@
                 android:name="com.samsung.android.dex.launchheight"
                 android:value="0" />
         </activity>
+        <!-- 1.6.52: the phone-to-phone stream link: the OnePlus 11 host (renders and encodes the Space) and the
+             Edge S Pro display (decodes to the glasses). -->
+        <activity
+            android:name=".streamout.OutHostActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light" />
+        <activity
+            android:name=".streamin.InDisplayActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density"
+            android:exported="true"
+            android:showWhenLocked="true"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <!-- PC screens, first proof: a PC's screen streamed from Sunshine or Apollo, opened on a Space panel like an app
              (exported, so the panel host can start it). Its own process: moonlight-common-c holds one connection per
              process. Its own task affinity: with the app's default one, a start of the app on the phone (the ready
