@@ -154,7 +154,9 @@ vec2 warped(vec2 uv) {
     // 1.6.39: the shift out of the screen (d < 0.5) is held to 60 % of the one into it: a near object may come at the
     // viewer, but a far one recedes less, so the picture never strains the eyes for long. 1.6.47: 75 %, so the depth
     // reads stronger while the guard is kept.
-    highp float dd = d - 0.5;
+    // 1.6.52: the depth reads weak (the model's map centres on the mid value for flat apps, and the streamed host
+    // showed no depth at all): the map's contrast is stretched by 1.6 before the shift, so mid tones still separate.
+    highp float dd = (d - 0.5) * 1.6;
     dd = dd < 0.0 ? dd * 0.75 : dd;
     // 1.6.28: the shift tapers out over the outer k of each side, so it can never reach past the picture (|shift| is at
     // most the distance to the edge): nothing is cropped and nothing is stretched, the depth just eases off at the rim.

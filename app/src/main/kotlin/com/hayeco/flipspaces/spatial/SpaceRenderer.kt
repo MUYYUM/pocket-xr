@@ -4450,6 +4450,19 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 is SpaceCommand.SideBySide -> sideBySideChosen(c.on)
                 is SpaceCommand.SwipeScroll -> swipeScrollChosen(c.on)
                 is SpaceCommand.Shape -> shapeChosen(c.ratio)
+                // 1.6.52: AI 3D tuning from adb: the levels go into this store, which the draw reads each frame.
+                is SpaceCommand.DepthTune -> {
+                    val d3d = com.hayeco.flipspaces.core.spatial.Depth3d
+                    if (c.on != null) {
+                        store.depth3dOn = c.on
+                        Log.i(PANEL_TAG, "AI 3D ${if (c.on) "on" else "off"} (tuned)")
+                    }
+                    if (c.strength >= 0) store.depthStrengthLevel = c.strength.coerceIn(0, d3d.strengthLevels().last)
+                    if (c.smoothing >= 0) store.depthSmoothingLevel = c.smoothing.coerceIn(0, d3d.smoothingLevels().last)
+                    if (c.detail >= 0) store.depthDetailLevel = c.detail.coerceIn(0, d3d.detailLevels().last)
+                    if (c.rate >= 0) store.depthRateLevel = c.rate.coerceIn(0, d3d.rateLevels().last)
+                    Log.i(PANEL_TAG, "AI 3D tuned: strength ${d3d.strengthText(store.depthStrengthLevel)}, smoothing ${store.depthSmoothingLevel}, detail ${d3d.detailText(store.depthDetailLevel)}, rate ${d3d.rateText(store.depthRateLevel)}")
+                }
                 is SpaceCommand.SideBySideFlat -> {
                     sideBySideFlatOn = c.on
                     store.sideBySideFlat = c.on

@@ -17,7 +17,13 @@ import java.util.Locale
  */
 object Depth3d {
     /** Shift at full depth, as a share of the picture's width. Steps of about 0.8 to 1.5 millimetres of disparity. */
-    private val STRENGTH = floatArrayOf(0.006f, 0.009f, 0.012f, 0.015f, 0.018f, 0.022f, 0.026f, 0.031f, 0.037f)
+    /**
+     * The warp's shift at full depth, in texture widths, per strength step.
+     * 1.6.52: the top end raised from 0.037 to 0.055 — on the streamed host the depth read weak
+     * ("no depth" reports), so the stronger steps are there to choose; the default moved to 6
+     * (0.026 % of the width) for the same reason.
+     */
+    private val STRENGTH = floatArrayOf(0.006f, 0.009f, 0.012f, 0.015f, 0.018f, 0.022f, 0.026f, 0.031f, 0.037f, 0.042f, 0.048f, 0.055f)
 
     /** How much of the previous map is kept, 0 (none, flickers) to 0.88 (very smooth, lags behind motion). */
     private val SMOOTHING = floatArrayOf(0f, 0.2f, 0.4f, 0.6f, 0.75f, 0.88f)
@@ -50,7 +56,8 @@ object Depth3d {
     const val DEFAULT_ON = true
     // 1.6.47: 5 (0.022 % of the width) instead of 4: the depth read weak on the glasses, and the 0.75 pop-out guard
     // (from 0.6) gives back part of the strength that the asymmetric clamp had taken.
-    const val DEFAULT_STRENGTH = 5
+    // 1.6.52: 6 (0.026 %): the same weak read on the streamed host.
+    const val DEFAULT_STRENGTH = 6
     const val DEFAULT_SMOOTHING = 3
 
     /** 1.6.42: 280x154 — the detail that does not read as blocks on the glasses (224's map does); about 20 maps a second. */

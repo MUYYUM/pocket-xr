@@ -44,6 +44,19 @@ sealed interface SpaceCommand {
      * it goes on to that panel's app. KeyEvent action, code, meta state, repeat and down time.
      */
     data class PanelKey(val action: Int, val keyCode: Int, val metaState: Int, val repeat: Int, val downTime: Long) : SpaceCommand
+
+    /**
+     * 1.6.52: AI 3D tuning from adb (the Control Center's steps): each level -1 leaves that one
+     * where it is. The renderer writes them into its own SpaceStore, so they take effect at once.
+     */
+    data class DepthTune(
+        val on: Boolean? = null,
+        val strength: Int = -1,
+        val smoothing: Int = -1,
+        val detail: Int = -1,
+        val rate: Int = -1,
+    ) : SpaceCommand
+
     /**
      * The phone's trackpad was touched (0.4.2): Android may have moved focus to the phone, so
      * the focused panel (or the open launcher's Space) gets it back.

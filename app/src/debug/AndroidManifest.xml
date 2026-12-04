@@ -28,6 +28,7 @@
                 <action android:name="com.hayeco.flipspaces.debug.UPDATE_TEST" />
                 <action android:name="com.hayeco.flipspaces.debug.POSITION" />
                 <action android:name="com.hayeco.flipspaces.debug.POSITION_STOP" />
+                <action android:name="com.hayeco.flipspaces.debug.DEPTH" />
             </intent-filter>
         </receiver>
 

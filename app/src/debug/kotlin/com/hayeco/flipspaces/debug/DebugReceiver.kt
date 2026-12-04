@@ -60,6 +60,26 @@ class DebugReceiver : BroadcastReceiver() {
                         PositionReplayPlayer.play(scenario, number(intent, "repeat")?.toInt() ?: 1, intent.getBooleanExtra("lock", false))
                     }
                 }
+                // 1.6.52: AI 3D tuning from adb (the Control Center's steps): --es what on|off, --ei strength/smooth/detail/rate <level>.
+                ACTION_DEPTH -> {
+                    val d3d = com.hayeco.flipspaces.core.spatial.Depth3d
+                    val store = com.hayeco.flipspaces.spatial.SpaceStore(context)
+                    // The steps go through the Space's command queue, so the renderer's own store takes them at once.
+                    com.hayeco.flipspaces.spatial.SpaceSession.send(
+                        com.hayeco.flipspaces.spatial.SpaceCommand.DepthTune(
+                            on = when (intent.getStringExtra("what")) {
+                                "on" -> true
+                                "off" -> false
+                                else -> null
+                            },
+                            strength = number(intent, "strength")?.toInt() ?: -1,
+                            smoothing = number(intent, "smooth")?.toInt() ?: -1,
+                            detail = number(intent, "detail")?.toInt() ?: -1,
+                            rate = number(intent, "rate")?.toInt() ?: -1,
+                        )
+                    )
+                    Log.i(TAG, "AI 3D: ${if (store.depth3dOn) "on" else "off"}, strength level ${store.depthStrengthLevel} (${d3d.strengthText(store.depthStrengthLevel)}), smoothing ${store.depthSmoothingLevel}, detail ${d3d.detailText(store.depthDetailLevel)}, rate ${d3d.rateText(store.depthRateLevel)}")
+                }
                 ACTION_POSITION_STOP -> PositionReplayPlayer.stop()
                 ACTION_STALL -> com.hayeco.flipspaces.spatial.SpaceSession.debugStallMs = (number(intent, "ms")?.toLong() ?: 6_000L).coerceIn(0L, 60_000L)
                 // 0.5.101: the update check against another repository's latest release ("url"; none: back to Pocket XR's).
@@ -287,5 +307,6 @@ class DebugReceiver : BroadcastReceiver() {
         const val ACTION_UPDATE_TEST = "com.hayeco.flipspaces.debug.UPDATE_TEST"
         const val ACTION_POSITION = "com.hayeco.flipspaces.debug.POSITION"
         const val ACTION_POSITION_STOP = "com.hayeco.flipspaces.debug.POSITION_STOP"
+        const val ACTION_DEPTH = "com.hayeco.flipspaces.debug.DEPTH"
     }
 }
