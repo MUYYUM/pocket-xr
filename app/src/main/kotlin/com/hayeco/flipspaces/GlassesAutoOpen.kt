@@ -83,6 +83,10 @@ object GlassesAutoOpen {
     /** 1.6.34: the glasses' display whose Space start Android refused while Shizuku waited for the user's allow. */
     private var shizukuAskedFor: Int? = null
 
+    /** 1.6.66: true while Edge S Pro's wireless stream display owns the glasses, suppressing local Space auto-open. */
+    @Volatile
+    var streamDisplayActive: Boolean = false
+
     private val permissionResult = Shizuku.OnRequestPermissionResultListener { _, result ->
         main.post { shizukuAnswered(result == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     }
@@ -253,6 +257,11 @@ object GlassesAutoOpen {
         // 1.1.10: after Exit Pocket XR nothing opens on a plug-in until Pocket XR is opened again.
         if (AppExit.exited) {
             log("plug-in check: Pocket XR was exited; not opening anything until it is opened again")
+            return
+        }
+        // 1.6.66: wireless stream display owns the glasses; keep local Space from fighting for the external display.
+        if (streamDisplayActive) {
+            log("plug-in check: wireless stream display is active; not opening local Space")
             return
         }
         // 0.5.9: the plain display session switches DeX off and on; its display changes are its own.

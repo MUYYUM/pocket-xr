@@ -27,6 +27,7 @@ class LinkSession(
     private val fps: Int,
     private val preferredCodec: String = CODEC_HEVC,
     private val controlPort: Int = Wire.PORT_CONTROL,
+    private val preferAudio: Boolean = false,
 ) {
     var peerName: String = ""
         private set
@@ -37,6 +38,8 @@ class LinkSession(
     var peerFps: Int = fps
         private set
     var negotiatedCodec: String = CODEC_AVC
+        private set
+    var negotiatedAudio: Boolean = false
         private set
 
     /** 时钟同步结果（客户端）：与服务端时钟的偏移 ns（服务端 - 客户端），以及 RTT ns。服务端侧为 0。 */
@@ -80,6 +83,9 @@ class LinkSession(
                         .put("name", name)
                         .put("code", pairCode)
                         .put("codec", preferredCodec)
+                        .put("audio", preferAudio)
+                        .put("w", width)
+                        .put("h", height)
                         .toString(),
                 )
             }
@@ -92,6 +98,7 @@ class LinkSession(
                 peerHeight = j.optInt("h", height)
                 peerFps = j.optInt("fps", fps)
                 negotiatedCodec = j.optString("codec", CODEC_AVC)
+                negotiatedAudio = j.optBoolean("audio", false)
                 // 客户端先发时钟探测，等应答计算偏移
                 val t1 = System.nanoTime()
                 send(out, JSONObject().put("clock", t1).toString())
@@ -115,6 +122,8 @@ class LinkSession(
                 }
                 val peerCodec = j.optString("codec", CODEC_AVC)
                 negotiatedCodec = if (preferredCodec == CODEC_HEVC && peerCodec == CODEC_HEVC) CODEC_HEVC else CODEC_AVC
+                val peerAudio = j.optBoolean("audio", false)
+                negotiatedAudio = preferAudio && peerAudio
                 send(
                     out,
                     JSONObject()
@@ -124,6 +133,7 @@ class LinkSession(
                         .put("h", height)
                         .put("fps", fps)
                         .put("codec", negotiatedCodec)
+                        .put("audio", negotiatedAudio)
                         .toString(),
                 )
                 val clockJson = inp.readLine()?.let { runCatching { JSONObject(it) }.getOrNull() }

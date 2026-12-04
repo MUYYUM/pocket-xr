@@ -1373,6 +1373,22 @@ class TrackpadActivity : Activity(), PadHost {
         )
     }
 
+    override fun openStreamHost() {
+        screen.closeDrawer()
+        startActivity(
+            Intent(this, com.hayeco.flipspaces.streamout.OutHostActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+    }
+
+    override fun openStreamDisplay() {
+        screen.closeDrawer()
+        startActivity(
+            Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+    }
+
     override fun recordingGlasses(): Boolean = com.hayeco.flipspaces.spatial.SpaceSession.recording || com.hayeco.flipspaces.spatial.SpaceSession.recordWanted
 
     override fun recordGlasses(on: Boolean) {

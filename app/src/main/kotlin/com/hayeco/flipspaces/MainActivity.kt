@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
                     } else if (SpaceActivity.runningOn(connected.display.id) != null) {
                         // 0.4.3: a Space already up stays (with Shizuku down it shows placeholders), never swapped for the flat home.
                         Log.i("FlipSpaces/Mode", "main screen plug-in step, display ${connected.display.id}: the Space is already up; kept")
-                    } else if (assessment?.mode != ContentMode.MIRROR && GlassesAutoOpen.claim(PlugIn.key(connected.display.id, surface))) {
+                    } else if (!GlassesAutoOpen.streamDisplayActive && assessment?.mode != ContentMode.MIRROR && GlassesAutoOpen.claim(PlugIn.key(connected.display.id, surface))) {
                         // Shared with GlassesAutoOpen, which opens the glasses from any other
                         // Pocket XR screen or the background: each display and surface once.
                         message = openHome(connected, "plug-in")
@@ -189,15 +189,8 @@ class MainActivity : ComponentActivity() {
                     onOpenPcScreens = { startActivity(Intent(this, XrHomeActivity::class.java)) },
                     onOpenStreamHost = { startActivity(Intent(this, com.hayeco.flipspaces.streamout.OutHostActivity::class.java)) },
                     onOpenStreamDisplay = {
-                        val d = connected?.display
-                        if (d != null) {
-                            val fail = com.hayeco.flipspaces.platform.AppLauncher.openStreamDisplay(this, d.id)
-                            if (fail != null) {
-                                startActivity(Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java))
-                            }
-                        } else {
-                            startActivity(Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java))
-                        }
+                        // 1.6.66: always open the touchable controller on the phone screen; it outputs pure video to the glasses Presentation.
+                        startActivity(Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java))
                     },
                     onGlassesCheck = { startActivity(trackpadIntent().putExtra(TrackpadActivity.EXTRA_GLASSES_CHECK, true)) },
                 )

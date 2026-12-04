@@ -786,6 +786,10 @@ interface PadHost {
     /** 0.5.87: the app's settings home. */
     fun openSettings()
 
+    /** 1.6.66: quick launch to phone-to-phone wireless stream host / display. */
+    fun openStreamHost()
+    fun openStreamDisplay()
+
     /** 0.5.99: whether the Space is recording, and start ([on]) or stop it. */
     fun recordingGlasses(): Boolean
     fun recordGlasses(on: Boolean)
@@ -2279,6 +2283,24 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
             when (section) {
                 TrackpadMenu.Section.QUICK -> drawerBody.addView(quickTiles(items), cardParams(gap))
                 TrackpadMenu.Section.END -> {
+                    // 1.6.66: 无线串流双机快捷入口（主机计算端 / 眼镜显示端）
+                    drawerBody.addView(c.padText(c.getString(R.string.home_stream_heading), 12f, TEXT_99).apply {
+                        setPadding(c.dp(4f), 0, 0, 0)
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = c.dp(SECTION_GAP)
+                    })
+                    val streamCard = card()
+                    streamCard.addView(row(R.drawable.ic_cover_view, c.getString(R.string.home_stream_host), subtitle = c.getString(R.string.home_stream_host_detail)) {
+                        closeDrawer()
+                        host.openStreamHost()
+                    })
+                    streamCard.addView(c.divider(20f))
+                    streamCard.addView(row(R.drawable.ic_cover_view, c.getString(R.string.home_stream_display), subtitle = c.getString(R.string.home_stream_display_detail)) {
+                        closeDrawer()
+                        host.openStreamDisplay()
+                    })
+                    drawerBody.addView(streamCard, cardParams(8f))
+
                     // 1.1.10 (a tester: "an exit app button would be nice, as it stays active in the notification bar"): the
                     // Menu's last row quits Pocket XR. The tutorial's last page says it is here (IntroPages.EXIT_NOTE).
                     val exit = card()

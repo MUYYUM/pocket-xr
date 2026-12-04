@@ -1731,6 +1731,7 @@
     <string name="home_old_addon_message">Pocket XR from Google Play now has the pointer and phone notifications built in, so the separate Pocket XR Add-on app isn\'t needed any more. It\'s also why Accessibility shows a second, greyed out Pocket XR pointer.\n\nRemove opens its App info. Tap Uninstall there.</string>
     <string name="home_old_addon_remove">Remove</string>
     <string name="home_old_addon_not_now">Not now</string>
+    <string name="home_stream_heading">Wireless stream</string>
     <string name="home_stream_host">Wireless stream host</string>
     <string name="home_stream_host_detail">Render Space + AI 3D on this phone and stream wirelessly to a display phone</string>
     <string name="home_stream_display">Wireless stream display</string>

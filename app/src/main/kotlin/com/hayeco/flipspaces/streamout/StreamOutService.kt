@@ -1,0 +1,343 @@
+package com.hayeco.flipspaces.streamout
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import com.hayeco.flipspaces.R
+import com.hayeco.flipspaces.TrackpadActivity
+import com.hayeco.flipspaces.streamlink.P2pLink
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * 1.6.66: 一加 11 串流主机后台保活前台服务。
+ * 持有 [StreamOut] 与 [P2pLink] 生命周期，避免切去触控板 ([TrackpadActivity]) 或按返回键时串流中断。
+ * 若启用无线音频，严格按照 Android 14+ 规范先 `startForeground(..., MEDIA_PROJECTION)` 再获取 `MediaProjection`。
+ */
+class StreamOutService : Service(), StreamOut.Listener {
+
+    private var streamOut: StreamOut? = null
+    private var p2pLink: P2pLink? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopAll()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_P2P_JOIN -> {
+                val fgOk = startForegroundCompat(withProjection = false, text = "正在建立 WiFi Direct 连接…")
+                if (!fgOk) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                startP2pJoinInternal()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                val host = intent.getStringExtra(EXTRA_HOST).orEmpty().trim()
+                if (host.isEmpty()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                val preferHevc = intent.getBooleanExtra(EXTRA_HEVC, true)
+                val enableFec = intent.getBooleanExtra(EXTRA_FEC, true)
+                val wantAudio = intent.getBooleanExtra(EXTRA_AUDIO, false)
+                val resMode = StreamOut.ResolutionMode.fromKey(intent.getStringExtra(EXTRA_RES_MODE))
+                val projCode = intent.getIntExtra(EXTRA_PROJ_CODE, Activity.RESULT_CANCELED)
+                val projData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(EXTRA_PROJ_DATA, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(EXTRA_PROJ_DATA)
+                }
+
+                val hasProjGrant = wantAudio && projCode == Activity.RESULT_OK && projData != null
+                var fgWithProj = hasProjGrant
+                val fgOk = startForegroundCompat(withProjection = hasProjGrant, text = "无线串流主机已启动 ($host)")
+                if (!fgOk && hasProjGrant) {
+                    // 回退纯 CONNECTED_DEVICE（仅画面），避免 ForegroundServiceSecurityException
+                    fgWithProj = false
+                    if (!startForegroundCompat(withProjection = false, text = "无线串流主机已启动（仅画面）")) {
+                        appendLog("前台服务启动失败，请在系统设置中允许通知与前台权限")
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
+                    appendLog("媒体投屏前台权限受限，已自动回退为仅画面串流")
+                } else if (!fgOk) {
+                    appendLog("前台服务启动失败，请允许通知权限")
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+
+                var projection: MediaProjection? = null
+                if (fgWithProj && projData != null) {
+                    projection = runCatching {
+                        val mpm = getSystemService(MediaProjectionManager::class.java)
+                        mpm.getMediaProjection(projCode, projData)
+                    }.onFailure {
+                        appendLog("获取系统内录授权失败，已继续纯画面串流：${it.message}")
+                    }.getOrNull()
+                }
+
+                startStreamInternal(host, preferHevc, resMode, enableFec, projection)
+                return START_NOT_STICKY
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        stopAll()
+        super.onDestroy()
+    }
+
+    private fun startStreamInternal(
+        host: String,
+        preferHevc: Boolean,
+        resMode: StreamOut.ResolutionMode,
+        enableFec: Boolean,
+        projection: MediaProjection?,
+    ) {
+        streamOut?.close()
+        _state.update {
+            it.copy(
+                running = true,
+                host = host,
+                stats = StreamOut.Stats(connected = false, fecOn = enableFec, audioOn = projection != null),
+            )
+        }
+        appendLog("connecting $host (${if (preferHevc) "HEVC" else "AVC"}, ${resMode.label}, FEC=$enableFec, Audio=${projection != null})...")
+        val out = StreamOut(
+            context = this,
+            host = host,
+            pairCode = PAIR_CODE,
+            preferHevc = preferHevc,
+            resolutionMode = resMode,
+            enableFec = enableFec,
+            mediaProjection = projection,
+            autoReconnect = true,
+        ).also { it.listener = this }
+        streamOut = out
+        out.start()
+    }
+
+    private fun startP2pJoinInternal() {
+        p2pLink?.close()
+        val link = P2pLink(this)
+        p2pLink = link
+        link.setListener(object : P2pLink.Listener {
+            override fun onReady(host: String) {
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_HOST, host).apply()
+                _state.update { it.copy(p2pHost = host, p2pState = "P2P 就绪：$host") }
+                appendLog("P2P ready: GO=$host")
+                if (streamOut == null) {
+                    val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    val hevc = prefs.getBoolean(KEY_HEVC, true)
+                    val fec = prefs.getBoolean(KEY_FEC, true)
+                    val res = StreamOut.ResolutionMode.fromKey(prefs.getString(KEY_RES_MODE, null))
+                    startStreamInternal(host, hevc, res, fec, null)
+                }
+            }
+
+            override fun onState(text: String) {
+                _state.update { it.copy(p2pState = text) }
+                appendLog("P2P: $text")
+            }
+
+            override fun onFailed(text: String) {
+                _state.update { it.copy(p2pState = "失败：$text") }
+                appendLog("P2P failed: $text")
+            }
+        })
+        link.join()
+    }
+
+    private fun stopAll() {
+        streamOut?.close()
+        streamOut = null
+        p2pLink?.close()
+        p2pLink = null
+        _state.update {
+            it.copy(
+                running = false,
+                p2pState = "",
+                stats = StreamOut.Stats(connected = false),
+            )
+        }
+        appendLog("stream stopped")
+    }
+
+    override fun onText(text: String) {
+        appendLog(text)
+    }
+
+    override fun onError(text: String) {
+        appendLog("失败：$text")
+        _state.update { it.copy(running = false, stats = StreamOut.Stats(connected = false)) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onStats(stats: StreamOut.Stats) {
+        _state.update { it.copy(stats = stats) }
+        if (stats.connected) {
+            val summary = "${stats.width}x${stats.height} ${stats.codec.uppercase()} ${stats.fps}fps | ${"%.1f".format(stats.bitrateMbps)}Mbps | IMU ${stats.imuPackets}"
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIFICATION_ID, buildNotification(summary))
+        }
+    }
+
+    private fun startForegroundCompat(withProjection: Boolean, text: String): Boolean {
+        val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && withProjection) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        } else {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, buildNotification(text), fgType)
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification(text))
+            }
+        }.onFailure {
+            Log.w(TAG, "startForeground($fgType) failed: ${it.message}")
+        }.isSuccess
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Pocket XR 无线串流", NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
+        val openHost = PendingIntent.getActivity(
+            this,
+            10,
+            Intent(this, OutHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val openPad = PendingIntent.getActivity(
+            this,
+            11,
+            Intent(this, TrackpadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stopPending = PendingIntent.getService(
+            this,
+            12,
+            Intent(this, StreamOutService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Pocket XR 无线串流主机")
+            .setContentText(text)
+            .setContentIntent(openHost)
+            .addAction(Notification.Action.Builder(null, "打开触控板", openPad).build())
+            .addAction(Notification.Action.Builder(null, "停止串流", stopPending).build())
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun appendLog(line: String) {
+        _state.update { prev ->
+            val updated = (prev.logs + line).takeLast(MAX_LOG_LINES)
+            prev.copy(logs = updated)
+        }
+    }
+
+    data class HostUiState(
+        val running: Boolean = false,
+        val host: String = "",
+        val p2pHost: String = "",
+        val p2pState: String = "",
+        val stats: StreamOut.Stats = StreamOut.Stats(connected = false),
+        val logs: List<String> = listOf("状态：未连接"),
+    )
+
+    companion object {
+        private const val TAG = "StreamOutService"
+        private const val CHANNEL_ID = "stream_host"
+        private const val NOTIFICATION_ID = 41
+        private const val MAX_LOG_LINES = 80
+        private const val PAIR_CODE = "PXRLINK"
+
+        const val PREFS_NAME = "stream_prefs"
+        const val KEY_HOST = "last_host"
+        const val KEY_HEVC = "prefer_hevc"
+        const val KEY_AUDIO = "prefer_audio"
+        const val KEY_FEC = "enable_fec"
+        const val KEY_RES_MODE = "resolution_mode"
+
+        private const val ACTION_START = "com.hayeco.flipspaces.streamout.START"
+        private const val ACTION_STOP = "com.hayeco.flipspaces.streamout.STOP"
+        private const val ACTION_P2P_JOIN = "com.hayeco.flipspaces.streamout.P2P_JOIN"
+
+        private const val EXTRA_HOST = "host"
+        private const val EXTRA_HEVC = "hevc"
+        private const val EXTRA_FEC = "fec"
+        private const val EXTRA_AUDIO = "audio"
+        private const val EXTRA_RES_MODE = "res_mode"
+        private const val EXTRA_PROJ_CODE = "proj_code"
+        private const val EXTRA_PROJ_DATA = "proj_data"
+
+        private val _state = MutableStateFlow(HostUiState())
+        val state: StateFlow<HostUiState> = _state.asStateFlow()
+
+        fun startStream(
+            context: Context,
+            host: String,
+            preferHevc: Boolean,
+            enableFec: Boolean,
+            resMode: StreamOut.ResolutionMode,
+            wantAudio: Boolean,
+            projResultCode: Int = Activity.RESULT_CANCELED,
+            projData: Intent? = null,
+        ) {
+            val i = Intent(context, StreamOutService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_HOST, host)
+                putExtra(EXTRA_HEVC, preferHevc)
+                putExtra(EXTRA_FEC, enableFec)
+                putExtra(EXTRA_AUDIO, wantAudio)
+                putExtra(EXTRA_RES_MODE, resMode.key)
+                putExtra(EXTRA_PROJ_CODE, projResultCode)
+                if (projData != null) putExtra(EXTRA_PROJ_DATA, projData)
+            }
+            context.startForegroundService(i)
+        }
+
+        fun startP2pJoin(context: Context) {
+            val i = Intent(context, StreamOutService::class.java).apply { action = ACTION_P2P_JOIN }
+            context.startForegroundService(i)
+        }
+
+        fun stopStream(context: Context) {
+            val i = Intent(context, StreamOutService::class.java).apply { action = ACTION_STOP }
+            runCatching { context.startService(i) }
+        }
+    }
+}

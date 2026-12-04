@@ -11,7 +11,7 @@ import java.nio.ByteOrder
  *
  * UDP 包头（11 字节，小端）：
  *   magic  2B  0x5847 ("GX")
- *   type   1B  1=VIDEO 分片 2=IMU 3=FEEDBACK 4=IDR 请求 5=CLOCK
+ *   type   1B  1=VIDEO 分片 2=IMU 3=FEEDBACK 4=IDR 请求 5=CLOCK 6=AUDIO 7=VIDEO_FEC
  *   seq    4B  包序号（丢包统计）
  *   len    2B  载荷长度
  *   flags  1B  bit0=关键帧（VIDEO）
@@ -24,10 +24,13 @@ object Wire {
     const val TYPE_FEEDBACK = 3
     const val TYPE_IDR = 4
     const val TYPE_CLOCK = 5
+    const val TYPE_AUDIO = 6
+    const val TYPE_VIDEO_FEC = 7
 
     const val HEADER = 11
     const val MAX_FRAGMENT = 1200          // 一个 UDP 分片的载荷上限（留头空间）
     const val MAX_FRAME = 1 shl 20         // 一帧最大 1MB（HEVC 关键帧 3840x1080 约 300-600KB）
+    const val FEC_GROUP = 8                // 每 8 个视频分片生成 1 个 XOR 校验包
 
     const val PORT_CONTROL = 9943          // 控制面 TCP（与 ALVR 默认同端口，便于记忆）
     const val PORT_STREAM = 9944           // 流面 UDP
@@ -35,11 +38,44 @@ object Wire {
     /** 视频分片载荷：frame_id(4) + frag(2) + frags(2) + pts(4) + data */
     const val VIDEO_TAIL = 12
 
+    /** XOR FEC 载荷：frame_id(4) + group_start(2) + group_count(2) + frags(2) + pts(4) + len_xor(2) + parity_data */
+    const val FEC_TAIL = 16
+
+    /** 音频包载荷：pts(4) + 16-bit stereo PCM (48kHz, 5ms = 960B) */
+    const val AUDIO_TAIL = 4
+    const val AUDIO_SAMPLE_RATE = 48_000
+    const val AUDIO_CHANNELS = 2
+    const val AUDIO_FRAME_BYTES = 960
+
     fun videoHeader(frameId: Int, frag: Int, frags: Int, ptsMs: Long): ByteArray {
         val b = ByteBuffer.allocate(VIDEO_TAIL).order(ByteOrder.LITTLE_ENDIAN)
         b.putInt(frameId)
         b.putShort(frag.toShort())
         b.putShort(frags.toShort())
+        b.putInt(ptsMs.toInt())
+        return b.array()
+    }
+
+    fun fecHeader(
+        frameId: Int,
+        groupStart: Int,
+        groupCount: Int,
+        frags: Int,
+        ptsMs: Long,
+        lenXor: Int,
+    ): ByteArray {
+        val b = ByteBuffer.allocate(FEC_TAIL).order(ByteOrder.LITTLE_ENDIAN)
+        b.putInt(frameId)
+        b.putShort(groupStart.toShort())
+        b.putShort(groupCount.toShort())
+        b.putShort(frags.toShort())
+        b.putInt(ptsMs.toInt())
+        b.putShort(lenXor.toShort())
+        return b.array()
+    }
+
+    fun audioHeader(ptsMs: Long): ByteArray {
+        val b = ByteBuffer.allocate(AUDIO_TAIL).order(ByteOrder.LITTLE_ENDIAN)
         b.putInt(ptsMs.toInt())
         return b.array()
     }

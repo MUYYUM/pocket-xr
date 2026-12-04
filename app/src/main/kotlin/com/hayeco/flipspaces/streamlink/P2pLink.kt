@@ -6,24 +6,24 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
-import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.util.Log
 
 /**
- * 1.6.52: 手机间串流的 WiFi Direct 连接。Edge S Pro（显示端）创建组成为 Group Owner，
- * 一加 11（计算端）发现并连接；两端都通过 [requestAddress] 拿到对端可连的 IP。
- * 手动 IP 直连（调试/开发期，或 P2P 不可用时）由上层直接走 [LinkSession.connect]。
- *
- * 权限（AndroidManifest）：ACCESS_FINE_LOCATION（P2P 发现）、NEARBY_WIFI_DEVICES（13+）。
+ * 1.6.52 / 1.6.66: 手机间串流的 WiFi Direct 连接。
+ * - Edge S Pro（显示端）调用 [startGroup] 创建 5GHz 组 [GROUP_SSID] / [GROUP_PASS] 成为 Group Owner；
+ * - 一加 11（计算端）调用 [join] 优先使用固定 SSID + 密码无弹窗直连（Android 10+），失败再回退扫描过滤匹配；
+ * - 建组后补调 `requestConnectionInfo`，防止厂商 ROM 广播延迟导致迟迟拿不到 GO IP。
  */
 class P2pLink(private val context: Context) {
-    private val manager: WifiP2pManager? = context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
-    private val channel: WifiP2pManager.Channel? = manager?.initialize(context, context.mainLooper, null)
-    private val handler = android.os.Handler(context.mainLooper)
+    private val appContext = context.applicationContext
+    private val manager: WifiP2pManager? = appContext.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
+    private val channel: WifiP2pManager.Channel? = manager?.initialize(appContext, appContext.mainLooper, null)
+    private val handler = android.os.Handler(appContext.mainLooper)
 
+    @Volatile private var closed = false
     private var groupAddress: String? = null
     private var connectedPeer: WifiP2pDevice? = null
     private var listener: Listener? = null
@@ -38,13 +38,17 @@ class P2pLink(private val context: Context) {
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
+            if (closed) return
             when (intent?.action) {
                 WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
                     val info = intent.getParcelableExtra<WifiP2pInfo>(WifiP2pManager.EXTRA_WIFI_P2P_INFO)
                     if (info?.groupFormed == true && info.groupOwnerAddress != null) {
-                        groupAddress = info.groupOwnerAddress.hostAddress
-                        connectedPeer = intent.getParcelableExtra(WifiP2pManager.EXTRA_WIFI_P2P_DEVICE)
-                        listener?.onReady(info.groupOwnerAddress.hostAddress ?: "unknown")
+                        val host = info.groupOwnerAddress.hostAddress ?: return
+                        if (groupAddress != host) {
+                            groupAddress = host
+                            connectedPeer = intent.getParcelableExtra(WifiP2pManager.EXTRA_WIFI_P2P_DEVICE)
+                            listener?.onReady(host)
+                        }
                     }
                 }
                 WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
@@ -52,7 +56,6 @@ class P2pLink(private val context: Context) {
                     listener?.onState(if (enabled) "P2P on" else "P2P off")
                 }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
-                    // 由 join() 主动轮询 requestPeers，这里只通知
                     listener?.onState("peers changed")
                 }
             }
@@ -63,33 +66,40 @@ class P2pLink(private val context: Context) {
         listener = l
     }
 
-    /** 显示端（Edge S Pro）：创建组成为 GO，优先协商 5GHz 频段以降低抖动。 */
+    /** 显示端（Edge S Pro）：创建 5GHz 组成为 GO。 */
     fun startGroup() {
+        if (closed) return
         val m = manager ?: return fail("no WifiP2pManager")
         val ch = channel ?: return fail("no channel")
         register()
+        groupAddress = null
         val actionListener = object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
-                listener?.onState("group created; wait for the peer to join")
+                if (closed) return
+                listener?.onState("group created; checking GO IP...")
+                pollGroupAddress(m, ch, 0)
             }
             override fun onFailure(reason: Int) {
-                fail("createGroup($reason)")
+                if (!closed) fail("createGroup($reason)")
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val cfg = runCatching {
                 WifiP2pConfig.Builder()
-                    .setNetworkName("DIRECT-PX-Stream")
-                    .setPassphrase("PXRLINK1")
+                    .setNetworkName(GROUP_SSID)
+                    .setPassphrase(GROUP_PASS)
                     .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
                     .build()
             }.getOrNull()
             if (cfg != null) {
                 m.createGroup(ch, cfg, object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
-                        listener?.onState("5GHz group created; wait for the peer to join")
+                        if (closed) return
+                        listener?.onState("5GHz group created ($GROUP_SSID); checking GO IP...")
+                        pollGroupAddress(m, ch, 0)
                     }
                     override fun onFailure(reason: Int) {
+                        if (closed) return
                         Log.w(TAG, "5GHz createGroup failed ($reason), falling back to default band")
                         m.createGroup(ch, actionListener)
                     }
@@ -100,27 +110,98 @@ class P2pLink(private val context: Context) {
         m.createGroup(ch, actionListener)
     }
 
-    /** 计算端（一加 11）：发现并连接到 GO。 */
+    private fun pollGroupAddress(m: WifiP2pManager, ch: WifiP2pManager.Channel, tryNo: Int) {
+        if (closed || groupAddress != null) return
+        handler.postDelayed({
+            if (closed || groupAddress != null) return@postDelayed
+            runCatching {
+                m.requestConnectionInfo(ch) { info ->
+                    if (closed) return@requestConnectionInfo
+                    val host = info?.takeIf { it.groupFormed }?.groupOwnerAddress?.hostAddress
+                    if (!host.isNullOrBlank()) {
+                        if (groupAddress != host) {
+                            groupAddress = host
+                            listener?.onReady(host)
+                        }
+                    } else if (tryNo < 8) {
+                        pollGroupAddress(m, ch, tryNo + 1)
+                    }
+                }
+            }
+        }, 600L)
+    }
+
+    /** 计算端（一加 11）：优先无弹窗 5GHz 直连固定 SSID，失败再回退扫描匹配。 */
     fun join() {
+        if (closed) return
         val m = manager ?: return fail("no WifiP2pManager")
         val ch = channel ?: return fail("no channel")
         register()
-        m.discoverPeers(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                listener?.onState("discovering peers")
+        groupAddress = null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            connectDirectBySsid(m, ch, band = WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
+            return
+        }
+        startDiscoveryFallback(m, ch)
+    }
+
+    private fun connectDirectBySsid(m: WifiP2pManager, ch: WifiP2pManager.Channel, band: Int?) {
+        if (closed) return
+        val cfg = runCatching {
+            val builder = WifiP2pConfig.Builder()
+                .setNetworkName(GROUP_SSID)
+                .setPassphrase(GROUP_PASS)
+            if (band != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                builder.setGroupOperatingBand(band)
             }
+            builder.build()
+        }.getOrNull()
+        if (cfg == null) {
+            startDiscoveryFallback(m, ch)
+            return
+        }
+        val tagBand = if (band == WifiP2pConfig.GROUP_OWNER_BAND_5GHZ) "5GHz" else "auto-band"
+        listener?.onState("direct joining $GROUP_SSID ($tagBand)...")
+        m.connect(ch, cfg, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                if (closed) return
+                listener?.onState("direct connect sent ($tagBand); waiting for group")
+                pollGroupAddress(m, ch, 0)
+            }
+
             override fun onFailure(reason: Int) {
-                fail("discover($reason)")
+                if (closed) return
+                if (band != null) {
+                    Log.w(TAG, "direct 5GHz join failed ($reason), retrying auto band")
+                    connectDirectBySsid(m, ch, band = null)
+                } else {
+                    Log.w(TAG, "direct join failed ($reason), falling back to peer discovery")
+                    startDiscoveryFallback(m, ch)
+                }
             }
         })
-        // 轮询 peers 并连接第一个可用的（简化：连第一个；多设备场景后续可加名字过滤）
+    }
+
+    private fun startDiscoveryFallback(m: WifiP2pManager, ch: WifiP2pManager.Channel) {
+        if (closed) return
+        m.discoverPeers(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                if (!closed) listener?.onState("discovering peers...")
+            }
+            override fun onFailure(reason: Int) {
+                if (!closed) fail("discover($reason)")
+            }
+        })
         peersPoll(m, ch, 0)
     }
 
     private fun peersPoll(m: WifiP2pManager, ch: WifiP2pManager.Channel, tryNo: Int) {
+        if (closed || groupAddress != null) return
         m.requestPeers(ch) { peers ->
+            if (closed || groupAddress != null) return@requestPeers
             val list = peers?.deviceList?.toList() ?: emptyList()
-            val found = list.firstOrNull { it.status == WifiP2pDevice.AVAILABLE } ?: list.firstOrNull()
+            val found = pickBestPeer(list)
             if (found != null) {
                 listener?.onState("connecting to ${found.deviceName}")
                 val config = WifiP2pConfig().apply {
@@ -129,10 +210,13 @@ class P2pLink(private val context: Context) {
                 }
                 m.connect(ch, config, object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
-                        listener?.onState("connect sent; wait for group")
+                        if (!closed) {
+                            listener?.onState("connect sent; wait for group")
+                            pollGroupAddress(m, ch, 0)
+                        }
                     }
                     override fun onFailure(reason: Int) {
-                        fail("connect($reason)")
+                        if (!closed) fail("connect($reason)")
                     }
                 })
             } else if (tryNo < PEERS_TRIES) {
@@ -143,15 +227,31 @@ class P2pLink(private val context: Context) {
         }
     }
 
+    private fun pickBestPeer(list: List<WifiP2pDevice>): WifiP2pDevice? {
+        if (list.isEmpty()) return null
+        val keywords = listOf("PX", "Pocket", "Edge", "moto")
+        val namedAvailable = list.firstOrNull { dev ->
+            dev.status == WifiP2pDevice.AVAILABLE &&
+                keywords.any { kw -> dev.deviceName?.contains(kw, ignoreCase = true) == true }
+        }
+        return namedAvailable
+            ?: list.firstOrNull { dev -> keywords.any { kw -> dev.deviceName?.contains(kw, ignoreCase = true) == true } }
+            ?: list.firstOrNull { it.status == WifiP2pDevice.AVAILABLE }
+            ?: list.firstOrNull()
+    }
+
     private fun fail(text: String) {
+        if (closed) return
         listener?.onState(text)
         listener?.onFailed(text)
     }
 
     fun close() {
+        closed = true
+        listener = null
         handler.removeCallbacksAndMessages(null)
         if (registered) {
-            runCatching { context.unregisterReceiver(receiver) }
+            runCatching { appContext.unregisterReceiver(receiver) }
             registered = false
         }
         runCatching { manager?.removeGroup(channel, null) }
@@ -161,7 +261,7 @@ class P2pLink(private val context: Context) {
     }
 
     private fun register() {
-        if (registered) return
+        if (registered || closed) return
         val f = IntentFilter().apply {
             addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
             addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
@@ -169,9 +269,9 @@ class P2pLink(private val context: Context) {
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)
+                appContext.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)
             } else {
-                context.registerReceiver(receiver, f)
+                appContext.registerReceiver(receiver, f)
             }
         }.onSuccess {
             registered = true
@@ -183,5 +283,7 @@ class P2pLink(private val context: Context) {
     companion object {
         private const val TAG = "StreamP2p"
         private const val PEERS_TRIES = 10
+        const val GROUP_SSID = "DIRECT-PX-Stream"
+        const val GROUP_PASS = "PXRLINK1"
     }
 }

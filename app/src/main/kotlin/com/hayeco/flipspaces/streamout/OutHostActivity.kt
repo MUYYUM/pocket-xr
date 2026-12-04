@@ -2,44 +2,69 @@ package com.hayeco.flipspaces.streamout
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.Switch
 import android.widget.TextView
-import com.hayeco.flipspaces.streamlink.P2pLink
+import com.hayeco.flipspaces.TrackpadActivity
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
 /**
- * 1.6.52 / 1.6.65: 一加 11（计算端）的串流主机入口。
- * 支持自动记忆上次 IP 与 HEVC 首选、停止串流、WiFi Direct 自动搜寻显示端建链，以及状态日志滚动显示。
+ * 1.6.52 / 1.6.66: 一加 11（计算端）的串流主机控制台。
+ * 串流实际运行在前台服务 [StreamOutService] 中，因此点击「打开触控板控制空间」或按返回键都不会断流；
+ * 支持：IP 记忆、分辨率模式（自动匹配眼镜 / 3D SBS / 2D 平屏）、HEVC、轻量 XOR FEC、同步无线音频、WiFi Direct 5GHz 直连。
  */
-class OutHostActivity : Activity(), StreamOut.Listener {
+class OutHostActivity : Activity() {
     private lateinit var hostInput: EditText
+    private lateinit var resSpinner: Spinner
     private lateinit var hevcSwitch: Switch
+    private lateinit var audioSwitch: Switch
+    private lateinit var fecSwitch: Switch
     private lateinit var startBtn: Button
     private lateinit var stopBtn: Button
     private lateinit var p2pBtn: Button
+    private lateinit var trackpadBtn: Button
+    private lateinit var liveStatsView: TextView
     private lateinit var statusView: TextView
     private lateinit var scrollView: ScrollView
 
-    private var out: StreamOut? = null
-    private var p2p: P2pLink? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var pendingAction = PendingAction.NONE
+    private var lastAppliedP2pHost = ""
+
+    private enum class PendingAction { NONE, P2P_JOIN, START_WITH_AUDIO }
+
+    private val pollTask = object : Runnable {
+        override fun run() {
+            renderState(StreamOutService.state.value)
+            handler.postDelayed(this, 350L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        val savedHost = prefs.getString(KEY_HOST, "") ?: ""
-        val savedHevc = prefs.getBoolean(KEY_HEVC, true)
+        val prefs = getSharedPreferences(StreamOutService.PREFS_NAME, MODE_PRIVATE)
+        val savedHost = prefs.getString(StreamOutService.KEY_HOST, "") ?: ""
+        val savedHevc = prefs.getBoolean(StreamOutService.KEY_HEVC, true)
+        val savedAudio = prefs.getBoolean(StreamOutService.KEY_AUDIO, false)
+        val savedFec = prefs.getBoolean(StreamOutService.KEY_FEC, true)
+        val savedRes = StreamOut.ResolutionMode.fromKey(prefs.getString(StreamOutService.KEY_RES_MODE, null))
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -47,7 +72,7 @@ class OutHostActivity : Activity(), StreamOut.Listener {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0F1319"))
-            setPadding(px(20), px(24), px(20), px(20))
+            setPadding(px(18), px(22), px(18), px(16))
         }
 
         val title = TextView(this).apply {
@@ -56,21 +81,21 @@ class OutHostActivity : Activity(), StreamOut.Listener {
             setTextColor(Color.parseColor("#E8EEF5"))
         }
         val sub = TextView(this).apply {
-            text = "运行完整空间与 AI 3D，无线发送给显示端或电脑调试器。本机 IP：${localIpv4()}"
-            textSize = 13f
+            text = "后台服务常驻保活，切去触控板控制空间不断流。本机 IP：${localIpv4()}"
+            textSize = 12.5f
             setTextColor(Color.parseColor("#98A4B3"))
-            setPadding(0, px(6), 0, px(16))
+            setPadding(0, px(4), 0, px(12))
         }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundRect("#181E27", px(14))
-            setPadding(px(16), px(16), px(16), px(16))
+            setPadding(px(16), px(14), px(16), px(14))
         }
 
         val ipLabel = TextView(this).apply {
             text = "显示端 IP（Edge S Pro / 电脑）"
-            textSize = 13f
+            textSize = 12.5f
             setTextColor(Color.parseColor("#98A4B3"))
         }
         hostInput = EditText(this).apply {
@@ -79,19 +104,47 @@ class OutHostActivity : Activity(), StreamOut.Listener {
             setTextColor(Color.parseColor("#E8EEF5"))
             setHintTextColor(Color.parseColor("#5E6B7B"))
             background = roundRect("#10141B", px(10))
-            setPadding(px(14), px(12), px(14), px(12))
+            setPadding(px(14), px(10), px(14), px(10))
             isSingleLine = true
         }
         val ipWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = px(6)
-            bottomMargin = px(12)
+            topMargin = px(4)
+            bottomMargin = px(10)
+        }
+
+        val resLabel = TextView(this).apply {
+            text = "输出分辨率模式"
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#98A4B3"))
+        }
+        val modes = StreamOut.ResolutionMode.entries
+        resSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, modes.map { it.label })
+            setSelection(modes.indexOf(savedRes).coerceAtLeast(0))
+            background = roundRect("#10141B", px(10))
+        }
+        val resWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = px(4)
+            bottomMargin = px(10)
         }
 
         hevcSwitch = Switch(this).apply {
             text = "优先 HEVC (H.265) 编码"
             isChecked = savedHevc
             setTextColor(Color.parseColor("#E8EEF5"))
-            setPadding(0, px(4), 0, px(14))
+            setPadding(0, px(2), 0, px(6))
+        }
+        fecSwitch = Switch(this).apply {
+            text = "轻量 XOR FEC 抗无线丢包"
+            isChecked = savedFec
+            setTextColor(Color.parseColor("#E8EEF5"))
+            setPadding(0, px(2), 0, px(6))
+        }
+        audioSwitch = Switch(this).apply {
+            text = "同步无线音频到眼镜（48kHz 低延迟）"
+            isChecked = savedAudio
+            setTextColor(Color.parseColor("#E8EEF5"))
+            setPadding(0, px(2), 0, px(12))
         }
 
         val btnRow = LinearLayout(this).apply {
@@ -99,19 +152,11 @@ class OutHostActivity : Activity(), StreamOut.Listener {
             gravity = Gravity.CENTER_VERTICAL
         }
         startBtn = makeButton("开始串流", "#2E6BE6").apply {
-            setOnClickListener {
-                val h = hostInput.text.toString().trim()
-                if (h.isEmpty()) {
-                    appendLog("请输入显示端 IP，或先点下方 WiFi Direct 自动连接")
-                    return@setOnClickListener
-                }
-                prefs.edit().putString(KEY_HOST, h).putBoolean(KEY_HEVC, hevcSwitch.isChecked).apply()
-                startStream(h, hevcSwitch.isChecked)
-            }
+            setOnClickListener { beginStartFlow() }
         }
         stopBtn = makeButton("停止", "#9E3B3B").apply {
             isEnabled = false
-            setOnClickListener { stopStream() }
+            setOnClickListener { StreamOutService.stopStream(this@OutHostActivity) }
         }
         val btnHalf = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             rightMargin = px(8)
@@ -120,91 +165,237 @@ class OutHostActivity : Activity(), StreamOut.Listener {
         btnRow.addView(startBtn, btnHalf)
         btnRow.addView(stopBtn, btnHalfEnd)
 
-        p2pBtn = makeButton("WiFi Direct 自动连接 (5GHz)", "#253041").apply {
-            setOnClickListener { startP2pJoin() }
+        p2pBtn = makeButton("WiFi Direct 直连 (5GHz 免弹窗)", "#253041").apply {
+            setOnClickListener { beginP2pJoin() }
         }
         val p2pParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = px(10)
+            topMargin = px(8)
+        }
+
+        trackpadBtn = makeButton("打开触控板控制空间（后台不断流）", "#1E4D3B").apply {
+            setOnClickListener {
+                startActivity(
+                    Intent(this@OutHostActivity, TrackpadActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
+            }
+        }
+        val padParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = px(8)
         }
 
         card.addView(ipLabel)
         card.addView(hostInput, ipWrapParams)
+        card.addView(resLabel)
+        card.addView(resSpinner, resWrapParams)
         card.addView(hevcSwitch)
+        card.addView(fecSwitch)
+        card.addView(audioSwitch)
         card.addView(btnRow)
         card.addView(p2pBtn, p2pParams)
+        card.addView(trackpadBtn, padParams)
+
+        liveStatsView = TextView(this).apply {
+            text = "实时状态：未连接"
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#8AB4F8"))
+            background = roundRect("#141921", px(10))
+            setPadding(px(14), px(10), px(14), px(10))
+        }
+        val statsParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = px(10)
+        }
 
         statusView = TextView(this).apply {
-            text = "状态：未连接"
-            textSize = 13f
+            text = "日志就绪"
+            textSize = 12f
             setTextColor(Color.parseColor("#B6C2D1"))
-            setPadding(px(14), px(14), px(14), px(14))
+            setPadding(px(12), px(10), px(12), px(10))
         }
         scrollView = ScrollView(this).apply {
             background = roundRect("#141921", px(12))
             addView(statusView)
         }
         val logParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-            topMargin = px(14)
+            topMargin = px(8)
         }
 
         root.addView(title)
         root.addView(sub)
         root.addView(card)
+        root.addView(liveStatsView, statsParams)
         root.addView(scrollView, logParams)
         setContentView(root)
 
         // 调试：adb 启动自动开流（am start -e host 192.168.x.x）
         intent.getStringExtra("host")?.let { h ->
             hostInput.setText(h)
-            appendLog("auto start with $h")
-            startStream(h, hevcSwitch.isChecked)
+            savePrefs(h)
+            StreamOutService.startStream(
+                context = this,
+                host = h,
+                preferHevc = hevcSwitch.isChecked,
+                enableFec = fecSwitch.isChecked,
+                resMode = selectedResMode(),
+                wantAudio = false,
+            )
         }
     }
 
-    private fun startStream(host: String, preferHevc: Boolean) {
-        out?.close()
-        out = StreamOut(this, host, PAIR_CODE, preferHevc = preferHevc).also { it.listener = this }
-        out!!.start()
-        startBtn.isEnabled = false
-        stopBtn.isEnabled = true
-        appendLog("connecting $host (${if (preferHevc) "HEVC" else "AVC"})...")
+    override fun onResume() {
+        super.onResume()
+        handler.post(pollTask)
     }
 
-    private fun stopStream() {
-        out?.close()
-        out = null
-        startBtn.isEnabled = true
-        stopBtn.isEnabled = false
-        appendLog("stream stopped")
+    override fun onPause() {
+        handler.removeCallbacks(pollTask)
+        super.onPause()
     }
 
-    private fun startP2pJoin() {
+    private fun selectedResMode(): StreamOut.ResolutionMode {
+        val modes = StreamOut.ResolutionMode.entries
+        val idx = resSpinner.selectedItemPosition
+        return modes.getOrElse(idx) { StreamOut.ResolutionMode.AUTO }
+    }
+
+    private fun savePrefs(host: String) {
+        getSharedPreferences(StreamOutService.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(StreamOutService.KEY_HOST, host)
+            .putBoolean(StreamOutService.KEY_HEVC, hevcSwitch.isChecked)
+            .putBoolean(StreamOutService.KEY_AUDIO, audioSwitch.isChecked)
+            .putBoolean(StreamOutService.KEY_FEC, fecSwitch.isChecked)
+            .putString(StreamOutService.KEY_RES_MODE, selectedResMode().key)
+            .apply()
+    }
+
+    private fun beginStartFlow() {
+        val h = hostInput.text.toString().trim()
+        if (h.isEmpty()) {
+            liveStatsView.text = "请先输入显示端 IP，或点 WiFi Direct 直连"
+            return
+        }
+        savePrefs(h)
+        if (!hasNotificationPermission()) {
+            pendingAction = PendingAction.START_WITH_AUDIO
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
+            return
+        }
+        launchStreamWithOptionalAudio(h)
+    }
+
+    private fun launchStreamWithOptionalAudio(host: String) {
+        if (!audioSwitch.isChecked) {
+            StreamOutService.startStream(
+                context = this,
+                host = host,
+                preferHevc = hevcSwitch.isChecked,
+                enableFec = fecSwitch.isChecked,
+                resMode = selectedResMode(),
+                wantAudio = false,
+            )
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingAction = PendingAction.START_WITH_AUDIO
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO)
+            return
+        }
+        val mpm = getSystemService(MediaProjectionManager::class.java)
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
+    }
+
+    private fun beginP2pJoin() {
+        savePrefs(hostInput.text.toString().trim())
         if (!hasP2pPermissions()) {
+            pendingAction = PendingAction.P2P_JOIN
             requestPermissions(p2pPermissions(), REQ_P2P)
             return
         }
-        p2p?.close()
-        val link = P2pLink(this)
-        p2p = link
-        link.setListener(object : P2pLink.Listener {
-            override fun onReady(host: String) {
-                runOnUiThread {
-                    hostInput.setText(host)
-                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_HOST, host).apply()
-                    appendLog("P2P ready: GO=$host")
-                    if (out == null) startStream(host, hevcSwitch.isChecked)
+        StreamOutService.startP2pJoin(this)
+    }
+
+    @Deprecated("Uses standard Activity result for MediaProjection")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PROJECTION) {
+            val h = hostInput.text.toString().trim()
+            if (h.isEmpty()) return
+            val granted = resultCode == RESULT_OK && data != null
+            StreamOutService.startStream(
+                context = this,
+                host = h,
+                preferHevc = hevcSwitch.isChecked,
+                enableFec = fecSwitch.isChecked,
+                resMode = selectedResMode(),
+                wantAudio = granted,
+                projResultCode = resultCode,
+                projData = data,
+            )
+            if (!granted) {
+                liveStatsView.text = "系统内录授权已取消，已回退仅画面串流"
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        when (requestCode) {
+            REQ_P2P -> {
+                if (granted) StreamOutService.startP2pJoin(this)
+                else liveStatsView.text = "需要定位 / 附近设备权限才能使用 WiFi Direct"
+            }
+            REQ_AUDIO -> {
+                val h = hostInput.text.toString().trim()
+                if (granted && h.isNotEmpty()) {
+                    val mpm = getSystemService(MediaProjectionManager::class.java)
+                    startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
+                } else if (h.isNotEmpty()) {
+                    liveStatsView.text = "未授予音频权限，已自动按仅画面启动串流"
+                    StreamOutService.startStream(
+                        context = this,
+                        host = h,
+                        preferHevc = hevcSwitch.isChecked,
+                        enableFec = fecSwitch.isChecked,
+                        resMode = selectedResMode(),
+                        wantAudio = false,
+                    )
                 }
             }
-
-            override fun onState(text: String) {
-                runOnUiThread { appendLog("P2P: $text") }
+            REQ_NOTIFY -> {
+                val h = hostInput.text.toString().trim()
+                if (pendingAction == PendingAction.START_WITH_AUDIO && h.isNotEmpty()) {
+                    launchStreamWithOptionalAudio(h)
+                }
             }
+        }
+        pendingAction = PendingAction.NONE
+    }
 
-            override fun onFailed(text: String) {
-                runOnUiThread { appendLog("P2P failed: $text") }
-            }
-        })
-        link.join()
+    private fun renderState(st: StreamOutService.HostUiState) {
+        startBtn.isEnabled = !st.running
+        stopBtn.isEnabled = st.running
+        if (st.p2pHost.isNotEmpty() && st.p2pHost != lastAppliedP2pHost) {
+            lastAppliedP2pHost = st.p2pHost
+            hostInput.setText(st.p2pHost)
+        }
+        val s = st.stats
+        liveStatsView.text = if (s.connected) {
+            "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()} ${s.fps}fps | " +
+                "${"%.1f".format(s.bitrateMbps)} Mbps | IMU ${s.imuPackets} | " +
+                "FEC ${if (s.fecOn) "开" else "关"} | 音频 ${if (s.audioOn) "开" else "关"}"
+        } else if (st.running) {
+            "正在连接 ${st.host}…（后台重连中）"
+        } else if (st.p2pState.isNotEmpty()) {
+            "P2P：${st.p2pState}"
+        } else {
+            "实时状态：未连接"
+        }
+        val textLogs = st.logs.joinToString("\n")
+        if (statusView.text.toString() != textLogs) {
+            statusView.text = textLogs
+            scrollView.post { scrollView.fullScroll(ScrollView.FOCUS_DOWN) }
+        }
     }
 
     private fun p2pPermissions(): Array<String> =
@@ -217,39 +408,9 @@ class OutHostActivity : Activity(), StreamOut.Listener {
     private fun hasP2pPermissions(): Boolean =
         p2pPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_P2P && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
-            startP2pJoin()
-        } else if (requestCode == REQ_P2P) {
-            appendLog("需要定位 / 附近设备权限才能使用 WiFi Direct")
-        }
-    }
-
-    override fun onDestroy() {
-        out?.close()
-        out = null
-        p2p?.close()
-        p2p = null
-        super.onDestroy()
-    }
-
-    override fun onText(text: String) {
-        runOnUiThread { appendLog(text) }
-    }
-
-    override fun onError(text: String) {
-        runOnUiThread {
-            appendLog("失败：$text")
-            startBtn.isEnabled = true
-            stopBtn.isEnabled = false
-        }
-    }
-
-    private fun appendLog(line: String) {
-        statusView.append("\n$line")
-        scrollView.post { scrollView.fullScroll(ScrollView.FOCUS_DOWN) }
-    }
+    private fun hasNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun makeButton(label: String, hexBg: String): Button {
         val px12 = (12 * resources.displayMetrics.density).toInt()
@@ -258,9 +419,11 @@ class OutHostActivity : Activity(), StreamOut.Listener {
             isAllCaps = false
             setTextColor(Color.parseColor("#E8EEF5"))
             background = roundRect(hexBg, (10 * resources.displayMetrics.density).toInt())
-            setPadding(px12, px12, px12, px12)
+            setPadding(px12, px(10), px12, px(10))
         }
     }
+
+    private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun roundRect(hex: String, radiusPx: Int) = GradientDrawable().apply {
         setColor(Color.parseColor(hex))
@@ -284,10 +447,9 @@ class OutHostActivity : Activity(), StreamOut.Listener {
     }
 
     companion object {
-        private const val PAIR_CODE = "PXRLINK"
-        private const val PREFS_NAME = "stream_prefs"
-        private const val KEY_HOST = "last_host"
-        private const val KEY_HEVC = "prefer_hevc"
         private const val REQ_P2P = 101
+        private const val REQ_AUDIO = 102
+        private const val REQ_PROJECTION = 103
+        private const val REQ_NOTIFY = 104
     }
 }

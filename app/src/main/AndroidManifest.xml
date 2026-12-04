@@ -25,6 +25,7 @@
          in the background. Android 14 asks for one of a list of permissions with that type;
          CHANGE_NETWORK_STATE is the one Pocket XR has a use for (the glasses' USB network). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 0.5.1: never used to record. The glasses have a microphone, and for such a USB device
@@ -278,18 +279,24 @@
                 android:name="com.samsung.android.dex.launchheight"
                 android:value="0" />
         </activity>
-        <!-- 1.6.52: the phone-to-phone stream link: the OnePlus 11 host (renders and encodes the Space) and the
-             Edge S Pro display (decodes to the glasses). -->
+        <!-- 1.6.52 / 1.6.66: the phone-to-phone stream link: the OnePlus 11 host (renders and encodes the Space) and the
+             Edge S Pro display (decodes to the glasses Presentation). -->
         <activity
             android:name=".streamout.OutHostActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
             android:name=".streamin.InDisplayActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density"
             android:exported="true"
+            android:launchMode="singleTop"
             android:showWhenLocked="true"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <service
+            android:name=".streamout.StreamOutService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|mediaProjection" />
         <!-- PC screens, first proof: a PC's screen streamed from Sunshine or Apollo, opened on a Space panel like an app
              (exported, so the panel host can start it). Its own process: moonlight-common-c holds one connection per
              process. Its own task affinity: with the app's default one, a start of the app on the phone (the ready

@@ -2,6 +2,7 @@ package com.hayeco.flipspaces.streamin
 
 import android.view.Surface
 import com.hayeco.flipspaces.core.spatial.ImuReport
+import com.hayeco.flipspaces.core.spatial.ImuReportType
 import com.hayeco.flipspaces.streamlink.FrameAssembler
 import com.hayeco.flipspaces.streamlink.LinkSession
 import com.hayeco.flipspaces.streamlink.Wire
@@ -11,22 +12,58 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 1.6.52 / 1.6.65: Edge S Pro 端的串流显示会话。监听 TCP/UDP，自动支持 HEVC/AVC 协商、
- * 断线自动重等待接入、解码输出到 [output] surface，并将眼镜 IMU 经 [WirelessImu.forward] 转发给一加 11。
+ * 1.6.52 / 1.6.66: Edge S Pro 端的串流显示会话。
+ * - 常驻 TCP/UDP 监听与 6s 空闲自动重连；
+ * - 支持热切换渲染 Surface（如手机预览 ↔ VITURE Pro Gen1 眼镜 Presentation 或 2D/3D 分辨率切换）而不断开 WiFi Direct；
+ * - 集成 XOR FEC 单包无感恢复、48kHz 低延迟无线音频播放（[AudioIn]），以及 2MB UDP 大缓冲。
  */
 class StreamIn(
     private val pairCode: String,
-    private val output: Surface,
-    private val width: Int = 3840,
-    private val height: Int = 1080,
+    initialOutput: Surface? = null,
+    initialWidth: Int = 3840,
+    initialHeight: Int = 1080,
     private val fps: Int = 60,
     private val preferHevc: Boolean = true,
+    private val preferAudio: Boolean = true,
 ) {
+    data class Stats(
+        val linked: Boolean,
+        val peerName: String = "",
+        val width: Int = 0,
+        val height: Int = 0,
+        val codec: String = "",
+        val fps: Int = 0,
+        val fecRecovered: Int = 0,
+        val imuSent: Long = 0L,
+        val audioOn: Boolean = false,
+    )
+
+    interface Listener {
+        fun onText(text: String)
+        fun onError(text: String)
+        fun onVideoActive() {}
+        fun onStats(stats: Stats) {}
+    }
+
+    private val surfaceLock = Any()
+    @Volatile private var outputSurface: Surface? = initialOutput
+    @Volatile private var targetWidth: Int = initialWidth
+    @Volatile private var targetHeight: Int = initialHeight
+
     private var server: ServerSocket? = null
     private var socket: DatagramSocket? = null
     private var decoder: DecoderIn? = null
+    private var audioIn: AudioIn? = null
+    @Volatile private var activeMime: String = LinkSession.mimeOf(LinkSession.CODEC_HEVC)
+    @Volatile private var activeCodecName: String = ""
+    @Volatile private var streamWidth: Int = initialWidth
+    @Volatile private var streamHeight: Int = initialHeight
+    @Volatile private var linkedSession: Boolean = false
+
     @Volatile private var peer: InetAddress? = null
     @Volatile private var peerPort: Int = Wire.PORT_STREAM
     @Volatile private var closed = false
@@ -35,17 +72,41 @@ class StreamIn(
     private var seenKey = false
     private var feedbackMs = 0L
     private var lastIdrMs = 0L
-
-    interface Listener {
-        fun onText(text: String)
-        fun onError(text: String)
-        fun onVideoActive() {}
-    }
+    private var lastStatsMs = 0L
+    private val decodedFrames = AtomicInteger(0)
+    private val fecRecoveredTotal = AtomicInteger(0)
+    private val imuSentTotal = AtomicLong(0L)
 
     var listener: Listener? = null
 
+    /** 热更新目标渲染 Surface 与当前眼镜分辨率（不断开当前会话与 P2P）。 */
+    fun setOutputSurface(surface: Surface?, width: Int, height: Int) {
+        synchronized(surfaceLock) {
+            val sameSurface = outputSurface === surface
+            val sameSize = (width <= 0 || targetWidth == width) && (height <= 0 || targetHeight == height)
+            if (sameSurface && sameSize && (decoder != null || !linkedSession || surface == null)) {
+                return
+            }
+            outputSurface = surface
+            if (width > 0 && height > 0) {
+                targetWidth = width
+                targetHeight = height
+            }
+            val oldDec = decoder
+            decoder = null
+            runCatching { oldDec?.close() }
+            if (!closed && linkedSession && surface != null && surface.isValid) {
+                decoder = DecoderIn(streamWidth, streamHeight, surface, activeMime) { queue ->
+                    feedback(queue, 0)
+                }
+                seenKey = false
+                requestIdr()
+            }
+        }
+    }
+
     fun start() {
-        Thread {
+        Thread({
             runCatching {
                 val ss = ServerSocket().apply {
                     reuseAddress = true
@@ -54,8 +115,20 @@ class StreamIn(
                 server = ss
                 val wantCodec = if (preferHevc) LinkSession.CODEC_HEVC else LinkSession.CODEC_AVC
                 while (!closed) {
-                    listener?.onText("listening on ${Wire.PORT_CONTROL} ($wantCodec)...")
-                    val s = LinkSession("Edge S Pro (Pocket XR)", pairCode, width, height, fps, wantCodec)
+                    val advW = targetWidth
+                    val advH = targetHeight
+                    listener?.onText("listening on ${Wire.PORT_CONTROL} (${advW}x${advH}, $wantCodec)...")
+                    listener?.onStats(Stats(linked = false, imuSent = imuSentTotal.get()))
+
+                    val s = LinkSession(
+                        name = "Edge S Pro (Pocket XR)",
+                        pairCode = pairCode,
+                        width = advW,
+                        height = advH,
+                        fps = fps,
+                        preferredCodec = wantCodec,
+                        preferAudio = preferAudio,
+                    )
                     val err = s.accept(ss)
                     if (closed) break
                     if (err != null) {
@@ -66,29 +139,76 @@ class StreamIn(
                     val sock = DatagramSocket(null).apply {
                         reuseAddress = true
                         bind(InetSocketAddress(Wire.PORT_STREAM))
-                        soTimeout = 2000
+                        soTimeout = 1000
+                        receiveBufferSize = UDP_RCV_BUF_BYTES
+                        sendBufferSize = UDP_SND_BUF_BYTES
                     }
                     socket = sock
                     peer = null
                     peerPort = Wire.PORT_STREAM
                     assembler.reset()
                     seenKey = false
+                    decodedFrames.set(0)
+                    fecRecoveredTotal.set(0)
 
                     val mime = LinkSession.mimeOf(s.negotiatedCodec)
-                    listener?.onText("linked: ${s.peerName} (${s.negotiatedCodec}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms")
+                    activeMime = mime
+                    activeCodecName = s.negotiatedCodec
+                    streamWidth = s.peerWidth
+                    streamHeight = s.peerHeight
+                    linkedSession = true
 
-                    val dec = DecoderIn(s.peerWidth, s.peerHeight, output, mime) { queue -> feedback(queue, 0) }
-                    decoder = dec
+                    var audioActive = false
+                    if (s.negotiatedAudio) {
+                        val aIn = AudioIn()
+                        if (aIn.start()) {
+                            audioIn = aIn
+                            audioActive = true
+                        }
+                    }
+
+                    synchronized(surfaceLock) {
+                        val surf = outputSurface
+                        if (surf != null && surf.isValid) {
+                            decoder = DecoderIn(streamWidth, streamHeight, surf, mime) { queue ->
+                                feedback(queue, 0)
+                            }
+                        }
+                    }
+
+                    listener?.onText(
+                        "linked: ${s.peerName} (${streamWidth}x${streamHeight}, ${s.negotiatedCodec}, " +
+                            "Audio=${if (audioActive) "ON" else "OFF"}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
+                    )
+                    listener?.onStats(
+                        Stats(
+                            linked = true,
+                            peerName = s.peerName,
+                            width = streamWidth,
+                            height = streamHeight,
+                            codec = activeCodecName,
+                            fps = 0,
+                            fecRecovered = 0,
+                            imuSent = imuSentTotal.get(),
+                            audioOn = audioActive,
+                        ),
+                    )
+
                     WirelessImu.forward = { reports -> sendImu(reports) }
+                    receiveLoop(sock, s.peerName, audioActive)
 
-                    receiveLoop(sock)
-
+                    linkedSession = false
                     WirelessImu.forward = null
-                    runCatching { dec.close() }
+                    synchronized(surfaceLock) {
+                        runCatching { decoder?.close() }
+                        decoder = null
+                    }
+                    runCatching { audioIn?.close() }
+                    audioIn = null
                     runCatching { sock.close() }
-                    decoder = null
                     socket = null
                     peer = null
+                    listener?.onStats(Stats(linked = false, imuSent = imuSentTotal.get()))
                     if (!closed) {
                         listener?.onText("stream idle/disconnected; ready to reconnect")
                     }
@@ -97,60 +217,101 @@ class StreamIn(
                 if (!closed) listener?.onError("${t.javaClass.simpleName}: ${t.message}")
                 close()
             }
-        }.start()
+        }, "stream-in-main").start()
     }
 
-    private fun receiveLoop(sock: DatagramSocket) {
+    private fun receiveLoop(sock: DatagramSocket, peerName: String, audioActive: Boolean) {
         val buf = ByteArray(Wire.MAX_FRAGMENT + 64)
         val packet = DatagramPacket(buf, buf.size)
         var gotVideo = false
         var lastVideoMs = 0L
+        lastStatsMs = System.currentTimeMillis()
+
         while (!closed) {
             try {
                 sock.receive(packet)
             } catch (_: Exception) {
                 if (closed) break
-                if (gotVideo && System.currentTimeMillis() - lastVideoMs > IDLE_RECONNECT_MS) {
+                val now = System.currentTimeMillis()
+                maybeReportStats(peerName, audioActive, now)
+                if (gotVideo && now - lastVideoMs > IDLE_RECONNECT_MS) {
                     break
                 }
                 continue
             }
-            val p = Wire.parse(buf, packet.length) ?: continue
-            when (p.type) {
-                Wire.TYPE_VIDEO -> {
-                    peer = packet.address
-                    peerPort = packet.port
-                    lastVideoMs = System.currentTimeMillis()
-                    if (!gotVideo) {
-                        gotVideo = true
-                        listener?.onVideoActive()
-                    }
-                    val frame = assembler.push(p)
-                    val lost = assembler.takeLost()
-                    if (lost > 0) {
-                        seenKey = false
-                        requestIdr()
-                        feedback(0, lost)
-                    }
-                    if (frame != null) {
-                        if (frame.keyframe) seenKey = true
-                        if (seenKey) {
-                            decoder?.feed(frame.data, frame.ptsMs, frame.keyframe)
-                        } else {
+
+            val now = System.currentTimeMillis()
+            val p = Wire.parse(buf, packet.length)
+            if (p != null) {
+                when (p.type) {
+                    Wire.TYPE_VIDEO, Wire.TYPE_VIDEO_FEC -> {
+                        peer = packet.address
+                        peerPort = packet.port
+                        lastVideoMs = now
+                        if (!gotVideo) {
+                            gotVideo = true
+                            listener?.onVideoActive()
+                        }
+                        val frame = assembler.push(p)
+                        val rec = assembler.takeRecovered()
+                        if (rec > 0) fecRecoveredTotal.addAndGet(rec)
+                        val lost = assembler.takeLost()
+                        if (lost > 0) {
+                            seenKey = false
                             requestIdr()
+                            feedback(0, lost)
+                        }
+                        if (frame != null) {
+                            if (frame.keyframe) seenKey = true
+                            if (seenKey) {
+                                val dec = synchronized(surfaceLock) { decoder }
+                                if (dec != null) {
+                                    dec.feed(frame.data, frame.ptsMs, frame.keyframe)
+                                    decodedFrames.incrementAndGet()
+                                }
+                            } else {
+                                requestIdr()
+                            }
                         }
                     }
-                }
-                Wire.TYPE_CLOCK -> {
-                    val t1 = if (p.payload.size >= 8) longAt(p.payload, 0) else 0L
-                    val resp = ByteArray(16)
-                    putLong(resp, 0, t1)
-                    putLong(resp, 8, System.nanoTime())
-                    val pkt = Wire.packet(Wire.TYPE_CLOCK, 0, false, resp)
-                    runCatching { sock.send(DatagramPacket(pkt, pkt.size, packet.address, packet.port)) }
+                    Wire.TYPE_AUDIO -> {
+                        if (audioActive && p.payload.size > Wire.AUDIO_TAIL) {
+                            audioIn?.feed(p.payload.copyOfRange(Wire.AUDIO_TAIL, p.payload.size))
+                        }
+                    }
+                    Wire.TYPE_CLOCK -> {
+                        val t1 = if (p.payload.size >= 8) longAt(p.payload, 0) else 0L
+                        val resp = ByteArray(16)
+                        putLong(resp, 0, t1)
+                        putLong(resp, 8, System.nanoTime())
+                        val pkt = Wire.packet(Wire.TYPE_CLOCK, 0, false, resp)
+                        runCatching { sock.send(DatagramPacket(pkt, pkt.size, packet.address, packet.port)) }
+                    }
                 }
             }
+            maybeReportStats(peerName, audioActive, now)
         }
+    }
+
+    private fun maybeReportStats(peerName: String, audioActive: Boolean, now: Long) {
+        val elapsed = now - lastStatsMs
+        if (elapsed < 1000L) return
+        val frames = decodedFrames.getAndSet(0)
+        val curFps = ((frames * 1000L) / elapsed).toInt()
+        lastStatsMs = now
+        listener?.onStats(
+            Stats(
+                linked = true,
+                peerName = peerName,
+                width = streamWidth,
+                height = streamHeight,
+                codec = activeCodecName,
+                fps = curFps,
+                fecRecovered = fecRecoveredTotal.get(),
+                imuSent = imuSentTotal.get(),
+                audioOn = audioActive,
+            ),
+        )
     }
 
     private fun requestIdr() {
@@ -181,26 +342,35 @@ class StreamIn(
         val addr = peer ?: return
         val port = peerPort
         for (r in reports) {
-            if (r.type != com.hayeco.flipspaces.core.spatial.ImuReportType.IMU) continue
+            if (r.type != ImuReportType.IMU) continue
             val payload = Wire.imuPayload(
                 r.timestampNs / 1_000_000L,
                 r.gyro.x, r.gyro.y, r.gyro.z,
                 r.accel.x, r.accel.y, r.accel.z,
             )
             val pkt = Wire.packet(Wire.TYPE_IMU, 0, false, payload)
-            runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, port)) }
+            runCatching {
+                sock.send(DatagramPacket(pkt, pkt.size, addr, port))
+                imuSentTotal.incrementAndGet()
+            }
         }
     }
 
     fun close() {
+        if (closed) return
         closed = true
+        linkedSession = false
         WirelessImu.forward = null
         runCatching { socket?.close() }
         runCatching { server?.close() }
-        runCatching { decoder?.close() }
+        synchronized(surfaceLock) {
+            runCatching { decoder?.close() }
+            decoder = null
+        }
+        runCatching { audioIn?.close() }
+        audioIn = null
         socket = null
         server = null
-        decoder = null
     }
 
     private fun longAt(b: ByteArray, o: Int): Long {
@@ -220,5 +390,7 @@ class StreamIn(
     companion object {
         private const val TAG = "StreamIn"
         private const val IDLE_RECONNECT_MS = 6_000L
+        private const val UDP_RCV_BUF_BYTES = 2 * 1024 * 1024
+        private const val UDP_SND_BUF_BYTES = 512 * 1024
     }
 }

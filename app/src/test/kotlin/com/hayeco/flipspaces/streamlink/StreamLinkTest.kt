@@ -1,7 +1,9 @@
 package com.hayeco.flipspaces.streamlink
 
+import com.hayeco.flipspaces.GlassesAutoOpen
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -140,5 +142,126 @@ class StreamLinkTest {
             assertEquals("bad pair code", srvFut.get(5, TimeUnit.SECONDS))
             pool.shutdownNow()
         }
+    }
+
+    private fun makeFecPacket(
+        frameId: Int,
+        groupStart: Int,
+        groupCount: Int,
+        frags: Int,
+        ptsMs: Long,
+        key: Boolean,
+        parts: List<ByteArray>,
+    ): Wire.Packet {
+        var maxLen = 0
+        var lenXor = 0
+        for (p in parts) {
+            if (p.size > maxLen) maxLen = p.size
+            lenXor = lenXor xor p.size
+        }
+        val head = Wire.fecHeader(frameId, groupStart, groupCount, frags, ptsMs, lenXor)
+        val payload = ByteArray(head.size + maxLen)
+        System.arraycopy(head, 0, payload, 0, head.size)
+        for (p in parts) {
+            for (i in p.indices) {
+                val pos = head.size + i
+                payload[pos] = ((payload[pos].toInt() and 0xFF) xor (p[i].toInt() and 0xFF)).toByte()
+            }
+        }
+        return Wire.Packet(Wire.TYPE_VIDEO_FEC, frameId * 100 + groupStart, key, payload)
+    }
+
+    @Test
+    fun frameAssemblerXorFecRecoversMiddleAndShortTailFragmentsExactBytes() {
+        val part0 = ByteArray(Wire.MAX_FRAGMENT) { (it * 3 + 7).toByte() }
+        val part1 = ByteArray(Wire.MAX_FRAGMENT) { (it * 5 + 11).toByte() }
+        val part2 = ByteArray(317) { (it * 7 + 19).toByte() }
+        val expected = part0 + part1 + part2
+
+        // Case 1: drop middle fragment (part1, full 1200 bytes)
+        val asm1 = FrameAssembler()
+        assertNull(asm1.push(makeVideoPacket(42, 0, 3, 5555L, true, part0)))
+        assertNull(asm1.push(makeVideoPacket(42, 2, 3, 5555L, true, part2)))
+        val recovered1 = asm1.push(makeFecPacket(42, 0, 3, 3, 5555L, true, listOf(part0, part1, part2)))
+        assertNotNull(recovered1)
+        assertArrayEquals(expected, recovered1!!.data)
+        assertTrue(recovered1.keyframe)
+        assertEquals(1, asm1.takeRecovered())
+        assertEquals(0, asm1.takeLost())
+
+        // Case 2: drop shorter tail fragment (part2, 317 bytes) and arrive FEC before last video frag
+        val asm2 = FrameAssembler()
+        assertNull(asm2.push(makeVideoPacket(43, 0, 3, 6666L, false, part0)))
+        assertNull(asm2.push(makeFecPacket(43, 0, 3, 3, 6666L, false, listOf(part0, part1, part2))))
+        val recovered2 = asm2.push(makeVideoPacket(43, 1, 3, 6666L, false, part1))
+        assertNotNull(recovered2)
+        assertArrayEquals(expected, recovered2!!.data)
+        assertEquals(1, asm2.takeRecovered())
+        assertEquals(0, asm2.takeLost())
+    }
+
+    @Test
+    fun wireAudioAndFecPacketRoundTrip() {
+        val pcm = ByteArray(Wire.AUDIO_FRAME_BYTES) { (it xor 0x5A).toByte() }
+        val audioHead = Wire.audioHeader(98765L)
+        val audioRaw = Wire.packet(Wire.TYPE_AUDIO, 77, false, audioHead + pcm)
+        val audioParsed = Wire.parse(audioRaw, audioRaw.size)
+        assertNotNull(audioParsed)
+        assertEquals(Wire.TYPE_AUDIO, audioParsed!!.type)
+        assertEquals(77, audioParsed.seq)
+        assertEquals(Wire.AUDIO_TAIL + Wire.AUDIO_FRAME_BYTES, audioParsed.payload.size)
+        val ptsParsed = ByteBuffer.wrap(audioParsed.payload, 0, Wire.AUDIO_TAIL).order(ByteOrder.LITTLE_ENDIAN).int.toLong()
+        assertEquals(98765L, ptsParsed)
+        assertArrayEquals(pcm, audioParsed.payload.copyOfRange(Wire.AUDIO_TAIL, audioParsed.payload.size))
+
+        val fecHead = Wire.fecHeader(9, 8, 4, 12, 4321L, 777)
+        val fecRaw = Wire.packet(Wire.TYPE_VIDEO_FEC, 88, true, fecHead + byteArrayOf(1, 2, 3))
+        val fecParsed = Wire.parse(fecRaw, fecRaw.size)
+        assertNotNull(fecParsed)
+        assertEquals(Wire.TYPE_VIDEO_FEC, fecParsed!!.type)
+        assertTrue(fecParsed.keyframe)
+        assertEquals(Wire.FEC_TAIL + 3, fecParsed.payload.size)
+    }
+
+    @Test
+    fun linkSessionNegotiatesAudioAnd2dResolutionWhileKeepingLegacyCompatible() {
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srvFut = pool.submit<String?> {
+                LinkSession("Edge", "PXRLINK", 1920, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true).accept(ss)
+            }
+            val cli = LinkSession("OnePlus", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
+            assertEquals(null, cli.connect("127.0.0.1"))
+            assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
+            assertTrue(cli.negotiatedAudio)
+            assertEquals(1920, cli.peerWidth)
+            assertEquals(1080, cli.peerHeight)
+            pool.shutdownNow()
+        }
+
+        // Legacy peer (preferAudio = false) must result in negotiatedAudio = false
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srvFut = pool.submit<String?> {
+                LinkSession("HostPy", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_AVC, port, preferAudio = false).accept(ss)
+            }
+            val cli = LinkSession("OnePlus", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
+            assertEquals(null, cli.connect("127.0.0.1"))
+            assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
+            assertFalse(cli.negotiatedAudio)
+            assertEquals(LinkSession.CODEC_AVC, cli.negotiatedCodec)
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun glassesAutoOpenStreamDisplayGuardFlagTogglesCleanly() {
+        GlassesAutoOpen.streamDisplayActive = false
+        assertFalse(GlassesAutoOpen.streamDisplayActive)
+        GlassesAutoOpen.streamDisplayActive = true
+        assertTrue(GlassesAutoOpen.streamDisplayActive)
+        GlassesAutoOpen.streamDisplayActive = false
     }
 }
