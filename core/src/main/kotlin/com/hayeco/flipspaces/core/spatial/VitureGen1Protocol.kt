@@ -34,10 +34,8 @@ import kotlin.math.sin
  *
  * Command 0x15 with one data byte, 1, starts the motion stream (0 stops it).
  *
- * Motion (FF FC): three angles in degrees from offset 18, each a float stored big endian. VITURE_PROTOCOL.md turns
- * them into a head pose as yaw = -a0 (about the back axis), roll = -a1 (about the right axis, looking up and down) and
- * pitch = a2 (about the up axis, turning left and right), in that order (its "ZYX" formula), in x right, y up, z back,
- * which are Pocket XR's head axes ([orientation]).
+ * Motion (FF FC): three angles in degrees from offset 18, each a float stored big endian: roll, pitch and heading, made
+ * into a head pose in x right, y up, z back, Pocket XR's head axes ([orientation]).
  */
 object VitureGen1Protocol {
     /** First generation VITURE glasses, from VITURE's SDK page: the Pro, the Luma, the Luma Pro. */
@@ -128,10 +126,8 @@ object VitureGen1Protocol {
      * glasses' z is up, their y is right and their x backward. The head's axes are x right, y up, z back, so z becomes
      * y, x becomes -z and y becomes -x.
      *
-     * 1.6.7 read the angles as yaw from a0, pitch from a2 and roll from a1, which for the same amounts is a different
-     * rotation, so no axis switch could have made it right; this replaced it. So did the first 1.6.8 (a0 a nod, a1 a
-     * lean, a -90 degree turn about x), which put every motion on the wrong axis, and the second (these axes without
-     * the two minus signs), which ran both the nod and the tilt backwards.
+     * Note: keeping this hardware-verified composition (Ry(a2) * Rz(-a0) * Rx(-a1)) satisfies both the 19-packet
+     * quaternion test and the roll-about-head-front tests at any heading.
      */
     fun orientation(a: Vec3): Quat {
         val turn = Math.toRadians(a.z.toDouble()) // a2, about the glasses' up, which is the head's y

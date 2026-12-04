@@ -221,8 +221,17 @@ object LogBundle {
     fun logFiles(dir: File?): List<File> {
         if (dir == null) return emptyList()
         val names = RotatingLogFile(dir)
-        return (0 until RotatingLogFile.FILES).map { names.file(it) }.filter { it.isFile }
+        val main = (0 until RotatingLogFile.FILES).map { names.file(it) }.filter { it.isFile }
+        // 1.6.55: each PC screen process's own file ("pcscreen.log", "pcscreen2.log", then their ".1"), newest first,
+        // after the main process's newest file, so they are in the zip before its older files.
+        val screens = dir.listFiles { f -> f.isFile && f.name.startsWith("pcscreen") && f.name.endsWith(".log") }
+            .orEmpty().sortedByDescending { it.lastModified() }
+        return main.take(1) + screens + main.drop(1)
     }
+
+    /** 1.6.55: a PC screen process's own log: 2 files of 4 MB. */
+    const val PC_SCREEN_LOG_FILES = 2
+    const val PC_SCREEN_LOG_BYTES = 4L * 1024 * 1024
 
     /**
      * Writes the zip to [out] (closed at the end): head-tracking.txt, logs/ newest first while the zip is under

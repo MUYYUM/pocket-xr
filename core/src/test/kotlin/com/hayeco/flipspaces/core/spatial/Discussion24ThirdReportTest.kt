@@ -17,17 +17,20 @@ class Discussion24ThirdReportTest {
 
     // ---- on by default on the Beast only; a saved choice wins ----
 
+    // 1.6.63: the Pro 2 (0x1301) is on by default too, as VITURE's second generation ([VitureDevices.PRO_2]); 0x1015
+    // (the Lite) stands for a model not yet read.
     @Test fun onByDefaultOnTheBeastOnly() {
         assertTrue(VitureDevices.headTrackingByDefault(VitureDevices.BEAST))
-        assertFalse(VitureDevices.headTrackingByDefault(0x1301))
+        assertFalse(VitureDevices.headTrackingByDefault(0x1015))
         assertFalse(VitureDevices.headTrackingByDefault(null))
         assertTrue(VitureDevices.headTrackingOn(null, VitureDevices.BEAST))
-        assertFalse(VitureDevices.headTrackingOn(null, 0x1301))
+        assertFalse(VitureDevices.headTrackingOn(null, 0x1015))
     }
 
     @Test fun aSavedChoiceWins() {
         assertFalse(VitureDevices.headTrackingOn(false, VitureDevices.BEAST))
-        assertTrue(VitureDevices.headTrackingOn(true, 0x1301))
+        assertTrue(VitureDevices.headTrackingOn(true, 0x1015))
+        assertFalse(VitureDevices.headTrackingOn(false, VitureDevices.PRO_2))
         assertTrue(VitureDevices.headTrackingOn(true, null))
     }
 

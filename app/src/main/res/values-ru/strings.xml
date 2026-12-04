@@ -232,6 +232,15 @@
     <string name="pad_glasses_check_subtitle">Нужные очкам настройки и проверка за 10 секунд</string>
     <string name="pad_glasses_display">Дисплей очков: %1$s</string>
     <string name="pad_how_to_use">Как пользоваться трекпадом</string>
+    <string name="pad_button_guide">Что делают кнопки</string>
+    <string name="pad_guide_back">Назад в окне, на которое вы указываете</string>
+    <string name="pad_guide_lock">Закрепить окна на месте</string>
+    <string name="pad_guide_keyboard">Печатать в окно</string>
+    <string name="pad_guide_curve">Изогнуть окно, на которое вы указываете</string>
+    <string name="pad_guide_recentre">Вернуть всё перед собой</string>
+    <string name="pad_guide_home">Открыть лаунчер; удерживайте, чтобы вернуть точку</string>
+    <string name="pad_guide_pad">Ведите, чтобы двигать точку, коснитесь, чтобы нажать</string>
+    <string name="pad_guide_got_it">Понятно</string>
     <string name="pad_backup_settings">Сохранить настройки в файл</string>
     <string name="pad_backup_settings_subtitle">Ваши раскладки, настройки очков и трекпада, чтобы перенести их в версию из Google Play или на новый телефон</string>
     <string name="pad_restore_settings">Восстановить настройки из файла</string>
@@ -252,6 +261,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s (%2$s, поэтому не может работать)</string>
     <string name="pad_new_windows_curve_flat">Изгиб новых окон: плоско</string>
     <string name="pad_new_windows_curve_percent">Изгиб новых окон: %1$d %%</string>
+    <string name="pad_new_windows_size">Размер новых окон: %1$d %%</string>
+    <string name="pad_new_windows_distance">Расстояние до новых окон: %1$s м</string>
+    <string name="pad_smaller">Меньше</string>
+    <string name="pad_bigger">Больше</string>
     <string name="pad_curve_flat">Плоско</string>
     <string name="pad_curve_strong">Сильно</string>
     <string name="pad_slow">Медленно</string>
@@ -1099,7 +1112,9 @@
     <string name="spatial_view_turn_on_3d">Для 3D включите 3D-режим очков (Full SBS)</string>
     <string name="spatial_view_turn_off_3d">Для 2D на 120 Hz выключите 3D-режим очков</string>
     <string name="spatial_depth_glasses_menu">Сначала включите 3D в меню очков</string>
+    <string name="spatial_depth_glasses_button">Переключайте 2D и 3D на самих очках</string>
     <string name="spatial_steady_turn_on_6dof">Режим Steady в 6DoF: включите 6DoF в меню очков (Spatial Display), чтобы экран оставался на месте, когда вы двигаетесь</string>
+    <string name="spatial_steady_not_kept">Режим Steady выключен: эти очки перезапускаются при включении Ultrawide и возвращаются без него</string>
     <string name="spatial_steady_turn_off_6dof">Режим Steady выключен: снова выключите 6DoF в меню очков и используйте Follow mode с выключенным Stabilizer</string>
     <string name="spatial_lock_label">Блокировка экранов</string>
     <string name="spatial_lock_short">Блок.</string>
@@ -1162,6 +1177,8 @@
     <string name="spatial_card_cancel">Отмена</string>
     <string name="spatial_card_back_would_close_line">«Назад» закроет %1$s.</string>
     <string name="spatial_card_back_would_close">«Назад» закроет %1$s</string>
+    <string name="spatial_card_back_might_close">«Назад» может закрыть %1$s</string>
+    <string name="spatial_card_back_question_cancel">Вернуться назад в приложении, закрыть это окно или отменить?</string>
     <string name="spatial_card_back_anyway_question">Всё равно вернуться назад или закрыть это окно?</string>
     <string name="spatial_card_go_back">Назад</string>
     <string name="spatial_card_close_window">Закрыть окно</string>
@@ -1328,4 +1345,14 @@
     <string name="home_max_windows">Окон в Space: %1$d</string>
     <string name="home_max_windows_detail">Сколько окон может быть открыто одновременно, включая экраны PC. Больше окон требует больше ресурсов телефона, а каждый экран PC — это видео, которое декодирует телефон.</string>
     <string name="space_problem_panel_limit">Не больше %1$d окон; сначала закройте одно или увеличьте «Окон в Space» в настройках на телефоне.</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">Чтобы нажимать в %1$s, нужно дополнение Pocket XR</string>
+    <string name="space_check_phone_tap">Посмотрите на телефон и нажмите «%1$s»</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s открыт на весь экран, а указатель дополнения Pocket XR выключен. Дополнение установлено из файла, а не из магазина приложений, поэтому Android один раз спрашивает разрешение. Если он пишет, что приложению отказано в доступе, нажмите «О приложении», затем меню ⋮, затем «Разрешить ограниченные настройки», затем «Настроить». Pocket XR из Google Play не спрашивает.</string>
+    <string name="sys_addon_app_info">О приложении</string>
+    <string name="home_old_addon_title">Старый Pocket XR Add-on можно удалить</string>
+    <string name="home_old_addon_message">В Pocket XR из Google Play теперь встроены указатель и уведомления телефона, поэтому отдельное приложение Pocket XR Add-on больше не нужно. Из-за него в Специальных возможностях виден второй, серый указатель Pocket XR.\n\nКнопка «Удалить» открывает сведения о приложении. Нажмите там «Удалить».</string>
+    <string name="home_old_addon_remove">Удалить</string>
+    <string name="home_old_addon_not_now">Не сейчас</string>
 </resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.38 (Mike: accesses lost at each update): AccessKeeper's one-tap notifications. -->
+<resources>
+    <string name="access_lost_title">Vuelve a activarlo tras la actualización</string>
+    <string name="access_lost_notes">Android desactivó el acceso a notificaciones de Pocket XR al actualizarse, así que las notificaciones del teléfono no aparecen en las gafas. Toca para volver a activarlo.</string>
+    <string name="access_lost_pointer">Android desactivó el puntero de Pocket XR (un servicio de accesibilidad) al actualizarse, así que el puntero no puede hacer clic en ventanas de DeX. Toca para volver a activarlo.</string>
+    <string name="access_lost_action">Activar</string>
+</resources>

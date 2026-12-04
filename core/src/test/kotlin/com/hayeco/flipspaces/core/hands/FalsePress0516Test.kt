@@ -209,6 +209,25 @@ class FalsePress0516Test {
     }
 
     /**
+     * handjitter12 (4 December 2026): press 31's closing moving sideways, as Mike's pinches to start a swipe scroll
+     * did (41 to 53 deg/s, refused up to handjitter11), presses; falling, as above, it still does not.
+     */
+    @Test
+    fun aSidewaysClosingAtPressThirtyOnesSpeedPresses() {
+        val frames = seq {
+            at = Point(900f, 450f)
+            hold(0.73f, 20)
+            for (r in listOf(0.65f, 0.55f, 0.45f, 0.38f, 0.33f)) f(r, Point(-px(48f), 0f))
+            for (d in listOf(30f, 20f, 12f, 8f, 6f, 6f, 5f, 5f, 4f, 4f, 3f, 3f, 3f, 3f, 2f)) f(0.30f, Point(-px(d), 0f))
+            none(20)
+        }
+        val before = run(frames, PinchLockSettings(pressMaxDegPerS = 40f))
+        val after = run(frames)
+        assertEquals(before.lines().toString(), 0, before.presses)
+        assertEquals(after.lines().toString(), 1, after.presses)
+    }
+
+    /**
      * Press 19: a hand falling out of the picture at about 70 deg/s, its onset ignored as too fast,
      * the ratio collapsing to 0.20 (under the 0.22 that skipped the speed check) with a tip at the
      * edge every other frame, lost 630 ms later.

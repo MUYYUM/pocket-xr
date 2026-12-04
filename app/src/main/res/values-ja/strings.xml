@@ -221,6 +221,15 @@
     <string name="pad_glasses_check_subtitle">グラスに必要な設定と、10 秒間のチェック</string>
     <string name="pad_glasses_display">グラスの表示: %1$s</string>
     <string name="pad_how_to_use">トラックパッドの使い方</string>
+    <string name="pad_button_guide">ボタンの働き</string>
+    <string name="pad_guide_back">指しているウィンドウで戻る</string>
+    <string name="pad_guide_lock">ウィンドウをその場に固定</string>
+    <string name="pad_guide_keyboard">ウィンドウに入力</string>
+    <string name="pad_guide_curve">指しているウィンドウを曲げる</string>
+    <string name="pad_guide_recentre">すべてを正面に戻す</string>
+    <string name="pad_guide_home">ランチャーを開く。長押しでドットを戻す</string>
+    <string name="pad_guide_pad">スライドでドットを動かし、タップでクリック</string>
+    <string name="pad_guide_got_it">OK</string>
     <string name="pad_backup_settings">設定をファイルに保存</string>
     <string name="pad_backup_settings_subtitle">レイアウト、グラス、トラックパッドの設定。Google Play 版や新しいスマホに移すときに</string>
     <string name="pad_restore_settings">ファイルから設定を復元</string>
@@ -241,6 +250,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s（%2$s のため実行できません）</string>
     <string name="pad_new_windows_curve_flat">新しいウィンドウのカーブ: フラット</string>
     <string name="pad_new_windows_curve_percent">新しいウィンドウのカーブ: %1$d %%</string>
+    <string name="pad_new_windows_size">新しいウィンドウのサイズ: %1$d %%</string>
+    <string name="pad_new_windows_distance">新しいウィンドウの距離: %1$s m</string>
+    <string name="pad_smaller">小さく</string>
+    <string name="pad_bigger">大きく</string>
     <string name="pad_curve_flat">フラット</string>
     <string name="pad_curve_strong">強い</string>
     <string name="pad_slow">遅い</string>
@@ -1079,7 +1092,9 @@
     <string name="spatial_view_turn_on_3d">3D にするには、グラスの 3D モード（Full SBS）をオンにしてください</string>
     <string name="spatial_view_turn_off_3d">120 Hz の 2D にするには、グラスの 3D モードをオフにしてください</string>
     <string name="spatial_depth_glasses_menu">先にグラスのメニューで 3D をオンにしてください</string>
+    <string name="spatial_depth_glasses_button">2D と 3D の切り替えはグラス本体で行ってください</string>
     <string name="spatial_steady_turn_on_6dof">6DoF で Steady モード: 動いても画面がその場に留まるよう、グラスのメニュー（Spatial Display）で 6DoF をオンにしてください</string>
+    <string name="spatial_steady_not_kept">Steady モードはオフです: このグラスは Ultrawide をオンにすると再起動し、Ultrawide なしで戻ります</string>
     <string name="spatial_steady_turn_off_6dof">Steady モードはオフです: グラスのメニューで 6DoF をオフに戻し、スタビライザーをオフにしてフォローモードを使ってください</string>
     <string name="spatial_lock_label">画面のロック</string>
     <string name="spatial_lock_short">ロック</string>
@@ -1142,6 +1157,8 @@
     <string name="spatial_card_cancel">キャンセル</string>
     <string name="spatial_card_back_would_close_line">「戻る」で %1$s が閉じます。</string>
     <string name="spatial_card_back_would_close">「戻る」で %1$s が閉じます</string>
+    <string name="spatial_card_back_might_close">戻ると %1$s が閉じる場合があります</string>
+    <string name="spatial_card_back_question_cancel">アプリ内で戻る、このウィンドウを閉じる、またはキャンセルしますか?</string>
     <string name="spatial_card_back_anyway_question">このまま戻りますか？それともこのウィンドウを閉じますか？</string>
     <string name="spatial_card_go_back">戻る</string>
     <string name="spatial_card_close_window">ウィンドウを閉じる</string>
@@ -1308,4 +1325,14 @@
     <string name="home_max_windows">Space のウィンドウ数: %1$d</string>
     <string name="home_max_windows_detail">同時に開けるウィンドウの数です（PC 画面を含む）。ウィンドウが多いほどスマホの処理能力が必要で、PC 画面はそれぞれスマホがデコードする動画です。</string>
     <string name="space_problem_panel_limit">ウィンドウは %1$d 個までです。先に 1 つ閉じるか、スマホの設定で「Space のウィンドウ数」を増やしてください。</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s をクリックするには Pocket XR アドオンが必要です</string>
+    <string name="space_check_phone_tap">スマホを見て「%1$s」をタップしてください</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s は全画面で表示中で、Pocket XR アドオンのポインターはオフです。アドオンはアプリストアではなくファイルから入れたため、Android が一度確認します。アプリのアクセスが拒否されたと表示されたら、「アプリ情報」、⋮ メニュー、「制限付き設定を許可」の順にタップし、「設定」をタップしてください。Google Play 版の Pocket XR ではこの確認はありません。</string>
+    <string name="sys_addon_app_info">アプリ情報</string>
+    <string name="home_old_addon_title">古い Pocket XR Add-on は削除できます</string>
+    <string name="home_old_addon_message">Google Play 版の Pocket XR にはポインターとスマホの通知が組み込まれたため、別アプリの Pocket XR Add-on は不要になりました。ユーザー補助に 2 つ目のグレーの Pocket XR ポインターが表示されるのもそのためです。\n\n「削除」でアプリ情報が開きます。そこで「アンインストール」をタップしてください。</string>
+    <string name="home_old_addon_remove">削除</string>
+    <string name="home_old_addon_not_now">後で</string>
 </resources>

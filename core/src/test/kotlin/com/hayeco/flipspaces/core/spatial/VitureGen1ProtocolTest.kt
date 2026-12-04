@@ -94,6 +94,31 @@ class VitureGen1ProtocolTest {
         assertEquals(0f, a.x, 1e-4f)
     }
 
+    @Test fun rollIsAboutTheHeadsFrontWhateverTheHeading() {
+        // 1.6.59 (a Pro XR on Reddit: rolling the head pivoted the picture the same way, faster): a roll of a0 is the
+        // same turn about the head's own front at every heading; up to 1.6.58 it was about a fixed axis, inverted at 180
+        for (heading in listOf(0f, 90f, 180f, -135f)) {
+            val level = VitureGen1Protocol.orientation(Vec3(0f, 0f, heading))
+            val rolled = VitureGen1Protocol.orientation(Vec3(10f, 0f, heading))
+            val inHead = level.conjugate() * rolled
+            val want = Quat.axisAngle(Vec3(0f, 0f, 1f), Math.toRadians(-10.0).toFloat())
+            assertTrue("heading $heading: ${inHead.angleTo(want)} rad off", inHead.angleTo(want) < 1e-3f)
+        }
+    }
+
+    @Test fun rollingReadsAsATurnAboutTheFrontFacingBackwardsToo() {
+        // The reported case: facing away from the glasses' zero heading, a roll is still a turn about the head's z with
+        // the same sign as facing it, not a nod and not inverted.
+        for (heading in listOf(0f, 180f)) {
+            val f = VitureGen1Framer(nominalHz = 100f)
+            val out = ArrayList<ImuReport>()
+            for (i in 0..5) f.append(VitureGen1Encoder.imu(i.toFloat(), 0f, heading), 64, i * 10_000_000L, out)
+            val g = out.last().gyro
+            assertEquals("heading $heading", -Math.toRadians(100.0).toFloat(), g.z, 0.02f)
+            assertTrue("heading $heading: $g", abs(g.x) < 1e-3f && abs(g.y) < 1e-3f)
+        }
+    }
+
     @Test fun turningLeftReadsAsATurnAboutUp() {
         val f = VitureGen1Framer(nominalHz = 100f)
         val out = ArrayList<ImuReport>()

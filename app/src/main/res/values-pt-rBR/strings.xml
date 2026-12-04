@@ -235,6 +235,15 @@
     <string name="pad_glasses_check_subtitle">As configurações de que seus óculos precisam e uma verificação de 10 segundos</string>
     <string name="pad_glasses_display">Tela dos óculos: %1$s</string>
     <string name="pad_how_to_use">Como usar o trackpad</string>
+    <string name="pad_button_guide">O que fazem os botões</string>
+    <string name="pad_guide_back">Voltar na janela para onde você aponta</string>
+    <string name="pad_guide_lock">Travar as janelas no lugar</string>
+    <string name="pad_guide_keyboard">Digitar na janela</string>
+    <string name="pad_guide_curve">Curvar a janela para onde você aponta</string>
+    <string name="pad_guide_recentre">Trazer tudo para a sua frente</string>
+    <string name="pad_guide_home">Abrir o iniciador; segure para trazer o ponto</string>
+    <string name="pad_guide_pad">Deslize para mover o ponto, toque para clicar</string>
+    <string name="pad_guide_got_it">Entendi</string>
     <string name="pad_backup_settings">Salvar configurações em um arquivo</string>
     <string name="pad_backup_settings_subtitle">Seus layouts e as configurações dos óculos e do trackpad, para levar para a versão do Google Play ou para um novo celular</string>
     <string name="pad_restore_settings">Restaurar configurações de um arquivo</string>
@@ -255,6 +264,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s (%2$s, então não pode funcionar)</string>
     <string name="pad_new_windows_curve_flat">Curvatura de novas janelas: plana</string>
     <string name="pad_new_windows_curve_percent">Curvatura de novas janelas: %1$d %%</string>
+    <string name="pad_new_windows_size">Tamanho das novas janelas: %1$d %%</string>
+    <string name="pad_new_windows_distance">Distância das novas janelas: %1$s m</string>
+    <string name="pad_smaller">Menores</string>
+    <string name="pad_bigger">Maiores</string>
     <string name="pad_curve_flat">Plana</string>
     <string name="pad_curve_strong">Forte</string>
     <string name="pad_slow">Lenta</string>
@@ -1099,7 +1112,9 @@
     <string name="spatial_view_turn_on_3d">Ative o modo 3D dos óculos (Full SBS) para 3D</string>
     <string name="spatial_view_turn_off_3d">Desative o modo 3D dos óculos para 2D a 120 Hz</string>
     <string name="spatial_depth_glasses_menu">Ative primeiro o 3D no menu dos seus óculos</string>
+    <string name="spatial_depth_glasses_button">Alterne entre 2D e 3D nos próprios óculos</string>
     <string name="spatial_steady_turn_on_6dof">Modo Steady em 6DoF: ative o 6DoF no menu dos óculos (Spatial Display) para a tela ficar parada enquanto você se move</string>
+    <string name="spatial_steady_not_kept">O modo Steady está desligado: estes óculos reiniciam quando o Ultrawide é ligado e voltam sem ele</string>
     <string name="spatial_steady_turn_off_6dof">O modo Steady está desligado: desligue o 6DoF de novo no menu dos óculos e use o modo Follow com o Stabilizer desligado</string>
     <string name="spatial_lock_label">Travar telas</string>
     <string name="spatial_lock_short">Travar</string>
@@ -1162,6 +1177,8 @@
     <string name="spatial_card_cancel">Cancelar</string>
     <string name="spatial_card_back_would_close_line">Voltar fecharia %1$s.</string>
     <string name="spatial_card_back_would_close">Voltar fecharia %1$s</string>
+    <string name="spatial_card_back_might_close">Voltar pode fechar %1$s</string>
+    <string name="spatial_card_back_question_cancel">Voltar no app, fechar esta janela ou cancelar?</string>
     <string name="spatial_card_back_anyway_question">Voltar mesmo assim ou fechar esta janela?</string>
     <string name="spatial_card_go_back">Voltar</string>
     <string name="spatial_card_close_window">Fechar janela</string>
@@ -1328,4 +1345,14 @@
     <string name="home_max_windows">Janelas no Space: %1$d</string>
     <string name="home_max_windows_detail">Quantas janelas podem ficar abertas ao mesmo tempo, telas do PC incluídas. Mais janelas exigem mais do celular, e cada tela do PC é um vídeo que o celular decodifica.</string>
     <string name="space_problem_panel_limit">O limite é de %1$d janelas; feche uma antes ou aumente Janelas no Space nas configurações do celular.</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s precisa do complemento Pocket XR para clicar</string>
+    <string name="space_check_phone_tap">Olhe o celular e toque em %1$s</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s está em tela cheia e o ponteiro do complemento Pocket XR está desligado. O complemento veio de um arquivo, não de uma loja de apps, então o Android pergunta uma vez. Se disser que o acesso do app foi negado, toque em Informações do app, depois no menu ⋮, depois em Permitir configurações restritas e depois em Configurar. O Pocket XR do Google Play não pergunta.</string>
+    <string name="sys_addon_app_info">Informações do app</string>
+    <string name="home_old_addon_title">Você pode remover o antigo Pocket XR Add-on</string>
+    <string name="home_old_addon_message">O Pocket XR do Google Play agora já inclui o ponteiro e as notificações do celular, então o app separado Pocket XR Add-on não é mais necessário. É também por isso que Acessibilidade mostra um segundo Ponteiro do Pocket XR em cinza.\n\nRemover abre as informações do app. Toque em Desinstalar.</string>
+    <string name="home_old_addon_remove">Remover</string>
+    <string name="home_old_addon_not_now">Agora não</string>
 </resources>

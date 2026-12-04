@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s 正在眼鏡上全螢幕顯示</string>
+    <string name="pointer_card_protected_text">只有 Pocket XR 的指標能點按其中內容，而指標已關閉。觸控板上的主畫面按鈕可以關閉 %1$s。</string>
+    <string name="pointer_card_off_title">Pocket XR 的指標已關閉</string>
+    <string name="pointer_card_off_text">沒有指標，觸控板就無法點按 DeX 視窗，也無法點按在眼鏡上全螢幕播放的應用程式（例如 Netflix）。</string>
+    <string name="pointer_card_not_now">暫時不要</string>
+    <string name="pointer_card_service_name">Pocket XR 指標</string>
+    <string name="pointer_card_restricted_steps">它是從檔案安裝的，不是來自應用程式商店，因此 Android 起初會在「無障礙」中將「%2$s」顯示為灰色。1. 點按「%1$s」。2. 點按 ⋮ 選單，再點按「允許受限設定」。3. 返回後點按「設定」，並在「無障礙」中開啟「%2$s」。</string>
+</resources>

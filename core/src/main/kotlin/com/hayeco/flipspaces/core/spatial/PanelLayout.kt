@@ -365,8 +365,8 @@ data class SpaceLayout(
      * Adds a panel straight ahead on [aroundYaw], or as close to it along the arc as it fits
      * without overlapping an open panel ([PanelPlacement]). Returns null when the layout is full.
      */
-    fun add(label: String, packageName: String, activityName: String, aroundYaw: Float = 0f, curve: Float = 0f): Pair<SpaceLayout, SpacePanel>? =
-        addAt(label, packageName, activityName, aroundYaw, 0f, curve)
+    fun add(label: String, packageName: String, activityName: String, aroundYaw: Float = 0f, curve: Float = 0f, sizePercent: Int = NewWindowSize.DEFAULT_PERCENT, distanceM: Float = PanelLimits.DEFAULT_DISTANCE): Pair<SpaceLayout, SpacePanel>? =
+        addAt(label, packageName, activityName, aroundYaw, 0f, curve, sizePercent, distanceM)
 
     /**
      * Adds a panel centred on [yawDeg], [pitchDeg] (in front of the gaze, for the launcher), or,
@@ -374,13 +374,16 @@ data class SpaceLayout(
      * that does not (0.4.2: it used to open exactly on top of the panel there). Returns null
      * when the layout is full.
      */
-    fun addAt(label: String, packageName: String, activityName: String, yawDeg: Float, pitchDeg: Float, curve: Float = 0f): Pair<SpaceLayout, SpacePanel>? {
+    fun addAt(label: String, packageName: String, activityName: String, yawDeg: Float, pitchDeg: Float, curve: Float = 0f, sizePercent: Int = NewWindowSize.DEFAULT_PERCENT, distanceM: Float = PanelLimits.DEFAULT_DISTANCE): Pair<SpaceLayout, SpacePanel>? {
         if (full) return null
         // 0.5.19: a new window takes the default curve; in a wrapped Space it joins the wrap.
+        // 1.6.61: and the size and distance from the Menu's sliders ([NewWindowSize]).
         val w = wrap
         val wanted = SpacePanel(
             nextId(), label, packageName, activityName, wrapDegrees(yawDeg), pitchDeg.coerceIn(-PanelLimits.MAX_PITCH, PanelLimits.MAX_PITCH),
-            distanceM = w?.radiusM ?: PanelLimits.DEFAULT_DISTANCE,
+            distanceM = w?.radiusM ?: NewWindowSize.distance(distanceM),
+            widthDeg = NewWindowSize.widthDeg(sizePercent),
+            heightDeg = NewWindowSize.heightDeg(sizePercent),
             curve = if (w != null) w.curve else curve.coerceIn(0f, PanelCurve.MAX),
         )
         val panel = PanelPlacement.place(panels, wanted).withAppSize()

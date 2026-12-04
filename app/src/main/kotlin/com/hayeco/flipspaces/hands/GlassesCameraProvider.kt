@@ -316,6 +316,11 @@ object GlassesCameraProvider {
                 onError = { Log.w(TAG, "MediaPipe: $it") },
                 npu = npu,
             ).also { runner = it; activeRunner = it }
+            // 3 December 2026: wanted but not built (a Google Play build has no NPU models): MediaPipe keeps the GPU.
+            if (npuHandsWanted && npu == null) {
+                mediaPipe.npuUnavailable()
+                Log.i(TAG, "Hands on the NPU: on (Developer card) but not available on this build or phone; MediaPipe keeps the GPU")
+            }
             tracking.delegate = mediaPipe.delegate
             Log.i(TAG, "Hand Landmarker: ${CameraDebugLine.runsOn(mediaPipe.delegate)}, ${HandCount.line(hands)}")
             link.start()
@@ -634,6 +639,8 @@ object GlassesCameraProvider {
             }
             // 1.1.15: "Hands on the NPU" switched while hands run, applied between two frames; the frames keep flowing
             // (MediaPipe is built behind the NPU, and the NPU's models are built on their own thread).
+            // 3 December 2026: the NPU counts only once it could be built; a failed one no longer keeps MediaPipe off the GPU.
+            val npuInUse = npuHandsWanted && !runner.npuFailed
             when (runner.applyNpu(npuHandsWanted) { NpuHandEngine.create(context) }) {
                 com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.DROP -> {
                     tracking.delegate = runner.delegate
@@ -642,6 +649,12 @@ object GlassesCameraProvider {
                     switchTo = if (SpaceSession.handsOffGpu) null else true
                 }
                 com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.MEDIAPIPE_TO_CPU -> if (switchTo == null) switchTo = false
+                // 3 December 2026: the NPU could not be built, so MediaPipe, moved to the CPU for it, gets the GPU back
+                // (unless the Space's guard or the heat has it on the CPU; their own ways back apply then).
+                com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.MEDIAPIPE_TO_GPU -> if (switchTo == null && !SpaceSession.handsOffGpu) {
+                    switchTo = true
+                    Log.i(TAG, "Hands on the NPU could not be built: MediaPipe back to the GPU")
+                }
                 com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.INSTALL -> {
                     tracking.delegate = runner.delegate
                     switchTo = null
@@ -690,12 +703,22 @@ object GlassesCameraProvider {
                 if (forHeat) gpuReturn.movedOffForHeat(item.capturedAtMs) else gpuReturn.movedOff(item.capturedAtMs)
                 Log.i(TAG, if (forHeat) "Hand model to the CPU: thermal status $heatLabel, so the Space keeps the GPU until the phone cools below severe" else "Hand model to the CPU: the Space's frames come first on the GPU")
             }
+            // 1.6.61: the Space's guard found the move did not help (the misses stayed with the hand model off the GPU).
+            if (SpaceSession.handsBackToGpu) {
+                SpaceSession.handsBackToGpu = false
+                if (SpaceSession.handsOffGpu && runner.delegate == "CPU" && switchTo == null && !npuInUse && !heatOff) {
+                    SpaceSession.handsOffGpu = false
+                    switchTo = true
+                    gpuReturn.movedOffWrongly()
+                    Log.i(TAG, "Hand model back to the GPU: the Space missed as many frames without it; " + gpuReturn.line())
+                }
+            }
             // 0.5.29 (4 to 5 fps on the CPU all session): with a hand up, back to the GPU
             // after a hold, so it is tracked at 30 fps; the Space's guard moves it off again if the Space really waits behind it.
             // 0.5.31: not while the phone is severe or hotter with the Space drawing.
             val handUp = synchronized(cycle) { cycle.hasHand }
             // 1.1.15: not while the NPU is wanted (MediaPipe waits on the CPU behind it).
-            if (SpaceSession.handsOffGpu && runner.delegate == "CPU" && switchTo == null && !npuHandsWanted && gpuReturn.shouldReturn(item.capturedAtMs, true, handUp, heatStatus, SpaceSession.active)) {
+            if (SpaceSession.handsOffGpu && runner.delegate == "CPU" && switchTo == null && !npuInUse && gpuReturn.shouldReturn(item.capturedAtMs, true, handUp, heatStatus, SpaceSession.active)) {
                 SpaceSession.handsOffGpu = false
                 switchTo = true
                 Log.i(TAG, gpuReturn.line())
@@ -744,7 +767,8 @@ object GlassesCameraProvider {
         // 0.5.14: capture to landmark of frames with a hand, for the hand numbers line.
         if (hand != null) synchronized(HandFeed.metrics) { HandFeed.metrics.latency(r.doneAtMs - r.capturedAtMs) }
         // Capture time, not result time: smoothing and prediction need the hand's real timing.
-        HandFeed.deliver(context, r.hands, r.capturedAtMs, ahead)
+        // handjitter11: a second hand search that found no second hand is not a frame of the hand followed.
+        if (!r.searchOnly) HandFeed.deliver(context, r.hands, r.capturedAtMs, ahead)
         r.window?.let { w ->
             synchronized(cycle) {
                 val was = cycle.current
@@ -755,7 +779,8 @@ object GlassesCameraProvider {
         }
         // 0.5.24: the idle search's CPU frames are not the runner's delegate, so they do not feed the delegate choice.
         // 1.1.15: nor the NPU's frames (1.1.14 timed them as MediaPipe on the CPU), nor any while the NPU is wanted.
-        if (!r.idleSearch && !r.ranOnNpu && !npuHandsWanted) synchronized(delegates) {
+        // 3 December 2026: a wanted NPU that could not be built no longer stops the delegate choice.
+        if (!r.idleSearch && !r.ranOnNpu && !(npuHandsWanted && activeRunner?.npuFailed != true)) synchronized(delegates) {
             val was = delegates.line
             // 0.5.3: the trial waits for a steady Space (no graph rebuild at plug-in).
             val trial = SpaceSession.steady && !SpaceSession.stalled

@@ -17,6 +17,8 @@
     <usb-device vendor-id="13080" product-id="1090" />
     <usb-device vendor-id="13770" product-id="4625" />
     <usb-device vendor-id="13770" product-id="4609" />
+    <!-- 1.6.63: the VITURE Pro 2 XR Glasses, 35CA:1301 (a Pixel 10 Pro's Glasses report), VITURE's second generation as the Beast. -->
+    <usb-device vendor-id="13770" product-id="4865" />
     <usb-device vendor-id="13770" product-id="4121" />
     <usb-device vendor-id="13770" product-id="4125" />
     <usb-device vendor-id="13770" product-id="4401" />

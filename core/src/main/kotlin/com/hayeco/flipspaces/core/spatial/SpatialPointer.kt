@@ -701,6 +701,13 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
      */
     @Volatile var directAim: ((HandSide) -> Vec3?)? = null
 
+    /**
+     * 3 December 2026: a hand's room aim from its head-frame direction and the head then, with the app's ray scale and gain
+     * ([com.hayeco.flipspaces.core.hands.AimGain]), so a pinch's press and release land where the direct aim draws the
+     * cursor. Null: the head's turn of the direction, as before.
+     */
+    @Volatile var handAimMap: ((HandSide, Quat, Vec3) -> Vec3)? = null
+
     fun frame(head: Quat, layout: SpaceLayout, nowMs: Long = clockMs): List<SpaceAction> {
         lastHead = head
         clockMs = maxOf(clockMs, nowMs)
@@ -1913,7 +1920,7 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
         }
         val then = if (timeMs != null && headAt != null) headAt(timeMs - settings.handCameraDelayMs) else null
         if (then != null) {
-            a.worldAim = then.rotate(headDir).normalized()
+            a.worldAim = a.hand?.let { h -> handAimMap?.invoke(h, then, headDir) } ?: then.rotate(headDir).normalized()
             a.worldOrigin = origin?.let { then.rotate(it) }
             a.headOrigin = null
             interpolate(a, a.worldAim!!, world = true, timeMs, held)
@@ -1953,10 +1960,17 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
 
     /** The frontmost panel along [ray], or null when the launcher is in front of it. */
     private fun panelHit(ray: Ray, layout: SpaceLayout, marginDeg: Float = 0f): PanelHit? =
-        if (underLauncher(ray)) null else WindowLock.view(PanelHitTester.nearest(ray, if (hiddenPanels.isEmpty()) layout.panels else layout.panels.filter { it.id !in hiddenPanels }, marginDeg), windowsLocked)
+        if (underLauncher(ray)) null else WindowLock.view(PanelHitTester.nearest(ray, pressable(layout), marginDeg), windowsLocked)
 
     /** 0.5.37: windows that take no presses now (the others while one is Immersive). */
     @Volatile var hiddenPanels: Set<Int> = emptySet()
+
+    /**
+     * 1.6.63: the windows that take presses: all but [hiddenPanels]. 0.5.37 left the hidden ones out of hover only, so a
+     * press near the Immersive movie's edge could land on a faded out window nearer the head, which no one could see.
+     */
+    private fun pressable(layout: SpaceLayout): List<SpacePanel> =
+        if (hiddenPanels.isEmpty()) layout.panels else layout.panels.filter { it.id !in hiddenPanels }
 
     /**
      * 1.6.0 (issue 119: YouTube's swipe down to its mini player and Solid Explorer's swipe between tabs did nothing): the
@@ -1979,7 +1993,7 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
         if (other.grab is Stretching || other.grab is Zooming || other.grab is Scaling) return false
         val ray = ray(a, head)
         if (underLauncher(ray)) return false
-        val hit = PanelHitTester.nearest(ray, layout.panels, settings.pressMarginDeg) ?: return false
+        val hit = PanelHitTester.nearest(ray, pressable(layout), settings.pressMarginDeg) ?: return false
         if (hit.panel.id != held) return false
         val otherDir = ray(other, head).dir
         val startDeg = StretchMath.startDeg(ray.dir, otherDir) ?: return false
@@ -2019,7 +2033,7 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
             out += SpaceAction.Claimed(ray, a.hand)
             return
         }
-        val hit = WindowLock.view(PanelHitTester.nearest(ray, layout.panels, settings.pressMarginDeg), windowsLocked)
+        val hit = WindowLock.view(PanelHitTester.nearest(ray, pressable(layout), settings.pressMarginDeg), windowsLocked)
         out += SpaceAction.Pressed(PressReport.of(ray, hit, layout.panels))
         if (hit == null) return
         // The pointer that pressed is the one whose hover the apps get from now on.

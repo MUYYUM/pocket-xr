@@ -60,8 +60,23 @@ object PlainDisplaySession {
     val busy: Boolean get() = stage == Stage.SWITCHING || stage == Stage.WAITING_FOR_DISPLAY || stage == Stage.STARTING || stage == Stage.RESTORING
 
     /** Should the plug-in check hand this plug-in to the session? */
-    fun wanted(context: Context): Boolean =
-        !triedThisPlug && stage == Stage.IDLE && SpaceStore(context).plainDisplay && ShizukuBridge.status(context) == ShizukuStatus.READY
+    fun wanted(context: Context): Boolean {
+        if (triedThisPlug || stage != Stage.IDLE) return false
+        val store = SpaceStore(context)
+        if (!store.plainDisplay || ShizukuBridge.status(context) != ShizukuStatus.READY) return false
+        // 1.6.61: not on a phone where it cannot work ([PlainDisplayPlan.givesUp]).
+        if (store.plainDisplayGaveUp == android.os.Build.FINGERPRINT) {
+            if (!gaveUpSaid) Log.i(TAG, "plain display session: not tried; on this phone Android never says whether the glasses can host apps without DeX, so the Space opens in DeX at once (switch the setting off and on to try again)")
+            gaveUpSaid = true
+            return false
+        }
+        return true
+    }
+
+    private var gaveUpSaid = false
+
+    /** 1.6.61: how the glasses looked at the last poll, for [PlainDisplayPlan.givesUp]. */
+    private var lastMode: ContentMode? = null
 
     /**
      * Starts the session for the glasses on [glassesId]. [fallback] runs (main thread) if it
@@ -99,6 +114,7 @@ object PlainDisplaySession {
                 if (stage != Stage.SWITCHING) return@post
                 stage = Stage.WAITING_FOR_DISPLAY
                 waitStartMs = SystemClock.uptimeMillis()
+                lastMode = null
                 poll(app)
             }
         }.start()
@@ -110,6 +126,7 @@ object PlainDisplaySession {
         val connected = DisplaySelector.state(DisplayMonitor(app).snapshot(), SpacesState.choices.value.preferredDisplayId) as? GlassesState.Connected
         val display = connected?.display
         val assessment = display?.let { SpacesLauncher.assess(app, it) }
+        lastMode = assessment?.mode
         if (display != null && assessment != null && PlainDisplayPlan.usable(assessment.mode == ContentMode.EXTENDED, assessment.mode == ContentMode.DESKTOP)) {
             stage = Stage.STARTING
             displayId = display.id
@@ -179,6 +196,11 @@ object PlainDisplaySession {
         stage = Stage.RESTORING
         val changes = PlainDisplayPlan.decode(prefs(app).getString(KEY_PENDING, null))
         Log.w(TAG, "plain display session ends: ${why.label}${if (detail.isEmpty()) "" else " ($detail)"}; putting back ${changes.size} setting(s)")
+        if (PlainDisplayPlan.givesUp(why, lastMode)) {
+            SpaceStore(app).plainDisplayGaveUp = android.os.Build.FINGERPRINT
+            gaveUpSaid = true
+            Log.w(TAG, "plain display session: Android here never says whether the glasses can host apps without DeX, so it cannot work on this phone; from now on the Space opens in DeX at once (switch the setting off and on to try again)")
+        }
         Thread {
             val failed = mutableListOf<String>()
             for (c in changes.reversed()) {

@@ -30,6 +30,26 @@ object VitureDevices {
     /** Whether [productId] (on VITURE's vendor id) is a VITURE Beast. */
     fun isBeast(productId: Int?): Boolean = productId in BEAST_PRODUCTS
 
+    /**
+     * 1.6.63 (Matas, a Pixel 10 Pro on Android 17, Pocket XR 1.6.59: "head lock doesn't work yet on the Pro 2"): the
+     * VITURE Pro 2 XR Glasses, 35CA:1301. Their Glasses report showed the display "VITURE" (EDID product 304) at
+     * 1920x1080@60 and one HID interface, #0, with 64 byte interrupt IN and OUT. Head tracking was off, as on every
+     * VITURE model not yet tested, so Steady had no pose.
+     *
+     * VITURE's SDK page lists the Pro 2 with the Beast as its second generation (XR_DEVICE_TYPE_VITURE_GEN2), and SDK
+     * 2.4.3's viture_device.h gives the Pro 2 the Beast's raw motion layout. libglasses.so's product tables agree: 0x1301
+     * is in neither the first generation's list (0x1011 to 0x1151) nor the Luma Ultra's (0x1101, 0x1104). The Beast's
+     * motion is what Pocket XR's own VITURE reader was proven on. Untested on a Pro 2: its axes are not known yet, so it
+     * keeps VITURE's default axes and the switch keeps its Experimental label.
+     */
+    const val PRO_2 = 0x1301
+
+    /** VITURE's second generation that Pocket XR has seen: the Beast on both its USB products, and the Pro 2. */
+    val SECOND_GENERATION: Set<Int> = BEAST_PRODUCTS + PRO_2
+
+    /** Whether [productId] is second generation VITURE glasses ([SECOND_GENERATION]). */
+    fun isSecondGeneration(productId: Int?): Boolean = productId in SECOND_GENERATION
+
     /** VITURE devices with no motion sensor: the Beast's microphone. */
     val NO_IMU: Set<Int> = setOf(0x1102)
 
@@ -65,9 +85,9 @@ object VitureDevices {
      *
      * 1.6.20: on for the first generation too (the Pro, 35CA:101D, the Luma, the Luma Pro): [VitureGen1Protocol] reads
      * them, and a VITURE Pro owner had to turn the switch on by hand after every fresh start to get the glasses' axes.
-     * Off on any other VITURE model, where the reader has not been seen to work.
+     * 1.6.63: on for the Pro 2 too, which VITURE puts in the Beast's generation ([PRO_2]).
      */
-    fun headTrackingByDefault(productId: Int?): Boolean = isBeast(productId) || VitureGen1Protocol.isGen1(productId)
+    fun headTrackingByDefault(productId: Int?): Boolean = isSecondGeneration(productId) || VitureGen1Protocol.isGen1(productId)
 
     /** The VITURE head tracking switch: the [saved] one when the user set it (on or off), else the model's default. */
     fun headTrackingOn(saved: Boolean?, productId: Int?): Boolean = saved ?: headTrackingByDefault(productId)

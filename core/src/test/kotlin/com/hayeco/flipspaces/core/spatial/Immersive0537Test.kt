@@ -28,7 +28,8 @@ class Immersive0537Test {
         val hero = l.panel(1)!!
         assertEquals(0f, hero.yawDeg, 0.01f)
         assertEquals(ImmersiveMode.CINEMA_M, hero.distanceM, 1e-4f)
-        assertEquals(video.widthM / video.heightM, hero.widthM / hero.heightM, 0.01f)
+        // 1.6.63: its shape kept along its surface, now curved.
+        assertEquals(PanelDisplaySize.aspect(video), PanelDisplaySize.aspect(hero), 0.01f)
         // 0.5.38: inside the glasses' 52.2 by 30.8 deg view with a margin, filling it one way.
         assertTrue("inside the view across", hero.widthDeg <= ImmersiveMode.FIT * 52.2f + 0.05f)
         assertTrue("inside the view up and down", hero.heightDeg <= ImmersiveMode.FIT * 30.8f + 0.05f)
@@ -50,7 +51,7 @@ class Immersive0537Test {
         assertEquals("up and down", ImmersiveMode.FIT * 30.8f, c.heightDeg, 0.6f)
         // A 16:9 video is near the view's shape and keeps its own.
         val v = ImmersiveMode.cinema(video, 0f, 0f, 52.2f, 30.8f)
-        assertEquals(video.widthM / video.heightM, v.widthM / v.heightM, 0.01f)
+        assertEquals(PanelDisplaySize.aspect(video), PanelDisplaySize.aspect(v), 0.01f)
     }
 
     @Test

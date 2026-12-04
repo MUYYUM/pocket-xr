@@ -35,6 +35,7 @@ class NpuHandsSwitchTest {
                 Step.DROP -> npu = false
                 Step.DISCARD -> built = false
                 Step.MEDIAPIPE_TO_CPU -> gpu = false
+                Step.MEDIAPIPE_TO_GPU -> gpu = true
                 Step.BUILD -> buildingUntil = now + buildMs
                 Step.INSTALL -> { npu = true; built = false }
                 Step.KEEP -> if (!wanted) failed = false
@@ -97,11 +98,30 @@ class NpuHandsSwitchTest {
         val r = Runner(npu = false, gpu = false, buildWorks = false)
         var now = 0L
         while (now < 2_000) { r.frame(now, wanted = true); now += 33 }
-        assertEquals(listOf(Step.BUILD), r.steps)
+        assertEquals(listOf(Step.BUILD, Step.MEDIAPIPE_TO_GPU), r.steps)
         r.frame(now, wanted = false)
         r.frame(now + 33, wanted = true)
-        assertEquals(listOf(Step.BUILD, Step.BUILD), r.steps)
+        assertEquals(listOf(Step.BUILD, Step.MEDIAPIPE_TO_GPU, Step.MEDIAPIPE_TO_CPU), r.steps)
         assertEquals(0, r.npuFrames)
+    }
+
+    /**
+     * 3 December 2026, Mike's Flip 7 with a Google Play kind build and "Hands on the NPU" on: MediaPipe moved to the CPU
+     * at 19:36:55.635 for the NPU, the NPU's models were not in the build ("Failed to open asset"), and MediaPipe stayed on
+     * the CPU all session: 10 tracked frames a second of 30, 200 ms late. Now it goes back to the GPU once the build fails.
+     */
+    @Test
+    fun aFailedNpuGivesMediaPipeTheGpuBack() {
+        val r = Runner(npu = false, gpu = true, buildWorks = false)
+        var now = 0L
+        while (now < 2_000) { r.frame(now, wanted = true); now += 33 }
+        assertEquals(listOf(Step.MEDIAPIPE_TO_CPU, Step.BUILD, Step.MEDIAPIPE_TO_GPU), r.steps)
+        assertTrue(r.gpu)
+        assertEquals(0, r.npuFrames)
+        // It stays there: no second try until the switch goes off and on again.
+        val before = r.steps.size
+        while (now < 10_000) { r.frame(now, wanted = true); now += 33 }
+        assertEquals(before, r.steps.size)
     }
 
     @Test

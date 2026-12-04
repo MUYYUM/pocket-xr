@@ -101,7 +101,12 @@ object AppLogFile {
     }
 
     @Synchronized
-    fun start(context: Context) {
+    /**
+     * 1.6.55 (Frank's puck, 1 Dec 2026: his PC screen kept connecting and disconnecting, and his logs had not one line from
+     * it): a PC screen's own process (":pcscreen", ":pcscreen2"...) keeps its own, smaller file ([base] its process name,
+     * [files] of [maxBytes]), beside the main one, so Send logs to Mike carries it ([com.hayeco.flipspaces.core.LogBundle.logFiles]).
+     */
+    fun start(context: Context, base: String = "flipspaces", files: Int = RotatingLogFile.FILES, maxBytes: Long = RotatingLogFile.MAX_BYTES) {
         if (started) return
         started = true
         val pid = Process.myPid()
@@ -112,7 +117,7 @@ object AppLogFile {
         val candidates = listOfNotNull(runCatching { context.getExternalFilesDir("logs") }.getOrNull(), File(context.filesDir, "logs"))
         var file: RotatingLogFile? = null
         for (d in candidates) {
-            val f = runCatching { RotatingLogFile(d).also { it.write(header); it.flush() } }
+            val f = runCatching { RotatingLogFile(d, base, maxBytes, files).also { it.write(header); it.flush() } }
                 .onFailure { android.util.Log.w("FlipSpaces/Log", "log file in $d not usable: ${it.javaClass.simpleName}: ${it.message}") }
                 .getOrNull() ?: continue
             dir = d

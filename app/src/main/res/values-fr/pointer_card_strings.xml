@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s est en plein écran dans les lunettes</string>
+    <string name="pointer_card_protected_text">Seul le pointeur de Pocket XR peut toucher dedans, et le pointeur est désactivé. Le bouton Accueil du pavé tactile ferme %1$s.</string>
+    <string name="pointer_card_off_title">Le pointeur de Pocket XR est désactivé</string>
+    <string name="pointer_card_off_text">Sans lui, le pavé tactile ne peut pas toucher dans les fenêtres DeX ni dans les apps en plein écran dans les lunettes, comme Netflix.</string>
+    <string name="pointer_card_not_now">Pas maintenant</string>
+    <string name="pointer_card_service_name">Pointeur Pocket XR</string>
+    <string name="pointer_card_restricted_steps">Installé depuis un fichier, pas depuis une boutique d’applications, donc Android grise d’abord %2$s dans Accessibilité. 1. Touche %1$s. 2. Touche le menu ⋮, puis Autoriser les paramètres restreints. 3. Reviens, touche Configurer et active %2$s dans Accessibilité.</string>
+</resources>

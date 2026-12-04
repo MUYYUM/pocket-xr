@@ -41,6 +41,15 @@ object GlassesDisplayControl {
             if (GlassesCalibrationStore.last(c) == null) calibrationRead = false
         }
 
+        // 1.6.40: the calibration saved on the phone, so a start of the app does not read it from the glasses again.
+        override fun savedCalibrationSerial(): String? {
+            val c = app ?: return null
+            return GlassesCalibrationStore.savedSerial(c)?.also { calibrationRead = true }
+        }
+
+        // 1.6.40: a calibration read waits for the head tracking stream's first report (Mike's stuck first plug-in).
+        override fun trackingStarted(): Boolean = HeadTracker.imuStreaming
+
         // 0.5.65 (research Y2): the glasses' factory calibration, kept per serial and handed to the fusion.
         override fun calibration(serial: String?, json: String) {
             calibrationRead = true
@@ -129,11 +138,15 @@ object GlassesDisplayControl {
      * a new plug-in, whatever [NEW_PLUG_MS] says.
      */
     fun usbUnplugged(name: String) {
+        usbUnpluggedMs = SystemClock.elapsedRealtime()
         stereoAsked = false
         stereoRefused = null
         stereoWant = null
         stereoFallbacks = 0
         rememberSettled = false
+        steadyOffMs = null
+        // 1.6.42: a real unplug ends any 2D held for a protected app.
+        SpaceSession.flatFor = null
         synchronized(lock) { commands.followReset() }
         Log.i(TAG, "$name unplugged on USB: the next plug-in asks for 3D and follow again, however soon it comes")
     }
@@ -142,12 +155,25 @@ object GlassesDisplayControl {
      * 1.2.3 (issue 58): the user turned on something that needs 3D (Side by side 3D), so the next [requestStereo] asks the
      * glasses again even though 3D was asked for on this plug-in already. One ask, from the user's own action.
      */
-    fun userWantsStereo() {
+    fun userWantsStereo(why: String = "the user turned on Side by side 3D") {
         stereoAsked = false
         stereoRefused = null
         stereoWant = null
-        Log.i(TAG, "3D is asked for again: the user turned on Side by side 3D")
+        Log.i(TAG, "the glasses' 2D / 3D is asked for again: $why")
     }
+
+    /** 1.6.40: when the glasses last left USB, and when Pocket XR last sent them a 2D / 3D change ([GlassesOwnSwitch]). */
+    @Volatile private var usbUnpluggedMs = Long.MIN_VALUE / 2
+    @Volatile private var stereoSentMs = Long.MIN_VALUE / 2
+
+    /**
+     * 1.6.40: the glasses display just came up in 3D through their own switch, not Pocket XR's ask, so the Space's view
+     * follows it ([com.hayeco.flipspaces.core.spatial.ViewModeChoice.followOwnSwitch]). Read before the new Space's beat.
+     */
+    fun ownSwitchLikely(): Boolean = com.hayeco.flipspaces.core.spatial.GlassesOwnSwitch.likely(
+        SystemClock.elapsedRealtime(), spaceSeenMs, usbUnpluggedMs, stereoSentMs,
+        busy = stereoWant != null || steadyWant != null || steadyHeld,
+    )
 
     @Volatile private var link: GlassesNetwork.Duplex? = null
     @Volatile private var opening = false
@@ -260,6 +286,9 @@ object GlassesDisplayControl {
     fun steady(context: Context, on: Boolean) {
         app = context.applicationContext
         steadyWant = on
+        // 1.6.38: the user's own change starts the late-Ultrawide watch over ([steadyOffMs]).
+        lateUltrawideFixes = 0
+        steadyOffMs = null
         // Coming in, the setting decides; going out, the kind it was decides, so a 6DoF Steady mode puts Spatial Anchor off.
         if (on) {
             steadySixDof = sixDofWanted()
@@ -268,6 +297,9 @@ object GlassesDisplayControl {
         }
         // The user's own change: a drop seen after this is the glasses' own.
         if (!on) steadyHeld = false
+        // 1.6.29: Ultrawide is about to be turned on, as a put-back after a re-plug is: glasses that restart at it and
+        // come back without it end Steady mode at the first re-plug, not after another restart.
+        lastPutBackMs = if (on) SystemClock.elapsedRealtime() else null
         lastUltrawide = null
         steadyUsed = true
         auraLink = true
@@ -286,6 +318,23 @@ object GlassesDisplayControl {
     @Volatile private var steadyHeld = false
     private var lastUltrawide: Int? = null
     private var lastDropMs: Long? = null
+
+    /**
+     * 1.6.38 (Mike, 28 Nov 2026: "now i see nothing"; his log: Steady mode on, then off 1.4 s later from the trackpad.
+     * The off was done at once, as Ultrawide still read 0; the on was taken 14 s later, after the display re-plugged,
+     * and the glasses stayed in Ultrawide with Steady mode off, so the Space was drawn for a view they no longer showed):
+     * when Steady mode was last turned off, and how many times Ultrawide was turned off again since.
+     */
+    private var steadyOffMs: Long? = null
+    private var lateUltrawideFixes = 0
+    private const val LATE_ULTRAWIDE_MS = 30_000L
+    private const val LATE_ULTRAWIDE_FIXES = 2
+
+    /**
+     * 1.6.29: when Pocket XR last turned Ultrawide on (Steady mode on, or put back after a re-plug), until it holds on a
+     * settled link ([com.hayeco.flipspaces.core.spatial.SteadyMode.replugLoop]).
+     */
+    private var lastPutBackMs: Long? = null
 
     /** Steady mode was used this run: other glasses then have their settings read too, so they come back from it properly. */
     @Volatile private var steadyUsed = false
@@ -311,7 +360,13 @@ object GlassesDisplayControl {
             // counted as a refusal, and with it 3D was never asked for after the re-plug; the follow tries had run out too.
             // A new plug-in: a remembered Steady mode is looked at again too.
             if (nowMs - spaceSeenMs >= NEW_PLUG_MS) rememberSettled = false
-            if (nowMs - spaceSeenMs >= NEW_PLUG_MS && (stereoRefused != null || stereoAsked)) {
+            // 1.6.40 (Mike, 28 Nov 2026: back on USB in 2D, 3D asked for at once, then cleared here 0.1 s later and never
+            // sent): an ask made since the Space was last up is this plug-in's own, and is kept.
+            val askedNow = com.hayeco.flipspaces.core.spatial.GlassesOwnSwitch.askForThisPlug(stereoWant != null, stereoAskedMs, spaceSeenMs)
+            if (nowMs - spaceSeenMs >= NEW_PLUG_MS && askedNow) {
+                synchronized(lock) { commands.followReset() }
+                Log.i(TAG, "a new plug-in: the ${if (stereoWant == true) "3D" else "2D"} ask made for it is kept")
+            } else if (nowMs - spaceSeenMs >= NEW_PLUG_MS && (stereoRefused != null || stereoAsked)) {
                 stereoRefused = null
                 stereoWant = null
                 stereoAsked = false
@@ -498,6 +553,7 @@ object GlassesDisplayControl {
                                 // 1.4.1: on the One series the user turns the glasses' 6DoF on and off; the glasses say when.
                                 if (steadySixDof && !steadyAppAnchor) GlassesNotice.post(if (on) com.hayeco.flipspaces.core.spatial.SteadyMode.TURN_ON_6DOF else com.hayeco.flipspaces.core.spatial.SteadyMode.TURN_OFF_6DOF, 10_000L)
                                 if (!on) steadySixDof = false
+                                if (on) steadyOffMs = null else if (steadyOffMs == null || lateUltrawideFixes == 0) steadyOffMs = now
                                 Log.i(TAG, "Steady mode ${if (on) "on" else "off"}: done (Ultrawide ${commands.ultrawide}, screen size ${commands.screenSize}, Spatial Anchor ${commands.spatialAnchor})")
                             } else if (commands.stillTries > GlassesDisplayCommands.STILL_TRIES || now - steadyStartedMs > STEADY_GIVE_UP_MS) {
                                 steadyWant = null
@@ -518,8 +574,23 @@ object GlassesDisplayControl {
                             if (what != com.hayeco.flipspaces.core.spatial.SteadyMode.Dropped.REPLUG) lastDropMs = now
                             steadyStartedMs = SystemClock.elapsedRealtime()
                             commands.steadyStart()
-                            if (what == com.hayeco.flipspaces.core.spatial.SteadyMode.Dropped.REPLUG) {
+                            if (what == com.hayeco.flipspaces.core.spatial.SteadyMode.Dropped.REPLUG &&
+                                com.hayeco.flipspaces.core.spatial.SteadyMode.replugLoop(now, lastPutBackMs)) {
+                                // 1.6.29: Ultrawide makes these glasses restart and come back without it: stop asking, and
+                                // forget it for the next start, so the glasses stay connected.
+                                val since = lastPutBackMs?.let { (now - it) / 1000 }
+                                lastPutBackMs = null
+                                steadyWant = null
+                                steadyHeld = false
+                                steadySixDof = false
+                                stereoAsked = false
+                                // The glasses are left as they came back; 3D is asked for again at the next plug-in.
+                                app?.let { SpaceStore(it).steadyRemembered = false }
+                                GlassesNotice.post(com.hayeco.flipspaces.core.spatial.SteadyMode.NOT_KEPT, 12_000L)
+                                Log.i(TAG, "Steady mode: the glasses came back from a re-plug without Ultrawide, ${since} s after Pocket XR last turned it on; they restart when it is turned on, so Steady mode ends and is not remembered")
+                            } else if (what == com.hayeco.flipspaces.core.spatial.SteadyMode.Dropped.REPLUG) {
                                 steadyWant = true
+                                lastPutBackMs = now
                                 Log.i(TAG, "Steady mode: the glasses came back from a re-plug without Ultrawide; putting Steady mode back")
                             } else if (what == com.hayeco.flipspaces.core.spatial.SteadyMode.Dropped.BACK_IN) {
                                 steadyWant = true
@@ -534,7 +605,23 @@ object GlassesDisplayControl {
                                 Log.i(TAG, "Steady mode: the glasses left Ultrawide again within ${com.hayeco.flipspaces.core.spatial.SteadyMode.SECOND_DROP_MS / 1000} s; ending Steady mode properly")
                             }
                         }
+                        // 1.6.38: Ultrawide came on soon after Steady mode was turned off: the turn on, sent just before, was
+                        // taken late. Off again, at most twice, so the glasses' own Ultrawide (their button) is left alone after.
+                        val offAt = steadyOffMs
+                        if (steadyWant == null && !steadyHeld && offAt != null && uw == 1 && lastUltrawide != 1) {
+                            if (now - offAt < LATE_ULTRAWIDE_MS && lateUltrawideFixes < LATE_ULTRAWIDE_FIXES) {
+                                lateUltrawideFixes++
+                                steadyWant = false
+                                steadyStartedMs = SystemClock.elapsedRealtime()
+                                commands.steadyStart()
+                                Log.i(TAG, "Steady mode: the glasses went into Ultrawide ${(now - offAt) / 1000} s after Steady mode was turned off (the turn on was taken late): turning it off again ($lateUltrawideFixes of $LATE_ULTRAWIDE_FIXES)")
+                            } else {
+                                steadyOffMs = null
+                            }
+                        }
                         if (uw != null) lastUltrawide = uw
+                        // 1.6.29: Ultrawide held on a settled link, so the last put-back worked.
+                        if (lastPutBackMs != null && steadyHeld && uw == 1 && now - linkOpenedMs >= com.hayeco.flipspaces.core.spatial.SteadyMode.REPLUG_MS) lastPutBackMs = null
                         // 1.1.0: the hover duty test follows its switch (off puts the glasses back in follow).
                         if (hoverTestApplied != hoverTestWanted) {
                             hoverTestApplied = hoverTestWanted
@@ -571,7 +658,10 @@ object GlassesDisplayControl {
                                     stereoRefused = sbs
                                     Log.i(TAG, "the glasses stayed in state $now3d after $STEREO_TRIES asks; not asking again until the view changes")
                                 }
-                                else -> if (commands.setStereo(sbs, now)) stereoTries++
+                                else -> if (commands.setStereo(sbs, now)) {
+                                    stereoTries++
+                                    stereoSentMs = now
+                                }
                             }
                         }
                     }

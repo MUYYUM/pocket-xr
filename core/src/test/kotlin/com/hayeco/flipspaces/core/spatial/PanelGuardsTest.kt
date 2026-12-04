@@ -99,7 +99,9 @@ class PanelGuardsTest {
         assertEquals(BackDecision.NOTHING, BackGuard.decide(DisplayTasks(0, 0, 0), appClosed = false, allowedLast = false))
         assertEquals(BackDecision.NOTHING, BackGuard.decide(deeper, appClosed = true, allowedLast = false))
         val ask = PanelCard.AskBack("Chrome")
-        assertEquals(CardAction.BACK_ANYWAY, ask.hit(0.3f, 0.9f))
+        // 1.6.29: Cancel, Go back, Close window.
+        assertEquals(CardAction.KEEP, ask.hit(0.3f, 0.9f))
+        assertEquals(CardAction.BACK_ANYWAY, ask.hit(0.5f, 0.9f))
         assertEquals(CardAction.CLOSE_PANEL, ask.hit(0.7f, 0.9f))
         assertNull(ask.hit(0.5f, 0.3f)) // elsewhere: keep the app as it is
         assertTrue(ask.v0 > 0.5f)
@@ -139,9 +141,17 @@ class PanelGuardsTest {
         assertEquals(8, PanelFocus.target(launcherOpen = true, spaceDisplayId = 8, focusedPanelDisplayId = 14))
         assertNull(PanelFocus.target(launcherOpen = false, spaceDisplayId = 8, focusedPanelDisplayId = null))
         assertNull(PanelFocus.target(launcherOpen = true, spaceDisplayId = -1, focusedPanelDisplayId = 14))
+        // 1.6.35 (Crr66, Netflix over the Space): nothing is focused while an app is over it, launcher open or not.
+        assertNull(PanelFocus.target(launcherOpen = false, spaceDisplayId = 8, focusedPanelDisplayId = 14, appOver = true))
+        assertNull(PanelFocus.target(launcherOpen = true, spaceDisplayId = 8, focusedPanelDisplayId = 14, appOver = true))
         // The trackpad's window never takes focus while the Space is up.
         assertFalse(PanelFocus.trackpadFocusable(spaceActive = true))
         assertTrue(PanelFocus.trackpadFocusable(spaceActive = false))
+        // 1.6.36 (Crr66, 1.6.35 log: Netflix stopped the Space and every touch gave the trackpad focus): nor while an app
+        // is over the Space, and the key sink stays up for the phone's keys.
+        assertFalse(PanelFocus.trackpadFocusable(spaceActive = false, appOver = true))
+        assertTrue(PanelFocus.trackpadKeySink(spaceActive = false, appOver = true))
+        assertFalse(PanelFocus.trackpadFocusable(spaceActive = true, appOver = true))
         // A burst of touches is one refocus; a new target or a pause refocuses again.
         val keeper = FocusKeeper(minGapMs = 400)
         assertEquals(14, keeper.onTrackpadTouch(1000, 14))

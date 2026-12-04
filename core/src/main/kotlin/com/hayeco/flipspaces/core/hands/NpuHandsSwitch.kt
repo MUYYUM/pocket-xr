@@ -34,6 +34,12 @@ object NpuHandsSwitch {
 
         /** On and the NPU's models are built: they take the next frame. */
         INSTALL,
+
+        /**
+         * 3 December 2026: on, but the NPU could not be built (a Google Play build has no NPU models), with MediaPipe left on
+         * the CPU for it: MediaPipe goes back to the GPU. Mike's Flip 7: 10 tracked frames a second, 200 ms late, all session.
+         */
+        MEDIAPIPE_TO_GPU,
     }
 
     /**
@@ -47,7 +53,8 @@ object NpuHandsSwitch {
         !wanted -> Step.KEEP
         npuActive -> Step.KEEP
         built -> Step.INSTALL
-        building || failed -> Step.KEEP
+        building -> Step.KEEP
+        failed -> if (mediaPipeOnGpu) Step.KEEP else Step.MEDIAPIPE_TO_GPU
         mediaPipeOnGpu -> Step.MEDIAPIPE_TO_CPU
         else -> Step.BUILD
     }

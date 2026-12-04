@@ -56,6 +56,7 @@
     <string name="pc_screen_away_install">외출 중인가요? 이 휴대전화에 Tailscale을 설치하고 PC와 같은 계정으로 로그인하세요. PC에서는 ‘PC 화면 설정’을 실행하고 외출 중 사용에 ‘예’라고 답하세요.</string>
     <string name="pc_screen_away_turn_on">외출 중인가요? 이 휴대전화에서 Tailscale을 켜고 (아래 ‘외출 중’ 탭), ‘연결’을 탭하세요.</string>
     <string name="pc_screen_away_check_pc">Tailscale이 켜져 있어요. PC가 깨어 있고 같은 계정으로 Tailscale에 로그인되어 있는지 확인하세요.</string>
+    <string name="pc_screen_away_slow">외부에서 끊기나요? Tailscale이 화면을 중계 서버를 거쳐 보내고 있을 수 있습니다. 집 공유기에서 UPnP 또는 NAT-PMP를 켜면 보통 직접 연결됩니다.</string>
     <string name="pc_screen_auto">자동</string>
     <string name="pc_screen_fps">부드러움: %1$s</string>
     <string name="pc_screen_quality">화질: %1$s</string>
@@ -102,6 +103,10 @@
     <string name="pc_screen_size">화면 크기</string>
     <string name="pc_screen_size_window">창</string>
     <string name="pc_screen_size_help">컴퓨터가 이 화면을 만드는 크기입니다. 창은 창의 모양을 따릅니다. 컴퓨터의 Pocket XR 또는 Apollo가 필요하며, 변경은 다음 연결부터 적용됩니다.</string>
+    <string name="pc_screen_which">화면</string>
+    <string name="pc_screen_which_new">새 화면</string>
+    <string name="pc_screen_which_own">본체 화면</string>
+    <string name="pc_screen_which_help">새 화면은 컴퓨터에 화면을 하나 더합니다. 본체 화면은 컴퓨터의 기본 화면을 그대로 보여 줍니다(Windows, Mac, Linux). 변경 사항은 다음 연결부터 적용됩니다.</string>
     <string name="pc_screen_tile_4">PC 화면 4</string>
     <string name="pc_screen_tile_5">PC 화면 5</string>
     <string name="pc_screen_tile_6">PC 화면 6</string>

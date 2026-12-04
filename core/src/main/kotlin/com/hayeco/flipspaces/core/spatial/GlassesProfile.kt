@@ -87,6 +87,12 @@ enum class GlassesModel(
     // clockwise"): its sensor's up is z (-0.01, -0.85, 9.73 m/s2 with the head level) and its x leans with the head
     // looking down at the phone (3.6 to 5.0 m/s2 on x), so x is front and y, the third, left. The gravity check could only
     // tell it z was up, and took x for right, so a nod was read as a roll.
+    // 1.6.30 took x for up from that pendulum; wrong: the GT's next log had gravity on z at every recentre looking ahead,
+    // and on x looking up. 1.6.31: the layout is 1.6.25's, and the pendulum was the gyro's signs ([RayNeoProtocol.parse]).
+    // The layout counts as known ([layoutKnown]): the sensor sits about 20 degrees nose up, and a head looking down at
+    // the phone as the Space starts must not turn it.
+    // 1.6.50: that is the GT's. The Air 4 Pro and Air 3S Pro (vendor 1BBB) are x right, y up, z back, picked by the vendor
+    // plugged in ([RayNeoProtocol.defaultAxes]); [defaultAxes] here is the GT's, used when none is plugged in.
     RAYNEO("RayNeo glasses", "rayneo", tested = false, camera = false, diagonalFovDeg = null, defaultAxes = AxisMap.XFRONT_YLEFT_ZUP),
     UNKNOWN("Unknown glasses", "unknown", tested = false, camera = false, diagonalFovDeg = null);
 
@@ -132,6 +138,9 @@ enum class GlassesModel(
      * 1.2.8: an XREAL model, whose 3840 x 1080 mode is always their side by side 3D (or an Ultrawide their control link
      * says). Other glasses' wide mode may be one 32:9 canvas ([WideCanvas]).
      */
+    /** 1.6.30: the default layout is known (a tested model, or one read from a tester's logs): gravity never turns it. */
+    val layoutKnown: Boolean get() = tested || this == RAYNEO
+
     val isXreal: Boolean get() = this != VITURE && this != RAYNEO && this != UNKNOWN
 
     /** Whether [tanPerPx1to1] comes from this model's own figure. */

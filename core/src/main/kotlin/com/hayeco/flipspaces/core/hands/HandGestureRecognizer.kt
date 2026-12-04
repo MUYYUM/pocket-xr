@@ -242,6 +242,27 @@ class HandGestureRecognizer(
      * camera finds it again, which the whole view search now does in a frame or two.
      */
     val lostAfterMs: Long = 450,
+    /**
+     * 3 December 2026 (handjitter6, Mike: "launcher seems to freeze for a moment during swipe"): a drag the hand drops out
+     * of is let go after this, where it was, as the fingers opening would (a list flings on). Three of his launcher swipes
+     * (22:46:36 to 22:46:40) lost the hand 0.7 to 0.9 s in: the drag stood still for [lostAfterMs] and was then cancelled,
+     * which stops a list dead. Drop outs shorter than this still hold the drag.
+     */
+    val dragLostMs: Long = 200,
+    /**
+     * 3 December 2026: how far past the display's edges a cursor in this pixel space may go, as a share of its size. The
+     * Space turns these pixels into a ray scaled by [AimGain.RAY_SCALE], so the display's edges here are only 0.56 of the
+     * view; kept to the display, Mike's Chrome scrolls stopped at y 0 with the hand 200 px further on (22:48:57, 22:49:00).
+     * 1 keeps it on the display, as the flat pointer needs; the Space sets [AimGain.REACH].
+     */
+    var reach: Float = 1f,
+    /**
+     * 3 December 2026: a drag moves this much further than the hand, counted from where the drag began. 9 of the 34 drags
+     * in Mike's handjitter7 run lost the hand, 5 of them at the camera picture's edge: with [AimGain.RAY_SCALE] the hand
+     * travels 1.78 degrees a degree of cursor, so a long scroll took it out of the picture. 1 keeps a drag with the hand,
+     * as the flat pointer needs; the Space sets [AimGain.DRAG_GAIN].
+     */
+    var dragGain: Float = 1f,
     val lock: PinchLockSettings = PinchLockSettings(),
     val filter: PointerFilterSettings = PointerFilterSettings(),
     var aim: AimPoint = AimPoint.STEADY,
@@ -367,7 +388,7 @@ class HandGestureRecognizer(
     var palmSideFlipped = false
 
     /** 0.5.47: the palm turned to the glasses now, with [palmSideFlipped] applied. */
-    private fun palmToward(hand: HandFrame): Boolean = hand.rightHand != null && (PalmFacing.towardCamera(hand) != palmSideFlipped)
+    private fun palmToward(hand: HandFrame): Boolean = hand.rightHand != null && PalmFacing.towardCamera(hand, flipped = palmSideFlipped)
 
     /** 0.5.46: since when the palm has faced the glasses without a break, and whether the pinch now held is that menu pinch. */
     private var palmTowardSinceMs: Long? = null
@@ -396,6 +417,16 @@ class HandGestureRecognizer(
     private var pressOrigin: Point? = null
     private var pressMs = 0L
     private var dragOffset: Point? = null
+
+    /** Where the hand was when the drag's offset was taken, for [dragGain]. */
+    private var dragOrigin: Point? = null
+
+    /** The drag's cursor for the hand at [hand]: the lock plus the hand's travel since, times [dragGain]. */
+    private fun dragged(hand: Point): Point {
+        val offset = dragOffset!!
+        val from = dragOrigin ?: return hand + offset
+        return Point(hand.x + offset.x + (hand.x - from.x) * (dragGain - 1f), hand.y + offset.y + (hand.y - from.y) * (dragGain - 1f))
+    }
 
     /** 0.5.5: the hand on the last pinched frame before the fingers began to open, for the release's flick rule. */
     private var heldHand: Point? = null
@@ -677,6 +708,7 @@ class HandGestureRecognizer(
             lowBand = lowBandRefused,
             // 0.5.19: no press from glasses off the head.
             notWorn = phoneHandling?.notWorn(nowMs),
+            falling = handFalling(raw, nowMs),
         )
         // 0.5.16: every refusal says what the gate saw, so the next log tells why.
         // 0.5.17: every press too, with the release, reopen and bad frame figures.
@@ -725,6 +757,15 @@ class HandGestureRecognizer(
                 traces += PinchTrace.NotReady(smooth, notReady, if (wasPinched) "the press holds for ${readiness.holdMs} ms" else "no pinch starts")
             }
         } else {
+            // 3 December 2026: a dragging pinch lets go only on the release ratio, not on its rise ([PinchDetector.dragging]).
+            // handjitter8 (23:35): also a pinch sweeping before its drag may start ([dragWanted]): 6 of Mike's 14 drags were
+            // let go "opening fast" at ratio 0.39 to 0.55 after only 67 to 137 ms, inside the tap time, mid swipe.
+            val sweeping = dragOffset != null || dragWanted
+            // handjitter9 (4 December 00:06): with the rise rules off for the whole drag, 11 of 13 drags let go only on the
+            // hard 0.6 (ratios 0.62 to 1.17 at the release), and Mike found it "a tad too late". The blur that misreads
+            // the fingers comes with speed, so the rise rules wait only while the hand moves fast; a hand slowing to let go
+            // is read as before.
+            pinch.dragging = wasPinched && sweeping && speed > lock.fastMovePxPerS
             isPinched = pinch.update(ratio)
             if (isPinched && !wasPinched) {
                 // 0.5.11: the press gate. Short of only the hold time, the aim still locks (below)
@@ -749,7 +790,8 @@ class HandGestureRecognizer(
             // The picture's own say: tips clearly apart again means open, whatever the world landmarks.
             val imageRatio = hand[HandFrame.THUMB_TIP].distanceTo(hand[HandFrame.INDEX_TIP]) / hand.handSize
             val rise = lock.imageReleaseRise
-            if (isPinched && wasPinched) {
+            // 3 December 2026: not while dragging (a swiping hand's blurred tips; one of Mike's drags ended here at 0.37).
+            if (isPinched && wasPinched && !sweeping) {
                 imageLow = minOf(imageLow, imageRatio)
                 imageOpen = if (rise != null && imageRatio - imageLow >= rise) imageOpen + 1 else 0
                 if (imageOpen >= IMAGE_RELEASE_FRAMES) {
@@ -895,7 +937,8 @@ class HandGestureRecognizer(
                 // last held frame (the release's own pull does not count). Under the drift it is a tap.
                 if (dragOffset == null && dragWanted && origin != null && before != null && drift >= PinchTap.driftLimitPx(hand.handSize, lock)) {
                     dragOffset = l.point - origin
-                    val end = before + dragOffset!!
+                    dragOrigin = origin
+                    val end = dragged(before)
                     signals += PointerSignal.MoveTo(end.x, end.y, nowMs)
                     traces += PinchTrace.DragUnlock(l.point, before, before.distanceTo(origin), heldMs)
                     flickEnd = end
@@ -955,6 +998,7 @@ class HandGestureRecognizer(
                         // The drag keeps the hand's whole travel, but the cursor glides there from the
                         // lock; a sweep (0.5.0) goes straight there, it is already late.
                         dragOffset = l.point - origin
+                        dragOrigin = origin
                         glideFrom = if (sweeping) null else l.point
                         traces += PinchTrace.DragUnlock(l.point, smooth, moved, heldMs)
                     }
@@ -964,7 +1008,7 @@ class HandGestureRecognizer(
                     shown = l.point
                     shownMs = l.pointMs
                 } else {
-                    val (p, atMs) = predicted(smooth + offset, nowMs, latencyMs)
+                    val (p, atMs) = predicted(dragged(smooth), nowMs, latencyMs)
                     val q = glided(p, nowMs)
                     signals += PointerSignal.MoveTo(q.x, q.y, atMs)
                     shown = q
@@ -1115,6 +1159,13 @@ class HandGestureRecognizer(
      * How fast the hand moved over the last ~100 ms, in display pixels a second. 0.5.2: on the
      * unsmoothed aim, since the pinch damping slows the smoothed one while the fingers close.
      */
+    /** handjitter12: the aim moved more down than sideways over the speed window ([PinchLockSettings.fallingMaxDegPerS]). */
+    private fun handFalling(raw: Point, nowMs: Long): Boolean {
+        val then = history.firstOrNull { it.timeMs >= nowMs - SPEED_WINDOW_MS && it.timeMs < nowMs } ?: return false
+        val dy = raw.y - then.raw.y
+        return dy > 0f && dy > kotlin.math.abs(raw.x - then.raw.x)
+    }
+
     private fun handSpeed(raw: Point, nowMs: Long): Float {
         val then = history.firstOrNull { it.timeMs >= nowMs - SPEED_WINDOW_MS && it.timeMs < nowMs } ?: return 0f
         val dt = (nowMs - then.timeMs).coerceAtLeast(1L)
@@ -1156,7 +1207,8 @@ class HandGestureRecognizer(
             clearPress()
             glideFrom = l.point
         }
-        if (gone < lostAfterMs) {
+        val dragLost = pinch.pinched && dragOffset != null && gone >= dragLostMs
+        if (gone < lostAfterMs && !dragLost) {
             missedFrames++
             val coast = coast(gone)
             val locked = held != null && dragOffset == null
@@ -1165,9 +1217,14 @@ class HandGestureRecognizer(
         val signals = mutableListOf<PointerSignal>()
         if (pinch.pinched) {
             val at = held
+            val last = lastCursor
             if (at != null && dragOffset == null) {
                 signals += PointerSignal.Up(at.point, at.pointMs)
                 traces += PinchTrace.HandLost(at.point, nowMs - at.sinceMs, "press released at the lock")
+            } else if (dragOffset != null && !menuPinch && last != null) {
+                // The drag ends where it was last shown, at the time it was last seen, so its speed carries into a fling.
+                signals += PointerSignal.Up(last, lastSeenMs)
+                traces += PinchTrace.HandLost(last, nowMs - pressMs, "drag let go where it was")
             } else {
                 signals += PointerSignal.Cancel
                 traces += PinchTrace.HandLost(at?.point ?: lastCursor ?: Point(0f, 0f), nowMs - pressMs, "drag cancelled")
@@ -1188,8 +1245,8 @@ class HandGestureRecognizer(
         val (vx, vy) = velocityPx()
         if (kotlin.math.hypot(vx, vy) < filter.coastMinSpeed) return null
         val p = Point(
-            (from.x + filter.coast(vx, goneMs.toFloat())).coerceIn(0f, (displayWidth - 1).toFloat()),
-            (from.y + filter.coast(vy, goneMs.toFloat())).coerceIn(0f, (displayHeight - 1).toFloat()),
+            inReachX(from.x + filter.coast(vx, goneMs.toFloat())),
+            inReachY(from.y + filter.coast(vy, goneMs.toFloat())),
         )
         lastCursor = p
         coasted = true
@@ -1273,10 +1330,21 @@ class HandGestureRecognizer(
         val (vx, vy) = leadVelocityPx()
         val seconds = filter.leadSeconds(kotlin.math.hypot(vx, vy), latencyMs ?: filter.predictionMs, ray = angleSmoothed)
         val p = Point(
-            (smooth.x + vx * seconds).coerceIn(0f, (displayWidth - 1).toFloat()),
-            (smooth.y + vy * seconds).coerceIn(0f, (displayHeight - 1).toFloat()),
+            inReachX(smooth.x + vx * seconds),
+            inReachY(smooth.y + vy * seconds),
         )
         return p to nowMs + (seconds * 1000f).toLong()
+    }
+
+    /** [x] kept within [reach] of the display, centred on it. */
+    private fun inReachX(x: Float): Float {
+        val extra = (displayWidth - 1) * (reach.coerceAtLeast(1f) - 1f) / 2f
+        return x.coerceIn(-extra, displayWidth - 1 + extra)
+    }
+
+    private fun inReachY(y: Float): Float {
+        val extra = (displayHeight - 1) * (reach.coerceAtLeast(1f) - 1f) / 2f
+        return y.coerceIn(-extra, displayHeight - 1 + extra)
     }
 
     private companion object {

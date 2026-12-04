@@ -37,4 +37,7 @@
     <string name="core_disclosure_notes_use">글래스에 알림을 표시하고, 알림을 누르면 해당 앱을 열고, 지운 알림은 삭제해요.</string>
     <string name="core_disclosure_notes_without">이 권한이 없어도 Pocket XR의 다른 기능은 모두 작동해요. 알림 페이지만 비어 있어요.</string>
     <string name="core_disclosure_it_reads">읽는 정보:</string>
+    <!-- 1.3: Android's Restricted settings for an add-on installed from a file -->
+    <string name="addon_restricted_note">이 애드온은 앱 스토어가 아닌 파일로 설치되어, 켜기 전에 Android가 한 번 확인합니다. 앱 액세스가 거부되었다고 나오면 앱 정보를 탭하고 ⋮ 메뉴에서 제한된 설정 허용을 선택한 뒤 여기로 돌아오세요. Google Play의 Pocket XR에는 이 기능이 내장되어 있어 묻지 않습니다.</string>
+    <string name="addon_app_info">앱 정보</string>
 </resources>

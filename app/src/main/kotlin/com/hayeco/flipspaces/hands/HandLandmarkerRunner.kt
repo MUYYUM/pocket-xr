@@ -90,6 +90,8 @@ class HandLandmarkerRunner(
         val idleSearch: Boolean = false,
         /** 1.1.15: the NPU's hand models ran the frame (1.1.14 counted it as a CPU frame). */
         val ranOnNpu: Boolean = false,
+        /** handjitter11: a second hand search frame that found no second hand; not for the hand recognizers ([PalmSearch.feedsHands]). */
+        val searchOnly: Boolean = false,
     ) {
         /** The first hand, for the detection crop and the preview. */
         val hand: HandFrame? get() = hands.firstOrNull()
@@ -133,7 +135,8 @@ class HandLandmarkerRunner(
      * 40 ms a frame turned the camera's 30 fps into 23. If MediaPipe drops frames sent that way,
      * the table goes back to one.
      */
-    private val table = com.hayeco.flipspaces.core.hands.InFlightTable<InFlight>(capacity = MAX_IN_FLIGHT)
+    // handjitter13: each landmarker (one hand, the second hand search, the idle CPU search) answers in its own order.
+    private val table = com.hayeco.flipspaces.core.hands.InFlightTable<InFlight>(capacity = MAX_IN_FLIGHT) { if (it.idle) "idle" else it.use }
     private val slot = Semaphore(MAX_IN_FLIGHT)
     private var lastTimestamp = 0L
 
@@ -309,6 +312,14 @@ class HandLandmarkerRunner(
     @Volatile private var npuBuilding = false
     @Volatile private var npuBuildFailed = false
 
+    /** 3 December 2026: the NPU was wanted but could not be built (not this phone, or a Play build without its models). */
+    val npuFailed: Boolean get() = npuBuildFailed
+
+    /** The hands start found no NPU ([NpuHandEngine.create] gave none): MediaPipe is not moved off the GPU to wait for it. */
+    fun npuUnavailable() {
+        npuBuildFailed = true
+    }
+
     /**
      * 1.1.15 ([com.hayeco.flipspaces.core.hands.NpuHandsSwitch]): applies "Hands on the NPU" ([wanted]) to the running
      * hands. Call from the feeding thread between two frames, without holding a slot; [build] makes the NPU's models (null
@@ -327,6 +338,7 @@ class HandLandmarkerRunner(
         when (step) {
             com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.KEEP -> if (!wanted) npuBuildFailed = false
             com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.MEDIAPIPE_TO_CPU -> Unit
+            com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.MEDIAPIPE_TO_GPU -> Unit
             com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.DISCARD -> npuBuilt?.let { built ->
                 npuBuilt = null
                 buildThread.execute { runCatching { built.close() } }
@@ -594,11 +606,13 @@ class HandLandmarkerRunner(
         resultsSeen++
         val now = SystemClock.uptimeMillis()
         val hands = toHands(result).map { meta?.window?.toUpright(it) ?: it }
+        var searchOnly = false
         if (meta != null && searcher != null && !meta.idle) {
+            searchOnly = !synchronized(palmSearch) { palmSearch.feedsHands(meta.use, hands.size) }
             val changed = synchronized(palmSearch) { palmSearch.result(meta.use, hands.size) }
             if (changed) Log.i(TAG, if (palmSearch.both) "Two hands found: the two hand landmarker follows both, palm detector off" else "Fewer than two hands: one hand followed, the second looked for every ${palmSearch.searchEvery} frames")
         }
-        onResult(Result(hands, meta?.capturedAtMs ?: result.timestampMs(), meta?.submittedAtMs ?: now, meta?.decodeMs ?: 0, now, meta?.window, meta?.gpu ?: (delegate == "GPU"), idleSearch = meta?.idle == true))
+        onResult(Result(hands, meta?.capturedAtMs ?: result.timestampMs(), meta?.submittedAtMs ?: now, meta?.decodeMs ?: 0, now, meta?.window, meta?.gpu ?: (delegate == "GPU"), idleSearch = meta?.idle == true, searchOnly = searchOnly))
     }
 
     /** Every hand MediaPipe found (two at most, see setNumHands), in its order. */

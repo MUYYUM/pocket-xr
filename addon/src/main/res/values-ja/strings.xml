@@ -37,4 +37,7 @@
     <string name="core_disclosure_notes_use">通知をグラスに表示し、押すとその通知のアプリを開き、消去した通知を削除します。</string>
     <string name="core_disclosure_notes_without">なくても、Pocket XR のほかの機能はすべて使えます。通知ページは空のままです。</string>
     <string name="core_disclosure_it_reads">読み取る内容:</string>
+    <!-- 1.3: Android's Restricted settings for an add-on installed from a file -->
+    <string name="addon_restricted_note">このアドオンはアプリストアではなくファイルからインストールされたため、オンにする前に Android が一度確認します。アプリのアクセスが拒否されたと表示されたら、「アプリ情報」をタップし、⋮ メニューから「制限付き設定を許可」を選んで、ここに戻ってください。Google Play 版の Pocket XR には組み込まれているので、この確認はありません。</string>
+    <string name="addon_app_info">アプリ情報</string>
 </resources>

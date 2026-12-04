@@ -728,9 +728,7 @@ class PanelHostService : IPanelHost.Stub() {
      * root task made full screen with a WindowContainerTransaction, as the Space's own is ([clearFreeform]), has none.
      */
     override fun fullScreenApp(displayId: Int, packageName: String): String = try {
-        val task = rootTasks(displayId).firstOrNull { r ->
-            listOf("topActivity", "baseActivity").any { (field(r, it) as? android.content.ComponentName)?.packageName == packageName }
-        }
+        val task = rootTasks(displayId).firstOrNull { r -> startedBy(r, packageName) }
         if (task == null) {
             "no task of $packageName on display $displayId (z order ${zOrder(displayId)})"
         } else {
@@ -746,6 +744,54 @@ class PanelHostService : IPanelHost.Stub() {
             val after = rootTasks(displayId).firstOrNull { field(it, "taskId") == field(task, "taskId") }?.let { modeName(windowingMode(it)) } ?: "gone"
             "$packageName's task ${field(task, "taskId")} on display $displayId made full screen: it was $before, now $after".also { logI(it) }
         }
+    } catch (e: Throwable) {
+        "failed: ${describe(e)}".also { error = it; logW(it) }
+    }
+
+    /**
+     * 1.6.41 (Crr66, Netflix on a Galaxy S20: "still no way to close the netflix window from within the glasses"):
+     * [packageName]'s root tasks on [displayId] removed with IActivityTaskManager.removeTask, as a swipe away in Recent
+     * apps does (the shell holds REMOVE_TASKS, as for [removeLeftovers]). Only that package's tasks on that display.
+     */
+    override fun closeApp(displayId: Int, packageName: String): String = try {
+        // 1.6.43: the app's own root tasks, and its tasks inside another root task (DeX's Desk), never that other root.
+        val ids = rootTasks(displayId).flatMap { r -> appTaskIds(r, packageName) }.distinct()
+        if (ids.isEmpty()) {
+            "no task of $packageName on display $displayId to close (z order ${zOrder(displayId)})"
+        } else {
+            val results = ids.map { id ->
+                val ok = runCatching {
+                    method(taskManager, "removeTask") { it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType }
+                        .invoke(taskManager, id) as? Boolean
+                }.getOrElse { return@map "task $id: removeTask failed: ${describe(it)}" }
+                "task $id: " + when (ok) {
+                    true -> "removed"
+                    false -> "Android did not remove it (removeTask returned false)"
+                    null -> "removeTask returned nothing"
+                }
+            }
+            Thread.sleep(150)
+            val left = rootTasks(displayId).sumOf { r -> appTaskIds(r, packageName).size }
+            "$packageName on display $displayId closed: ${results.joinToString()}; $left of its tasks left, z order now ${zOrder(displayId)}".also { logI(it) }
+        }
+    } catch (e: Throwable) {
+        "failed: ${describe(e)}".also { error = it; logW(it) }
+    }
+
+    override fun removeTasks(displayId: Int, taskIds: IntArray): String = try {
+        val results = taskIds.distinct().map { id ->
+            val ok = runCatching {
+                method(taskManager, "removeTask") { it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType }
+                    .invoke(taskManager, id) as? Boolean
+            }.getOrElse { return@map "task $id: removeTask failed: ${describe(it)}" }
+            "task $id: " + when (ok) {
+                true -> "removed"
+                false -> "Android did not remove it (removeTask returned false)"
+                null -> "removeTask returned nothing"
+            }
+        }
+        Thread.sleep(150)
+        "tasks ${taskIds.joinToString()} on display $displayId: ${results.joinToString()}; z order now ${zOrder(displayId)}".also { logI(it) }
     } catch (e: Throwable) {
         "failed: ${describe(e)}".also { error = it; logW(it) }
     }
@@ -1338,6 +1384,53 @@ class PanelHostService : IPanelHost.Stub() {
     }
 
     /** 1.1.1: [field] of a RootTaskInfo, or the same thing in Android 11's StackInfo (stackId, visible). */
+    /** 1.6.43: the packages that started root task [r] and its child tasks (base intent, real activity, child names). */
+    private fun owners(r: Any): Set<String> = buildSet {
+        (taskField(r, "baseIntent") as? android.content.Intent)?.component?.packageName?.let(::add)
+        (taskField(r, "realActivity") as? android.content.ComponentName)?.packageName?.let(::add)
+        (field(r, "childTaskNames") as? Array<*>)?.forEach { n -> (n as? String)?.let { android.content.ComponentName.unflattenFromString(it)?.packageName }?.let(::add) }
+        // 1.6.62 (John Davis's S20 FE, Android 11: a Teams meeting on the phone): Android 11's StackInfo has none of the
+        // above, only its tasks' names (each task's first activity), so its owners came out empty there.
+        (field(r, "taskNames") as? Array<*>)?.forEach { n -> (n as? String)?.let { android.content.ComponentName.unflattenFromString(it)?.packageName }?.let(::add) }
+    }
+
+    /**
+     * 1.6.43: root task [r] is [pkg]'s own: by its top or base activity, or by who started it (not by another child task).
+     * 1.6.44 (Mike's Aura: Home over Netflix's sign-in picker found "no task of com.netflix.mediaclient"): a plain task
+     * lists itself among its child tasks, and that entry's name is who started it, so it counts too.
+     */
+    private fun startedBy(r: Any, pkg: String): Boolean =
+        listOf("topActivity", "baseActivity").any { (field(r, it) as? android.content.ComponentName)?.packageName == pkg } ||
+            (taskField(r, "baseIntent") as? android.content.Intent)?.component?.packageName == pkg ||
+            (taskField(r, "realActivity") as? android.content.ComponentName)?.packageName == pkg ||
+            ownChildName(r) == pkg
+
+    /** 1.6.44: the package [r]'s own entry among its child tasks names (a plain task lists itself), or null. */
+    private fun ownChildName(r: Any): String? {
+        val id = taskField(r, "taskId") as? Int ?: return null
+        val childIds = (field(r, "childTaskIds") as? IntArray) ?: return null
+        val i = childIds.indexOf(id).takeIf { it >= 0 } ?: return null
+        return ((field(r, "childTaskNames") as? Array<*>)?.getOrNull(i) as? String)?.let { android.content.ComponentName.unflattenFromString(it)?.packageName }
+    }
+
+    /**
+     * 1.6.43: the ids of [pkg]'s tasks in root task [r]: its child tasks named for [pkg] when [r] holds others too (DeX's
+     * Desk), else [r] itself when it is [pkg]'s own.
+     */
+    private fun appTaskIds(r: Any, pkg: String): List<Int> {
+        val id = taskField(r, "taskId") as? Int ?: return emptyList()
+        val childIds = (field(r, "childTaskIds") as? IntArray)?.toList().orEmpty()
+        val childNames = (field(r, "childTaskNames") as? Array<*>)?.map { it as? String }.orEmpty()
+        val children = childIds.indices.filter { i ->
+            childNames.getOrNull(i)?.let { android.content.ComponentName.unflattenFromString(it)?.packageName } == pkg
+        }.map { childIds[it] }.filter { it != id }
+        return when {
+            children.isNotEmpty() -> children
+            startedBy(r, pkg) -> listOf(id)
+            else -> emptyList()
+        }
+    }
+
     private fun taskField(o: Any, name: String): Any? = field(o, name) ?: when (name) {
         "taskId" -> field(o, "stackId")
         "isVisible" -> field(o, "visible")
@@ -1369,9 +1462,15 @@ class PanelHostService : IPanelHost.Stub() {
         val infos = rootTaskInfos(displayId) ?: return@guard null
         infos.filterNotNull().mapNotNull { r ->
             val id = taskField(r, "taskId") as? Int ?: return@mapNotNull null
-            val pkg = listOf("topActivity", "baseActivity").firstNotNullOfOrNull { (field(r, it) as? android.content.ComponentName)?.packageName }
-                ?: return@mapNotNull null
-            com.hayeco.flipspaces.core.spatial.LaunchDisplay.line(id, pkg)
+            // 1.6.46 (Mike's Aura: DeX's Desk read "empty" while Netflix's task was in it, so the Desk was left out, Netflix
+            // was taken for closed, and the glasses went back to 3D with Netflix still up): a root with no activity of its
+            // own is listed too, as "-", for its child tasks.
+            val pkg = listOf("topActivity", "baseActivity").firstNotNullOfOrNull { (field(r, it) as? android.content.ComponentName)?.packageName } ?: "-"
+            // 1.6.43: who started the task, and its child tasks', which stay the app while another app's screen (Android's
+            // sign-in picker) fills it.
+            // 1.6.45: and its child tasks' ids, so a task the app was seen in is known again under another name.
+            val children = (field(r, "childTaskIds") as? IntArray)?.toList().orEmpty()
+            com.hayeco.flipspaces.core.spatial.LaunchDisplay.line(id, pkg, owners(r).joinToString(",").ifEmpty { null }, children)
         }.toTypedArray()
     }
 

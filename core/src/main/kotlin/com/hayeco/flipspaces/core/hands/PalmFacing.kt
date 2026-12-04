@@ -39,8 +39,11 @@ object PalmFacing {
      * True when the palm faces the camera. A hand MediaPipe could not name ([HandFrame.rightHand]
      * null) is taken as facing, as before 0.4.1, since the picture alone cannot tell.
      */
-    fun towardCamera(hand: HandFrame, minOpen: Float = MIN_OPEN): Boolean {
-        val right = hand.rightHand ?: return true
+    fun towardCamera(hand: HandFrame, minOpen: Float = MIN_OPEN, flipped: Boolean = false): Boolean {
+        // 3 December 2026: [flipped] swaps the side here, so a hand seen edge on stays "not toward" either way. Taking
+        // the opposite of the unflipped answer made every edge-on pinch "palm toward the glasses": in MrPopkorn's
+        // session all 22 edge-on pinches read so, and 13 of them opened the launcher instead of pressing.
+        val right = (hand.rightHand ?: return true) != flipped
         val t = turn(hand)
         return if (right) t > minOpen else t < -minOpen
     }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s 正在眼镜上全屏显示</string>
+    <string name="pointer_card_protected_text">只有 Pocket XR 的指针能点按其中内容，而指针已关闭。触控板上的主页按钮可以关闭 %1$s。</string>
+    <string name="pointer_card_off_title">Pocket XR 的指针已关闭</string>
+    <string name="pointer_card_off_text">没有指针，触控板就无法点按 DeX 窗口，也无法点按在眼镜上全屏播放的应用（例如 Netflix）。</string>
+    <string name="pointer_card_not_now">以后再说</string>
+    <string name="pointer_card_service_name">Pocket XR 指针</string>
+    <string name="pointer_card_restricted_steps">它是从文件安装的，不是来自应用商店，因此 Android 起初会在“无障碍”中将“%2$s”显示为灰色。1. 点按“%1$s”。2. 点按 ⋮ 菜单，再点按“允许受限设置”。3. 返回后点按“设置”，并在“无障碍”中开启“%2$s”。</string>
+</resources>

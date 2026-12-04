@@ -312,6 +312,16 @@
     <!-- %1$s is the glasses' display mode (for example 3D side by side), or reading / switching -->
     <string name="pad_glasses_display">Glasses display: %1$s</string>
     <string name="pad_how_to_use">How to use the trackpad</string>
+    <!-- 1.6.38 (Mike, 28 Nov 2026): the trackpad's button guide. -->
+    <string name="pad_button_guide">What the buttons do</string>
+    <string name="pad_guide_back">Back in the window you point at</string>
+    <string name="pad_guide_lock">Lock the windows in place</string>
+    <string name="pad_guide_keyboard">Type into the window</string>
+    <string name="pad_guide_curve">Curve the window you point at</string>
+    <string name="pad_guide_recentre">Bring everything in front of you</string>
+    <string name="pad_guide_home">Open the launcher; hold to bring the dot back</string>
+    <string name="pad_guide_pad">Slide to move the dot, tap to click</string>
+    <string name="pad_guide_got_it">Got it</string>
     <string name="pad_backup_settings">Save settings to a file</string>
     <string name="pad_backup_settings_subtitle">Your layouts, glasses and trackpad settings, to move to the Google Play version or a new phone</string>
     <string name="pad_restore_settings">Restore settings from a file</string>
@@ -334,6 +344,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s (%2$s, so it can\'t run)</string>
     <string name="pad_new_windows_curve_flat">New windows curve: flat</string>
     <string name="pad_new_windows_curve_percent">New windows curve: %1$d %%</string>
+    <string name="pad_new_windows_size">New windows size: %1$d %%</string>
+    <string name="pad_new_windows_distance">New windows distance: %1$s m</string>
+    <string name="pad_smaller">Smaller</string>
+    <string name="pad_bigger">Bigger</string>
     <!-- The ends of the curve slider -->
     <string name="pad_curve_flat">Flat</string>
     <string name="pad_curve_strong">Strong</string>
@@ -450,8 +464,8 @@
     <string name="pad_warp_with_lsr">Warp with LSR: on next time it\'s switched on.</string>
     <string name="pad_warp_resumes">Warp goes back in after a drop.</string>
     <string name="pad_warp_pauses">Warp pauses at the first drop.</string>
-    <string name="pad_screens_locked">Screens locked</string>
-    <string name="pad_screens_unlocked">Screens unlocked</string>
+    <string name="pad_screens_locked">Screens locked in place</string>
+    <string name="pad_screens_unlocked">Screens can move again</string>
     <string name="pad_open_windows_first">Open some windows first.</string>
     <!-- %1$s is the new preset's name -->
     <string name="pad_preset_saved">Saved as %1$s.</string>
@@ -1393,8 +1407,10 @@
     <string name="spatial_view_turn_off_3d">Turn off the glasses\' 3D mode for 2D at 120 Hz</string>
     <!-- Notice on the glasses -->
     <string name="spatial_depth_glasses_menu">Turn on 3D in your glasses menu first</string>
+    <string name="spatial_depth_glasses_button">Switch between 2D and 3D on the glasses themselves</string>
     <!-- Notice on the glasses -->
     <string name="spatial_steady_turn_on_6dof">Steady mode in 6DoF: turn on 6DoF in your glasses\' menu (Spatial Display) so the screen stays put as you move</string>
+    <string name="spatial_steady_not_kept">Steady mode is off: these glasses restart when Ultrawide is turned on and come back without it</string>
     <!-- Notice on the glasses -->
     <string name="spatial_steady_turn_off_6dof">Steady mode is off: turn 6DoF off again in your glasses\' menu, and use Follow mode with Stabilizer off</string>
     <!-- Setting that stops windows from being moved or resized -->
@@ -1491,6 +1507,8 @@
     <string name="spatial_card_back_would_close_line">Back would close %1$s.</string>
     <!-- %1$s is an app name -->
     <string name="spatial_card_back_would_close">Back would close %1$s</string>
+    <string name="spatial_card_back_might_close">Back might close %1$s</string>
+    <string name="spatial_card_back_question_cancel">Go back in the app, close this window, or cancel?</string>
     <string name="spatial_card_back_anyway_question">Go back anyway, or close this window?</string>
     <string name="spatial_card_go_back">Go back</string>
     <string name="spatial_card_close_window">Close window</string>
@@ -1703,4 +1721,14 @@
     <string name="home_max_windows">Windows in the Space: %1$d</string>
     <string name="home_max_windows_detail">How many windows can be open at once, PC screens included. More windows need more of your phone\'s power, and each PC screen is a video your phone decodes.</string>
     <string name="space_problem_panel_limit">%1$d windows is the limit; close one first, or raise Windows in the Space in the phone\'s settings.</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s needs the Pocket XR add-on to click</string>
+    <string name="space_check_phone_tap">Check your phone and tap %1$s</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s plays full screen, and the Pocket XR add-on’s pointer is off. The add-on came from a file, not an app store, so Android asks once. If it says the app was denied access, tap App info, then the ⋮ menu, then Allow restricted settings, then Set up. Pocket XR from Google Play does not ask.</string>
+    <string name="sys_addon_app_info">App info</string>
+    <string name="home_old_addon_title">You can remove the old Pocket XR Add-on</string>
+    <string name="home_old_addon_message">Pocket XR from Google Play now has the pointer and phone notifications built in, so the separate Pocket XR Add-on app isn\'t needed any more. It\'s also why Accessibility shows a second, greyed out Pocket XR pointer.\n\nRemove opens its App info. Tap Uninstall there.</string>
+    <string name="home_old_addon_remove">Remove</string>
+    <string name="home_old_addon_not_now">Not now</string>
 </resources>

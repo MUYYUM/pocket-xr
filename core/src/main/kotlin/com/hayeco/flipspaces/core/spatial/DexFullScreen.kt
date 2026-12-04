@@ -193,6 +193,15 @@ object PlainDisplayPlan {
     fun usable(hostsTasks: Boolean, dexDesktop: Boolean): Boolean = hostsTasks && !dexDesktop
 
     /** Why the session stops, for the log. */
+    /**
+     * 1.6.61 (MrPopkorn, S23 Ultra on Android 17, XREAL One: every plug-in waited 6 s on the glasses' blank display,
+     * then again after the 3D switch re-plugged them, 8 to 23 s in all): with DeX off, Android there never says whether
+     * the glasses can host apps (canHostTasks is refused to apps), so a session can never see them as usable. A try that
+     * ended that way gives up for good on this phone's build, until the setting is switched on again.
+     */
+    fun givesUp(why: Stop, lastMode: com.hayeco.flipspaces.core.ContentMode?): Boolean =
+        why == Stop.DISPLAY_NEVER_USABLE && lastMode == com.hayeco.flipspaces.core.ContentMode.UNKNOWN
+
     enum class Stop(val label: String) {
         DISPLAY_NEVER_USABLE("the glasses did not come back as a display apps can open on without DeX"),
         SPACE_NOT_SEEN("the Space was not seen on the plain display"),

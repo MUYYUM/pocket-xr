@@ -187,6 +187,10 @@ object SpaceSession {
     /** 0.5.19: the curve new windows open with (0 flat to 1), from the trackpad's menu; the renderer reads it at each new window. */
     @Volatile var curveDefault: Float = 0f
 
+    /** 1.6.61 (issue 12): the size, percent, and distance, metres, new windows open at, from the trackpad's menu. */
+    @Volatile var newWindowSize: Int = com.hayeco.flipspaces.core.spatial.NewWindowSize.DEFAULT_PERCENT
+    @Volatile var newWindowDistance: Float = com.hayeco.flipspaces.core.spatial.NewWindowSize.DEFAULT_DISTANCE_M
+
     /** 0.5.19: the whole Space wrapped round Mike as one cylinder, from the trackpad's menu ([com.hayeco.flipspaces.core.spatial.SpaceWrap]). */
     @Volatile var wrap: Boolean = false
 
@@ -248,11 +252,19 @@ object SpaceSession {
     @Volatile var textSizeSettledSeq: Long = 0L
 
     /**
-     * Unreleased (John Davis: no Text size in the Menu after clicking a window): the focused window, kept across Space
+     * 1.6.41 (John Davis: no Text size in the Menu after clicking a window): the focused window, kept across Space
      * starts in this run ([com.hayeco.flipspaces.core.spatial.FocusedWindow.restored]), since the glasses' 2D / 3D
      * re-plug starts a new Space whose renderer had nothing focused.
      */
     @Volatile var focusKept: com.hayeco.flipspaces.core.spatial.FocusedWindow.Kept? = null
+
+    /**
+     * 1.6.38 (Mike, 28 Nov 2026: start with the launcher open): when a Space last drew (elapsed realtime, 0 for never this
+     * run) and whether its launcher was open (or about to open), so the next Space tells a new start from a 2D / 3D or
+     * Ultrawide re-plug ([com.hayeco.flipspaces.core.spatial.LauncherAtStart]).
+     */
+    @Volatile var spaceFrameMs: Long = 0L
+    @Volatile var launcherOpenAtEnd: Boolean = false
 
     /** 0.5.19: packages that crashed on a panel, and when (uptime), across Space starts. */
     val crashedApps = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -301,12 +313,34 @@ object SpaceSession {
      * pointer not turned on): a protected app full screen over the Space, while it is open. The Space then takes no
      * pointer: a mouse is not captured, so DeX's own arrow moves and clicks in the app, with or without the add-on.
      */
+    /**
+     * 1.6.42: a protected app the glasses are switched to 2D for ([com.hayeco.flipspaces.core.spatial.ProtectedFlat]):
+     * waiting for 2D, then open ([launchedMs] set), until it closes. Kept here, not in the Space, because the glasses'
+     * switch re-plugs their display and the Space starts again on the new one.
+     */
+    data class FlatFor(val app: AppEntry, val why: String, val sinceMs: Long, val launchedMs: Long? = null)
+
+    @Volatile var flatFor: FlatFor? = null
+
+    /**
+     * 1.6.45: the tasks each protected app was seen in on the glasses ([com.hayeco.flipspaces.core.spatial.ProtectedTasks]),
+     * kept across Spaces, so an old one is closed before the app starts again.
+     */
+    val protectedTasks: MutableMap<String, Set<Int>> = java.util.concurrent.ConcurrentHashMap()
+
     @Volatile var protectedOver: String? = null
         internal set(value) {
             val changed = field != value
             field = value
             if (changed) dexListeners.forEach { it(dexWindowOver) }
         }
+
+    /**
+     * 1.6.41: closes the protected app full screen over the Space ([protectedOver]), with how it was asked for; set by
+     * the Space while one is ([SpaceActivity.closeProtectedApp]), null otherwise.
+     */
+    @Volatile var closeProtected: ((String) -> Unit)? = null
+        internal set
 
     /** Whether pointer signals go to the Space: it is up, no DeX window has been handed the pointer, no protected app is over it. */
     val routesToSpace: Boolean get() = active && dexWindowOver == null && protectedOver == null
@@ -332,6 +366,9 @@ object SpaceSession {
      * with the hand model; the hand model moves to the CPU for the rest of its camera session.
      */
     @Volatile var handsOffGpu: Boolean = false
+
+    /** 1.6.61: the guard found its move did not help: the hand model goes back to the GPU (taken by the camera's loop). */
+    @Volatile var handsBackToGpu: Boolean = false
 
     /** 0.5.3: the Space has drawn steadily for a while (the MediaPipe CPU trial waits for it). */
     @Volatile var steady: Boolean = false

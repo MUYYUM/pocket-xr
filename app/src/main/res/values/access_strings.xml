@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.38 (Mike: accesses lost at each update): AccessKeeper's one-tap notifications. -->
+<resources>
+    <string name="access_lost_title">Turn back on after the update</string>
+    <string name="access_lost_notes">Android turned off Pocket XR\'s Notification access when it updated, so your phone\'s notifications don\'t show on the glasses. Tap to turn it back on.</string>
+    <string name="access_lost_pointer">Android turned off Pocket XR\'s pointer (an accessibility service) when it updated, so the pointer can\'t click DeX windows. Tap to turn it back on.</string>
+    <string name="access_lost_action">Turn on</string>
+</resources>

@@ -103,4 +103,16 @@ class DexFullScreenTest {
         assertFalse(PlainDisplayPlan.usable(hostsTasks = false, dexDesktop = false))
         assertFalse(PlainDisplayPlan.usable(hostsTasks = true, dexDesktop = true))
     }
+
+    @org.junit.Test
+    fun aPlainDisplayThatAndroidNeverReportsGivesUp() {
+        // 1.6.61 (MrPopkorn's S23 Ultra, Android 17): with DeX off the glasses stayed "not known yet" for the whole wait.
+        val unknown = com.hayeco.flipspaces.core.ContentMode.UNKNOWN
+        org.junit.Assert.assertTrue(PlainDisplayPlan.givesUp(PlainDisplayPlan.Stop.DISPLAY_NEVER_USABLE, unknown))
+        // Mirroring, no glasses display at all, or another way of ending may change next time: tried again.
+        org.junit.Assert.assertFalse(PlainDisplayPlan.givesUp(PlainDisplayPlan.Stop.DISPLAY_NEVER_USABLE, com.hayeco.flipspaces.core.ContentMode.MIRROR))
+        org.junit.Assert.assertFalse(PlainDisplayPlan.givesUp(PlainDisplayPlan.Stop.DISPLAY_NEVER_USABLE, null))
+        org.junit.Assert.assertFalse(PlainDisplayPlan.givesUp(PlainDisplayPlan.Stop.SPACE_NOT_SEEN, unknown))
+        org.junit.Assert.assertFalse(PlainDisplayPlan.givesUp(PlainDisplayPlan.Stop.UNPLUGGED, unknown))
+    }
 }

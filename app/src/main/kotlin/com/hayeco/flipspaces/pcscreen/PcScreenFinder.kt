@@ -77,23 +77,31 @@ class PcScreenFinder(context: Context, private val found: (List<Host>) -> Unit) 
                         val text = String(packet.data, 0, packet.length).trim()
                         if (text.startsWith("POCKETXR-HERE")) packet.address.hostAddress?.let { from ->
                             val ports = text.split(" ", limit = 4).getOrNull(3)?.let { com.hayeco.flipspaces.pcvr.PcVrHelper.herePorts(it) }.orEmpty()
-                            answered[from] = ports.ifEmpty { listOf(PcScreenAddress.DEFAULT_PORT) }
+                            // 1.6.54 (Mike's puck, 1 Dec 2026: PC screen 3 said all 1 PC screens were in use with three
+                            // Apollos running): a Windows or Mac helper names no ports, and the puck's mDNS found only the
+                            // main Apollo. Each PC screen's usual port is asked instead ([PROBE_PORTS]); only hosts that
+                            // answer are listed.
+                            answered[from] = ports.ifEmpty { PROBE_PORTS }
                         }
                     }
                 }
             }
-            for ((address, ports) in answered) for (port in ports) {
-                val seen = Host(address, address, port)
-                val name = hostName(seen) ?: continue
-                main.post {
-                    if (running && hosts.values.none { it.address == address && it.port == port }) {
-                        val h = seen.copy(name = name, service = name)
-                        hosts[h.typed] = h
-                        Log.i(TAG, "finder: found $name at ${h.typed} through its PC helper")
-                        found(hosts.values.toList())
+            // Each port asked on its own thread: a port with nothing on it can take the whole timeout behind a firewall.
+            val asks = answered.flatMap { (address, ports) -> ports.map { port -> address to port } }.map { (address, port) ->
+                Thread({
+                    val seen = Host(address, address, port)
+                    val name = hostName(seen) ?: return@Thread
+                    main.post {
+                        if (running && hosts.values.none { it.address == address && it.port == port }) {
+                            val h = seen.copy(name = name, service = name)
+                            hosts[h.typed] = h
+                            Log.i(TAG, "finder: found $name at ${h.typed} through its PC helper")
+                            found(hosts.values.toList())
+                        }
                     }
-                }
+                }, "PcScreen-ask").apply { start() }
             }
+            asks.forEach { it.join() }
         }
     }
 
@@ -157,6 +165,12 @@ class PcScreenFinder(context: Context, private val found: (List<Host>) -> Unit) 
 
     private companion object {
         const val TAG = "PcScreen"
+
+        /**
+         * 1.6.54: the ports asked on a computer whose helper names none: the main Apollo or Sunshine, PC screens 2 and 3's
+         * Apollos, Pocket XR for Windows' own host, then PC screens 4 to 6's (the PC setup's table, PocketXR-PC-Screens.ps1).
+         */
+        val PROBE_PORTS = listOf(47989, 48989, 49989, 50989, 51989, 52989, 53989)
         const val SERVICE = "_nvstream._tcp"
         const val HELPER_PORT = 47610
     }

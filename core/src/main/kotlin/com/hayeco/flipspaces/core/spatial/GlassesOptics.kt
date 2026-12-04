@@ -255,6 +255,18 @@ object StereoLayout {
     fun isSbsMode(width: Int, height: Int): Boolean = height > 0 && width.toFloat() / height >= SBS_MIN_ASPECT
 
     /**
+     * 1.6.53 (MrPopkorn's One in DeX, 1 Dec 2026: "the spatial space shrinks to 1:1" in 3D Full SBS): Samsung DeX without
+     * Good Lock MultiStar's DeX high resolution puts its own smaller size on the glasses' display (a size override, as
+     * `wm size` sets: 1920 x 1080 on his S23, 1600 x 900 on Mike's Flip 7). The glasses still take their 3840 x 1080 mode,
+     * but apps are drawn at the override, so the Space saw a 16:9 window, drew one picture, and Android put it in the middle
+     * of the 32:9 mode: each eye got about a square half of it. True when the mode ([modeWidth] by [modeHeight]) is side by
+     * side and the size apps get ([width] by [height]) is not: the override is cleared (Mike's Flip 7: the Space went side
+     * by side at once, and DeX did not put the size back).
+     */
+    fun sizeOverrideHidesSbs(modeWidth: Int, modeHeight: Int, width: Int, height: Int): Boolean =
+        isSbsMode(modeWidth, modeHeight) && !isSbsMode(width, height)
+
+    /**
      * Of the display's modes (width, height, refresh), the side by side one to ask for: the
      * widest 32:9 mode, at the highest refresh rate; null when the glasses offer none.
      */

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import com.hayeco.flipspaces.FlipSpacesApp
 import com.hayeco.flipspaces.R
 import com.hayeco.flipspaces.core.hands.HandProviderKind
@@ -39,6 +40,17 @@ object PointerHub {
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
     fun submit(signal: PointerSignal, source: HandProviderKind) {
+        // 1.6.41 (Crr66: "still no way to close the netflix window from within the glasses"): over a protected app
+        // full screen, Home closes it and the Space comes back ([com.hayeco.flipspaces.core.spatial.ProtectedClose]).
+        val over = SpaceSession.protectedOver
+        if (com.hayeco.flipspaces.core.spatial.ProtectedClose.closes(signal, over)) {
+            val close = SpaceSession.closeProtected
+            if (close != null) {
+                close("Home on the ${source.label}")
+                return
+            }
+            Log.w("FlipSpacesPointer", "Home on the ${source.label} over $over: the Space is not there to close it; sent on as before")
+        }
         // While the Space is on the glasses, the pointer is its 3D ray, not the DeX cursor (1.6.15: unless a DeX window
         // for a protected app is open over it, which only the DeX cursor can click).
         if (SpaceSession.routesToSpace) {

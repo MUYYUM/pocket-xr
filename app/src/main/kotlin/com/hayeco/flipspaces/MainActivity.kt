@@ -61,7 +61,9 @@ class MainActivity : ComponentActivity() {
     /** 0.5.37: a launch from the app's icon (or a recents return to it) goes to the trackpad, and this screen closes. */
     private fun opensTrackpad(i: Intent?): Boolean {
         if (i?.action != Intent.ACTION_MAIN && i?.action != null) return false
-        startActivity(Intent(this, TrackpadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        // Unreleased (Woodboah, an Aura puck): on an Android XR device itself, the XR home with the PC screens instead.
+        val home = if (XrHomeActivity.home(this) == com.hayeco.flipspaces.core.XrHost.Home.XR_HOME) XrHomeActivity::class.java else TrackpadActivity::class.java
+        startActivity(Intent(this, home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         finish()
         return true
     }
@@ -73,6 +75,14 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
+        // Unreleased (Mike's Aura puck, 29 Nov 2026): plugging the glasses into the puck sent their USB attach here, and
+        // this phone screen opened saying "Plug in your glasses to begin" with Open trackpad. On Android XR the system
+        // owns the glasses: the attach opens nothing.
+        if (com.hayeco.flipspaces.core.XrHost.ignoresGlassesUsb(XrHomeActivity.isAndroidXr(this), intent?.action)) {
+            Log.i("FlipSpaces/Mode", "the glasses' USB attach on Android XR: nothing opened")
+            finish()
+            return
+        }
         AppExit.reopened(this)
         // 0.5.37 (Mike: reopening the app showed the old developer screen; "I'd rather have the Pocket XR trackpad always
         // appear when I open the app"): the app's icon opens the trackpad. The glasses' USB prompt still comes here.
@@ -80,6 +90,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         monitor = DisplayMonitor(this)
         installedApps = InstalledApps(this)
+        val androidXr = XrHomeActivity.isAndroidXr(this)
 
         setContent {
             FlipSpacesTheme {
@@ -93,7 +104,9 @@ class MainActivity : ComponentActivity() {
                 var query by remember { mutableStateOf("") }
                 var message by remember { mutableStateOf<String?>(null) }
                 var resumes by remember { mutableIntStateOf(0) }
-                val glasses = DisplaySelector.state(displays, choices.preferredDisplayId)
+                // Unreleased (Mike's Aura puck, 29 Nov 2026): on Android XR the glasses' display belongs to the system; its
+                // "Show on glasses" put Pocket XR's own glasses screen on it. Never offered there.
+                val glasses = if (androidXr) GlassesState.NotConnected() else DisplaySelector.state(displays, choices.preferredDisplayId)
                 val connected = glasses as? GlassesState.Connected
                 val assessment = remember(connected, hosting, resumes) {
                     connected?.let { SpacesLauncher.assess(this, it.display) }
@@ -120,7 +133,10 @@ class MainActivity : ComponentActivity() {
                 // show up, unless Android already says the display only mirrors (the attempt
                 // would just be denied).
                 LaunchedEffect(connected?.display?.id, assessment?.mode, surface) {
-                    if (connected == null) {
+                    // Unreleased (Mike's Aura puck): on Android XR the glasses' display is the system's own output.
+                    if (androidXr) {
+                        Log.i("FlipSpaces/Mode", "main screen plug-in step skipped: Android XR owns the glasses' display (display ${connected?.display?.id})")
+                    } else if (connected == null) {
                         GlassesAutoOpen.reset()
                         SpacesState.clearDenial()
                         SpacesState.setBanner(null)
@@ -158,8 +174,10 @@ class MainActivity : ComponentActivity() {
                         message = SpaceRouting.launch(this, app, connected?.display, windowing, LaunchSource.PHONE_LIST)
                     },
                     onOpenHands = { startActivity(Intent(this, HandsActivity::class.java)) },
-                    onOpenTrackpad = { startActivity(Intent(this, TrackpadActivity::class.java)) },
-                    onOpenTrackpadSettings = { startActivity(Intent(this, TrackpadActivity::class.java).putExtra(TrackpadActivity.EXTRA_MENU, true)) },
+                    // 1.6.33 (Crr66: two Pocket XR lock screens in the app overview): with no NEW_TASK the trackpad's own
+                    // task affinity was ignored and a second trackpad opened in this screen's task, beside the first.
+                    onOpenTrackpad = { startActivity(trackpadIntent()) },
+                    onOpenTrackpadSettings = { startActivity(trackpadIntent().putExtra(TrackpadActivity.EXTRA_MENU, true)) },
                     onOpenSpatial = { startActivity(Intent(this, SpatialActivity::class.java)) },
                     onOpenHeadTracking = { startActivity(Intent(this, HeadTrackingActivity::class.java)) },
                     onGlassesReport = {
@@ -168,7 +186,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onSendLogs = { SendLogs.send(this, this) },
                     onOpenTour = { startActivity(Intent(this, TourActivity::class.java)) },
-                    onGlassesCheck = { startActivity(Intent(this, TrackpadActivity::class.java).putExtra(TrackpadActivity.EXTRA_GLASSES_CHECK, true)) },
+                    onOpenPcScreens = { startActivity(Intent(this, XrHomeActivity::class.java)) },
+                    onGlassesCheck = { startActivity(trackpadIntent().putExtra(TrackpadActivity.EXTRA_GLASSES_CHECK, true)) },
                 )
             }
         }
@@ -207,6 +226,8 @@ class MainActivity : ComponentActivity() {
         GlassesAutoOpen.resumed(this)
         // 1.0.1: if the last run crashed, offer to send the report.
         CrashCatcher.offer(this)
+        // Unreleased (Crr66): the Play build offers once to remove the old add-on app, now built in.
+        com.hayeco.flipspaces.platform.OldAddonNotice.offer(this)
         // 0.5.97: a newer Pocket XR on GitHub Releases. 1.1.15: at most every 12 hours, also at app start and in the background.
         UpdateChecker.checkIfDue(this)
         // 0.4.4: always allowed from a screen in front, should the app start's try have been refused.
@@ -230,6 +251,8 @@ class MainActivity : ComponentActivity() {
     /** 0.5.24: singleTop: a USB prompt's intent comes here; onResume reads it as before. */
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        // Unreleased (the Aura puck): the glasses' USB attach while this screen is open (Settings) changes nothing.
+        if (com.hayeco.flipspaces.core.XrHost.ignoresGlassesUsb(XrHomeActivity.isAndroidXr(this), intent.action)) return
         setIntent(intent)
         // 0.5.37: the icon again while this screen is on top: the trackpad.
         opensTrackpad(intent)
@@ -274,4 +297,8 @@ class MainActivity : ComponentActivity() {
         /** 0.5.87: the trackpad Menu's Pocket XR Settings: this screen itself, not the trackpad redirect. */
         const val ACTION_SETTINGS = "com.hayeco.flipspaces.SETTINGS"
     }
+
+    /** 1.6.33: the one trackpad, in its own task, brought to the front if it is already open. */
+    private fun trackpadIntent(): Intent =
+        Intent(this, TrackpadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
 }

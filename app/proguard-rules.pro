@@ -46,6 +46,12 @@
 # PC screens: libmoonlight-core calls MoonBridge's static methods and reads its fields by name from C.
 -keep class com.limelight.nvstream.jni.** { *; }
 -keep class com.limelight.nvstream.av.** { *; }
+# 1.6.39: Bouncy Castle's provider finds each algorithm by class name (RSA$Mappings, rsa.KeyPairGeneratorSpi, ...).
+# R8 saw nothing use those classes and removed them, so in every Play build the provider had no RSA and pairing with
+# a PC failed at once ("no such algorithm: RSA for provider BC", MrPopkorn, issue #183, an S23 Ultra with 1.6.x from
+# Google Play). The GitHub APK is not shrunk, so it always paired. Kept whole, as Moonlight's own rules do.
+-keep class org.bouncycastle.jcajce.provider.** { *; }
+-keep class org.bouncycastle.jce.provider.** { *; }
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**

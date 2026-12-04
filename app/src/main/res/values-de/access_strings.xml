@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.38 (Mike: accesses lost at each update): AccessKeeper's one-tap notifications. -->
+<resources>
+    <string name="access_lost_title">Nach dem Update wieder einschalten</string>
+    <string name="access_lost_notes">Android hat beim Update von Pocket XR den Benachrichtigungszugriff ausgeschaltet, daher erscheinen die Benachrichtigungen deines Handys nicht in der Brille. Tippe, um ihn wieder einzuschalten.</string>
+    <string name="access_lost_pointer">Android hat beim Update von Pocket XR den Zeiger (eine Bedienungshilfe) ausgeschaltet, daher kann der Zeiger keine DeX-Fenster anklicken. Tippe, um ihn wieder einzuschalten.</string>
+    <string name="access_lost_action">Einschalten</string>
+</resources>

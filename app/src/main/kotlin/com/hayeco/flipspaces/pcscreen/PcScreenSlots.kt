@@ -10,6 +10,12 @@ object PcScreenSlots {
     /** 1.6.20 (a Reddit user with an S26 Ultra asked for more than three): six, each declared in the manifest. */
     const val COUNT = 6
 
+    /**
+     * Unreleased (Mike, the Aura puck: computers found on the XR home): a PC screen opened with this extra (a host
+     * address as typed) chooses that computer at once, as a tap on it in the PC screen's own list does.
+     */
+    const val EXTRA_CHOOSE = "com.hayeco.flipspaces.pcscreen.CHOOSE"
+
     private val activities = listOf(
         PcScreenActivity::class.java.name,
         PcScreen2Activity::class.java.name,

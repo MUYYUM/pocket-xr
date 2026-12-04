@@ -20,6 +20,13 @@ if(EXISTS ${ALVR_LIB})
     add_library(pocketxr_alvr SHARED pocketxr_alvr.cpp)
     target_include_directories(pocketxr_alvr PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(pocketxr_alvr alvr_client_core EGL GLESv2 android log)
+
+    # PC VR on an Android XR device (the XREAL Aura's puck): ALVR's client in an OpenXR session of its own. The Khronos
+    # loader's headers are in openxr/include (Apache-2.0 OR MIT); the loader itself comes from its Maven package and is
+    # opened at run time, so only this library ever loads it.
+    add_library(pocketxr_pcvr_xr SHARED pocketxr_pcvr_xr.cpp)
+    target_include_directories(pocketxr_pcvr_xr PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/openxr/include)
+    target_link_libraries(pocketxr_pcvr_xr alvr_client_core EGL GLESv3 android log dl)
 endif()
 
 # PC screens: Moonlight's streaming core (GPLv3, like Pocket XR) from moonlight-android's jni/moonlight-core, with

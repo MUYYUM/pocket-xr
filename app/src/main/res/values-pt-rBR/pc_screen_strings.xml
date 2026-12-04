@@ -56,6 +56,7 @@
     <string name="pc_screen_away_install">Fora de casa? Instale o Tailscale neste celular e entre com a mesma conta do PC. No PC, execute “Configurar telas do PC” e diga sim para usar fora de casa.</string>
     <string name="pc_screen_away_turn_on">Fora de casa? Ative o Tailscale neste celular (toque em “Fora de casa” abaixo) e depois toque em “Conectar”.</string>
     <string name="pc_screen_away_check_pc">O Tailscale está ativado. Verifique se o PC está ligado e conectado ao Tailscale com a mesma conta.</string>
+    <string name="pc_screen_away_slow">Travando fora de casa? O Tailscale pode estar enviando a imagem pelos servidores de retransmissão dele. Ativar UPnP ou NAT-PMP no roteador de casa costuma dar uma conexão direta.</string>
     <string name="pc_screen_auto">Auto</string>
     <string name="pc_screen_fps">Fluidez: %1$s</string>
     <string name="pc_screen_quality">Qualidade: %1$s</string>
@@ -102,6 +103,10 @@
     <string name="pc_screen_size">Tamanho da tela</string>
     <string name="pc_screen_size_window">Janela</string>
     <string name="pc_screen_size_help">O tamanho com que o computador cria esta tela. Janela segue o formato da janela. Precisa do Pocket XR no computador, ou do Apollo; as mudanças valem na próxima conexão.</string>
+    <string name="pc_screen_which">Tela</string>
+    <string name="pc_screen_which_new">Uma nova</string>
+    <string name="pc_screen_which_own">A própria</string>
+    <string name="pc_screen_which_help">Uma nova adiciona uma tela ao computador, ao lado da dele. A própria mostra a tela principal do computador, do jeito que está (Windows, Mac e Linux). As mudanças valem na próxima conexão.</string>
     <string name="pc_screen_tile_4">Tela do PC 4</string>
     <string name="pc_screen_tile_5">Tela do PC 5</string>
     <string name="pc_screen_tile_6">Tela do PC 6</string>

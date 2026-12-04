@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s è a schermo intero sugli occhiali</string>
+    <string name="pointer_card_protected_text">Solo il puntatore di Pocket XR può toccare al suo interno, e il puntatore è disattivato. Il tasto Home sul touchpad chiude %1$s.</string>
+    <string name="pointer_card_off_title">Il puntatore di Pocket XR è disattivato</string>
+    <string name="pointer_card_off_text">Senza di esso, il touchpad non può toccare nelle finestre DeX né nelle app a schermo intero sugli occhiali, come Netflix.</string>
+    <string name="pointer_card_not_now">Non ora</string>
+    <string name="pointer_card_service_name">Puntatore Pocket XR</string>
+    <string name="pointer_card_restricted_steps">Installato da un file, non da uno store, quindi all’inizio Android mostra %2$s in grigio in Accessibilità. 1. Tocca %1$s. 2. Tocca il menu ⋮, poi Consenti impostazioni con restrizioni. 3. Torna qui, tocca Configura e attiva %2$s in Accessibilità.</string>
+</resources>

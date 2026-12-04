@@ -48,6 +48,12 @@
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|fontScale"
             android:permission="android.permission.DUMP" />
+        <!-- PC VR on an Android XR device, startable from adb on the puck. -->
+        <activity
+            android:name=".pcvr.PcVrXrActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
         <activity
             android:name=".debug.GameRigActivity"
             android:exported="true"

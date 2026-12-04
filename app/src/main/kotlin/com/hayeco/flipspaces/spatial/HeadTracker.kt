@@ -68,6 +68,12 @@ data class HeadLive(
  * stream the Space simply runs head locked.
  */
 object HeadTracker {
+    /** 1.6.40: when the last IMU report came, for the calibration read's wait ([imuStreaming]). */
+    @Volatile private var imuAtMs = Long.MIN_VALUE / 2
+
+    /** 1.6.40: the head tracking stream sent a report in the last second. */
+    val imuStreaming: Boolean get() = SystemClock.elapsedRealtime() - imuAtMs < 1_000L
+
     private const val TAG = "FlipSpaces/Head"
 
     /** 0.5.62: the head reader thread's id once it runs (0 before), for the render thread's hint session. */
@@ -189,6 +195,12 @@ object HeadTracker {
     private val history = HeadPoseHistory()
     @Volatile private var settings = FusionSettings()
     private val recentreRequested = AtomicBoolean(false)
+
+    /**
+     * 1.6.33: recentres the head thread has applied. A recentre is only asked for here and applied on the head thread's
+     * next pass, so the Space waits for this to move before placing anything in the new frame.
+     */
+    val recentresApplied = java.util.concurrent.atomic.AtomicInteger(0)
     private val resetRequested = AtomicBoolean(false)
 
     private var thread: Thread? = null
@@ -416,6 +428,9 @@ object HeadTracker {
     data class FrameRef(val epoch: Int, val jump: Quat)
 
     @Volatile var frameRef = FrameRef(0, Quat.IDENTITY)
+
+    /** 1.6.41: the last recentre's tilt of straight ahead ([com.hayeco.flipspaces.core.spatial.HeadFusion.recentreTilt]), for the wallpaper. */
+    @Volatile var recentreTilt: Quat = Quat.IDENTITY
         private set
 
     /** 0.5.21: whether the glasses lie still now (the fusion's static detector), for the yaw offset check. */
@@ -657,6 +672,8 @@ object HeadTracker {
         val store = SpaceStore(context)
         // 1.6.23: biases saved under an older gravity check's layout, carried back before they seed the fusion.
         store.dropOldGravityPick()?.let { Log.i(TAG, it) }
+        store.forgetRayNeoBiases1631()?.let { Log.i(TAG, it) }
+        store.carryRayNeoAirBiases1650()?.let { Log.i(TAG, it) }
         val staticSeed = store.staticGyroBias
         if (staticSeed != null) {
             val worn = store.wornGyroBias?.takeIf { BiasSavePolicy.decide(it, staticSeed, staticThisSession = false).worn != null }
@@ -1148,7 +1165,7 @@ object HeadTracker {
         val c = appContext ?: return
         val store = SpaceStore(c)
         // 1.6.20: a tested model's own layout is known, so a head lying back never turns it ([GravityAxes]).
-        val verdict = com.hayeco.flipspaces.core.spatial.GravityAxes.check(rest, settings.axes, store.modelAxes, store.model.tested)
+        val verdict = com.hayeco.flipspaces.core.spatial.GravityAxes.check(rest, settings.axes, store.modelAxes, store.model.layoutKnown)
         lastRestGravity = rest.raw
         lastAxesCheck = verdict.line
         Log.i(TAG, verdict.line)
@@ -1207,6 +1224,7 @@ object HeadTracker {
     /** Poses from before a recentre or a new mount are in the old frame: the prediction starts from the new one. Reader thread. */
     private fun restartPrediction(fusion: HeadFusion) {
         pose = fusion.pose()
+        recentreTilt = fusion.recentreTilt
         val now = System.nanoTime()
         synchronized(predictor) {
             predictor.reset()
@@ -1449,6 +1467,7 @@ object HeadTracker {
                 if (imu > 0) {
                     // 0.5.6: a pose that is not a finite rotation is dropped, never drawn ([HeadView]).
                     pose = fused.last().takeIf { HeadView.isUsable(it.orientation) } ?: pose
+                    recentreTilt = fusion.recentreTilt
                     // 0.5.10: every report on the phone's clock from the glasses' own timestamps
                     // ([ImuClock]), not from when its read arrived, so bursts do not shake the pose.
                     val arrivedNs = System.nanoTime()
@@ -1574,6 +1593,7 @@ object HeadTracker {
                 }
                 if (imu > 0) {
                     lastImuMs = nowMs
+                    imuAtMs = SystemClock.elapsedRealtime()
                     lastReportAtNs = SystemClock.elapsedRealtimeNanos()
                     rate.tick(lastReportAtNs, imu)
                     if (!everStreamed) Log.i(TAG, "first IMU report over $label")
@@ -1591,6 +1611,7 @@ object HeadTracker {
                 restartPrediction(fusion)
                 // 1.2.13 (Discussion #81): a steady recentre is a head looking ahead, so its gravity checks the layout.
                 checkAxes(fusion)
+                recentresApplied.incrementAndGet()
             }
             val silentS = (nowMs - lastImuMs) / 1000
             if (silentS >= NO_REPORT_SECONDS) {

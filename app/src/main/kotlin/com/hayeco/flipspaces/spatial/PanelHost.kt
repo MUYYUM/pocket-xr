@@ -77,7 +77,8 @@ object PanelHost {
     // 0.5.37: 14, launchNew (a new instance of a running app); a new version restarts the user service with this code.
     // 1.1.15: 16, rootTaskLines and moveTaskToDisplay (an app's new screen that landed on the phone, back to its window).
     // 1.2.3: 17, the virtual gamepad (gamepadOpen, gamepadInput, gamepadClose) and injectTouches (issue 59).
-    private const val SERVICE_VERSION = 17
+    // 1.6.45: 18, removeTasks; and every service started since 1.2.3 had kept 17 though 1.6.16 to 1.6.44 added calls.
+    private const val SERVICE_VERSION = 18
 
     /**
      * 0.5.52: window displays on the shell's virtual device (Developer: "Windows stay awake when the phone sleeps (test)"),
@@ -446,6 +447,9 @@ object PanelHost {
                 panelDisplayIds += id
                 reportedDisplayIds += id
                 Log.i(PANEL_TAG, "created display $id for $label ${width}x$height at $dpi dpi, $refreshRate Hz (try $attempt, generation $gen)")
+                // 1.6.52: a PC screen's old task (on a display the Space no longer has) goes first, else this start only
+                // brought it to the front there and the new window stayed grey ([com.hayeco.flipspaces.pcscreen.PcScreenOldTask]).
+                if (packageName == FlipSpacesApp.app.packageName) com.hayeco.flipspaces.pcscreen.PcScreenOldTask.clear(FlipSpacesApp.app, activityName)
                 // 0.5.37: a new instance when the Menu's switch is on.
                 val launchError = h.launchNew(id, packageName, activityName, newInstance)
                 Log.i(PANEL_TAG, "launch $label on display $id: ${launchError ?: "launched"}; ${h.describeDisplay(id)}")
@@ -628,6 +632,8 @@ object PanelHost {
             // task Android moved to the phone (often why its window shows App closed) was brought to the front there by a
             // plain NEW_TASK start, whatever display was asked for. Reopen starts it as a new instance on the window's display
             // (0.5.37's New instance, NEW_TASK | MULTIPLE_TASK): the window gets the app; a copy left on the phone stays there.
+            // 1.6.52: a PC screen is one task (singleTask, so a new instance is not made): its old one goes first.
+            if (packageName == FlipSpacesApp.app.packageName) com.hayeco.flipspaces.pcscreen.PcScreenOldTask.clear(FlipSpacesApp.app, activityName)
             val err = runCatching { h.launchNew(displayId, packageName, activityName, true) }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
             Log.i(PANEL_TAG, "reopen $label on display $displayId (a new instance there): ${err ?: "launched"}")
             done(err)
@@ -685,6 +691,38 @@ object PanelHost {
             }
             val reply = runCatching { h.fullScreenApp(displayId, packageName) }.getOrElse { "failed: ${it.javaClass.simpleName}: ${it.message}" }
             if (reply.startsWith("failed")) Log.w(TAG, "full screen $packageName ($why): $reply") else Log.i(TAG, "full screen $packageName ($why): $reply")
+        }
+    }
+
+    /**
+     * 1.6.41: [packageName]'s tasks on [displayId] closed ([IPanelHost.closeApp]); logged with the reply, which
+     * [done] also gets (off the main thread).
+     */
+    fun closeApp(displayId: Int, packageName: String, why: String, done: (String) -> Unit) {
+        calls.execute {
+            val h = host ?: run {
+                Log.w(TAG, "close $packageName on display $displayId ($why): the panel service is not connected")
+                done("failed: the panel service is not connected")
+                return@execute
+            }
+            val reply = runCatching { h.closeApp(displayId, packageName) }.getOrElse { "failed: ${it.javaClass.simpleName}: ${it.message}" }
+            if (reply.startsWith("failed")) Log.w(TAG, "close $packageName ($why): $reply") else Log.i(TAG, "close $packageName ($why): $reply")
+            done(reply)
+        }
+    }
+
+    /** 1.6.45: tasks [taskIds] on [displayId] removed ([IPanelHost.removeTasks]); logged, and the reply to [done] (off the main thread). */
+    fun removeTasks(displayId: Int, taskIds: Set<Int>, why: String, done: (String) -> Unit) {
+        if (taskIds.isEmpty()) return done("no tasks to remove")
+        calls.execute {
+            val h = host ?: run {
+                Log.w(TAG, "remove tasks ${taskIds.joinToString()} on display $displayId ($why): the panel service is not connected")
+                done("failed: the panel service is not connected")
+                return@execute
+            }
+            val reply = runCatching { h.removeTasks(displayId, taskIds.toIntArray()) }.getOrElse { "failed: ${it.javaClass.simpleName}: ${it.message}" }
+            if (reply.startsWith("failed")) Log.w(TAG, "remove tasks ($why): $reply") else Log.i(TAG, "remove tasks ($why): $reply")
+            done(reply)
         }
     }
 

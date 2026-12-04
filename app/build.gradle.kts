@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 1.6.52: the local AI 3D build + the phone-to-phone stream link.
-        versionCode = 238
-        versionName = "1.6.52"
+        // 1.6.64: upstream 1.6.63 merged with local AI 3D + phone-to-phone stream link.
+        versionCode = 251
+        versionName = "1.6.64"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB
@@ -181,6 +181,9 @@ dependencies {
 
     // OpenXR: the Java side of Monado, built from the pocket-xr branch of our Monado fork (docs/OPENXR.md).
     implementation(files("libs/monado/monado-ipc.aar", "libs/monado/monado-auxiliary.aar"))
+    // PC VR on an Android XR device (pcvr/PcVrXrActivity): the Khronos OpenXR loader, opened only by that activity's
+    // native code (src/main/cpp/pocketxr_pcvr_xr.cpp), to reach the device's own OpenXR runtime.
+    implementation("org.khronos.openxr:openxr_loader_for_android:1.1.49")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -217,4 +220,26 @@ dependencies {
     // 1.1.14: Send logs to Mike and the Head tracking switch, tested on Robolectric (app/src/test).
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+}
+
+// 1.6.39: Bouncy Castle finds its algorithms by class name, so R8 cannot see they are used. In every Play build up to
+// 1.6.38 it removed them and pairing with a PC failed ("no such algorithm: RSA for provider BC", issue #183). The keep
+// rules in proguard-rules.pro fix it; this stops a Play build if R8 removes what pairing needs again.
+tasks.matching { it.name == "minifyReleaseWithR8" }.configureEach {
+    // Plain values only, so the configuration cache can keep the check.
+    val pairingClasses = listOf(
+        "org.bouncycastle.jcajce.provider.asymmetric.RSA\$Mappings",
+        "org.bouncycastle.jcajce.provider.asymmetric.rsa.KeyPairGeneratorSpi",
+        "org.bouncycastle.jcajce.provider.asymmetric.rsa.KeyFactorySpi",
+        "org.bouncycastle.jcajce.provider.asymmetric.rsa.DigestSignatureSpi\$SHA256",
+        "org.bouncycastle.jcajce.provider.asymmetric.X509\$Mappings",
+        "org.bouncycastle.jcajce.provider.asymmetric.x509.CertificateFactory",
+    )
+    val usage = layout.buildDirectory.file("outputs/mapping/release/usage.txt").get().asFile
+    doLast {
+        val removed = if (usage.exists()) usage.readLines().filter { it in pairingClasses } else emptyList()
+        if (removed.isNotEmpty()) {
+            throw GradleException("R8 removed what pairing with a PC needs (proguard-rules.pro): " + removed.joinToString())
+        }
+    }
 }

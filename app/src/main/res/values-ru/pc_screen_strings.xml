@@ -56,6 +56,7 @@
     <string name="pc_screen_away_install">Вне дома? Установите Tailscale на этот телефон и войдите в тот же аккаунт, что и на PC. На PC запустите «Настроить экраны PC» и согласитесь на использование вне дома.</string>
     <string name="pc_screen_away_turn_on">Вне дома? Включите Tailscale на этом телефоне (нажмите «Вне дома» ниже), затем нажмите «Подключить».</string>
     <string name="pc_screen_away_check_pc">Tailscale включён. Проверьте, что PC не спит и вошёл в Tailscale с тем же аккаунтом.</string>
+    <string name="pc_screen_away_slow">Тормозит вне дома? Возможно, Tailscale передаёт картинку через свои серверы-ретрансляторы. Включите UPnP или NAT-PMP на домашнем роутере, обычно это даёт прямое соединение.</string>
     <string name="pc_screen_auto">Авто</string>
     <string name="pc_screen_fps">Плавность: %1$s</string>
     <string name="pc_screen_quality">Качество: %1$s</string>
@@ -102,6 +103,10 @@
     <string name="pc_screen_size">Размер экрана</string>
     <string name="pc_screen_size_window">Окно</string>
     <string name="pc_screen_size_help">Размер, с которым компьютер создаёт этот экран. «Окно» повторяет форму окна. Нужен Pocket XR на компьютере или Apollo; изменения применяются при следующем подключении.</string>
+    <string name="pc_screen_which">Экран</string>
+    <string name="pc_screen_which_new">Новый</string>
+    <string name="pc_screen_which_own">Его собственный</string>
+    <string name="pc_screen_which_help">Новый добавляет компьютеру экран рядом с его собственным. Собственный показывает главный экран компьютера как есть (Windows, Mac и Linux). Изменения вступят в силу при следующем подключении.</string>
     <string name="pc_screen_tile_4">Экран PC 4</string>
     <string name="pc_screen_tile_5">Экран PC 5</string>
     <string name="pc_screen_tile_6">Экран PC 6</string>

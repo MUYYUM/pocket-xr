@@ -57,6 +57,7 @@
     <string name="pc_screen_away_install">Away from home? Install Tailscale on this phone and sign in with the same account as the PC. On the PC, run Set up PC screens and say yes to using it away from home.</string>
     <string name="pc_screen_away_turn_on">Away from home? Turn on Tailscale on this phone (tap Away from home below), then tap Connect.</string>
     <string name="pc_screen_away_check_pc">Tailscale is on. Check the PC is awake and signed in to Tailscale with the same account.</string>
+    <string name="pc_screen_away_slow">Laggy away from home? Tailscale may be sending the picture through its relay servers. Turning on UPnP or NAT-PMP on your home router usually gives a direct link.</string>
     <string name="pc_screen_auto">Auto</string>
     <string name="pc_screen_fps">Smoothness: %1$s</string>
     <string name="pc_screen_quality">Quality: %1$s</string>
@@ -103,6 +104,10 @@
     <string name="pc_screen_size">Screen size</string>
     <string name="pc_screen_size_window">Window</string>
     <string name="pc_screen_size_help">The size your computer makes this screen at. Window follows the window\'s shape. Needs Pocket XR on the computer, or Apollo; changes apply when the screen next connects.</string>
+    <string name="pc_screen_which">Screen</string>
+    <string name="pc_screen_which_new">A new one</string>
+    <string name="pc_screen_which_own">Its own</string>
+    <string name="pc_screen_which_help">A new one adds a screen to your computer, beside its own. Its own shows the computer\'s main screen, as it is (Windows, Mac and Linux). Changes apply when the screen next connects.</string>
     <string name="pc_screen_tile_4">PC screen 4</string>
     <string name="pc_screen_tile_5">PC screen 5</string>
     <string name="pc_screen_tile_6">PC screen 6</string>

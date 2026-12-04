@@ -228,6 +228,12 @@ Tap **Install add-on** in the trackpad's tutorial or at the end of the glasses s
 with that key. If Play Protect blocks the add-on, install it from a computer with `adb install pocketxr-addon-x.y.apk`,
 which the block does not cover, or turn off "Scan apps with Play Protect" in the Play Store for the install.
 
+**"App was denied access" when you switch a service on.** On Android 13 and later, an app installed from a file
+(not from an app store) may not turn on an accessibility service or notification access until you allow it once:
+open the add-on's **App info**, tap the **⋮** menu, then **Allow restricted settings**, and switch it on again. The
+add-on's setup screen and Pocket XR's notification have an App info button for this. The Google Play version of
+Pocket XR has the add-on's services built in and never asks ([Moving to the Google Play version](#moving-to-the-google-play-version)).
+
 ## Moving to the Google Play version
 
 Pocket XR is on [Google Play](https://play.google.com/store/apps/details?id=com.hayeco.flipspaces). Thanks to everyone who joined the Play test to get it there!

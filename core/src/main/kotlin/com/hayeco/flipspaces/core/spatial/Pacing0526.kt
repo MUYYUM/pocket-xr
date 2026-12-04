@@ -378,31 +378,85 @@ class SpaceGpuGuard(private val windows: Int = 2) {
     var baseline: Double? = null
         private set
 
+    /**
+     * 1.6.61 (MrPopkorn, XREAL One + Eye on an S23 Ultra, eyetest8 log: opening Chrome made the Space miss 15 % of its
+     * frames, the hand model was moved to the CPU at 12 to 15 fps and 190 to 220 ms late, and the Space still missed
+     * 10.8 and 8.3 % without it): the baseline was learned with no window open, so a window's own misses were blamed on
+     * the hand model. When the number of open windows changes, the baseline is learned again. And after a move, the next
+     * [windows] lines with the hand model off the GPU must come in under the limit that moved it; if none does, the
+     * misses were not its doing: it goes back ([Act.RETURN]) and is not moved again until a window opens or closes.
+     */
+    private var windowsOpen = -1
+    private var checking = 0
+    private var checkMin = Double.MAX_VALUE
+    private var limitAtMove = 0.0
+
+    /** True after a move that did not help, until the number of open windows changes. */
+    var blocked = false
+        private set
+
+    enum class Act { MOVE, RETURN }
+
+    class Verdict(val act: Act, val line: String)
+
     /** One timing line's figures. Returns the log line when the hand model should leave the GPU now, else null. */
-    fun window(missShare: Double, gpuWaitP90Ms: Double, handModelOnGpu: Boolean): String? {
+    fun window(missShare: Double, gpuWaitP90Ms: Double, handModelOnGpu: Boolean): String? =
+        check(missShare, gpuWaitP90Ms, handModelOnGpu, null)?.takeIf { it.act == Act.MOVE }?.line
+
+    /**
+     * One timing line's figures, with [openWindows] the windows open in the Space (null: not known). Returns what the
+     * hand model should do now, or null.
+     */
+    fun check(missShare: Double, gpuWaitP90Ms: Double, handModelOnGpu: Boolean, openWindows: Int?, handInUse: Boolean = false): Verdict? {
+        if (openWindows != null && openWindows != windowsOpen) {
+            val first = windowsOpen < 0
+            windowsOpen = openWindows
+            if (!first) {
+                baseline = null
+                bad = 0
+                blocked = false
+                checking = 0
+            }
+        }
         if (!handModelOnGpu) {
             bad = 0
+            var verdict: Verdict? = null
+            if (checking > 0) {
+                checkMin = minOf(checkMin, missShare)
+                if (--checking == 0 && checkMin > limitAtMove) {
+                    blocked = true
+                    verdict = Verdict(Act.RETURN, String.format(
+                        Locale.ROOT,
+                        "with the hand model off the GPU the Space still missed %.1f %% or more of its frames (over %.1f %%, %d lines): the misses were not its doing, so it goes back to the GPU and stays there until a window opens or closes",
+                        checkMin * 100, limitAtMove * 100, windows,
+                    ))
+                }
+            }
             moved = false
             baseline = baseline?.let { it + (missShare - it) * BASELINE_GAIN } ?: missShare
-            return null
+            return verdict
         }
-        if (moved) return null
-        val limit = baseline?.let { maxOf(MISS_LIMIT, it + MARGIN) } ?: FIRST_MISS_LIMIT
+        if (moved || blocked) return null
+        val limit = (baseline?.let { maxOf(MISS_LIMIT, it + MARGIN) } ?: FIRST_MISS_LIMIT).let { if (handInUse) maxOf(it, HAND_IN_USE_LIMIT) else it }
         bad = if (missShare > limit && gpuWaitP90Ms > WAIT_LIMIT_MS) bad + 1 else 0
         if (bad < windows) return null
         moved = true
         bad = 0
-        return String.format(
+        checking = windows
+        checkMin = Double.MAX_VALUE
+        limitAtMove = limit
+        return Verdict(Act.MOVE, String.format(
             Locale.ROOT,
             "the Space missed %.1f %% of its frames waiting %.1f ms (p90) for a GPU busy with other work, %d lines in a row, with the hand model on the GPU (over %.1f %%, %s): it moves to the CPU so the Space gets the GPU",
             missShare * 100, gpuWaitP90Ms, windows, limit * 100,
             baseline?.let { String.format(Locale.ROOT, "%.1f %% missed with it off the GPU", it * 100) } ?: "no baseline yet",
-        )
+        ))
     }
 
     fun reset() {
         bad = 0
         moved = false
+        checking = 0
     }
 
     companion object {
@@ -412,6 +466,21 @@ class SpaceGpuGuard(private val windows: Int = 2) {
         /** 0.5.29: the misses the hand model must add over the baseline, and the limit before one is known. */
         const val MARGIN = 0.015
         const val FIRST_MISS_LIMIT = 0.05
+
+        /**
+         * 4 December 2026 (Mike, handjitter9: "the cursor is not keeping up with my hand, it's quite a bit behind"): while a
+         * hand is in use the hand model leaves the GPU only past this. Scrolling Chrome, the Space missed 3.3 % of its
+         * frames (over 2.7 %, 1.2 % with the model off the GPU); the move put the hand model on the CPU at 9 a second and
+         * the cursor about 280 ms behind for 52 s, against 30 a second and about 110 ms on the GPU.
+         */
+        const val HAND_IN_USE_LIMIT = 0.10
         const val BASELINE_GAIN = 0.3
+
+        /**
+         * 1.6.61: how long the Space's draws waited for other GPU work, p90: the draw's p90 less the passes' own GPU
+         * time. The GPU time must be read before its window is cleared; read after, it was 0, so the whole draw counted
+         * as waiting.
+         */
+        fun waitP90Ms(drawP90Ms: Double, gpuP50Ms: Double): Double = (drawP90Ms - gpuP50Ms).coerceAtLeast(0.0)
     }
 }

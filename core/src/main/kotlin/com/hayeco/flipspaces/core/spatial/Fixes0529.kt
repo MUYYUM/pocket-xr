@@ -166,6 +166,18 @@ class HandGpuReturn(val firstHoldMs: Long = 20_000L, val maxHoldMs: Long = 320_0
         movedAtMs = nowMs
     }
 
+    /**
+     * 1.6.61: the guard found its last move did not help ([SpaceGpuGuard.Act.RETURN]): the hand model goes back now, and
+     * that move does not lengthen the next hold.
+     */
+    fun movedOffWrongly() {
+        if (moves == 0) return
+        moves--
+        if (moves > 0) holdMs = (holdMs / 2).coerceAtLeast(firstHoldMs)
+        returns++
+        movedAtMs = Long.MIN_VALUE
+    }
+
     /** 0.5.31: the phone reached severe heat with a Space up, so the hand model went to the CPU at [nowMs]; the hold does not double. */
     fun movedOffForHeat(nowMs: Long) {
         heatMoves++

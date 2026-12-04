@@ -37,4 +37,7 @@
     <string name="core_disclosure_notes_use">Las muestra en las gafas, abre la app de una notificación cuando la pulsas y descarta las que borras.</string>
     <string name="core_disclosure_notes_without">Sin él, todo lo demás de Pocket XR funciona; la página Notificaciones queda vacía.</string>
     <string name="core_disclosure_it_reads">Lee:</string>
+    <!-- 1.3: Android's Restricted settings for an add-on installed from a file -->
+    <string name="addon_restricted_note">Este complemento se instaló desde un archivo, no desde una tienda de aplicaciones, así que Android pregunta una vez antes de poder activarlo. Si Android dice que se denegó el acceso a la aplicación, toca Información de la aplicación, luego el menú ⋮, luego Permitir ajustes restringidos, y vuelve aquí. Pocket XR de Google Play lo trae integrado y no pregunta.</string>
+    <string name="addon_app_info">Información de la aplicación</string>
 </resources>

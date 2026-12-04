@@ -119,3 +119,10 @@ recoloured and resized. Each drawable's header names its symbol.
   changes (docs/OPENXR.md; the changes are in `app/src/main/cpp/monado/monado-pocketxr.patch`, with the upstream commit
   they apply to): Boost Software License 1.0, Copyright Collabora, Ltd. and the Monado contributors. The
   licence text ships inside the app as `assets/licenses/Monado.txt`.
+
+## Khronos OpenXR loader (PC VR on Android XR)
+
+- The Khronos OpenXR loader for Android (`libopenxr_loader.so`, Maven `org.khronos.openxr:openxr_loader_for_android`
+  1.1.49) and its headers (`app/src/main/cpp/openxr/include/openxr`), from https://github.com/KhronosGroup/OpenXR-SDK:
+  Apache License 2.0 (the headers: Apache-2.0 OR MIT), Copyright The Khronos Group Inc. Only PC VR on an Android XR
+  device opens it. The licence text ships inside the app as `assets/licenses/OpenXR-Loader.txt`.

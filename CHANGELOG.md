@@ -2,6 +2,495 @@
 
 Each release lists what changed for people using Pocket XR. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.6.63: Steadier hand tracking, VITURE Pro 2 head tracking, and a curved Immersive screen
+
+- **Hand tracking is steadier and pinches press when they should.** Reported by tester MrPopkorn: with windows open
+  the pointer jumped, a pinch to scroll was jumpy, and pinch and hold got confused. Measured over adb on a Galaxy Z
+  Flip 7 with the Aura in test builds. The aim is now filtered so a still hand holds still and a moving hand keeps
+  up, and the hand model stays on the GPU while a hand is in use, which took the delay from camera to pointer from
+  about 270 ms to about 60 ms. With two hand models running, an answer from the second could throw away the first's
+  frame, so a pinch at the start of a swipe often did not press; that is fixed. A drag now moves 1.5 times as far as
+  the hand, so a long scroll keeps the hand in the camera's view, and a drag lets go when the hand is lost or the
+  fingers open instead of hanging. An edge-on pinch no longer opens the launcher (13 of his 22 had). Tried on the
+  Flip 7 with the Aura; not yet tried on the One series or the Eye.
+- **VITURE Pro 2 head tracking is on by default.** Reported by a tester on a Pixel 10 Pro with VITURE Pro 2 glasses:
+  head lock did not work. Head tracking was off for VITURE models Pocket XR had not met, and the Pro 2 (USB 35CA:1301)
+  was one. VITURE's SDK puts it with the Beast, so it now gets the Beast's head tracking. Its axes are untested, so
+  the switch stays marked Experimental. Not yet tried on a Pro 2.
+- **The glasses picture no longer closes in a loop of Back presses.** From the same tester's logs: after Pocket XR
+  stepped aside for an app that protects its video, a Back could go round between the Space and that app about 60
+  times a second until Pocket XR closed. A Back that reaches the Space now lets go of the app. Checked with unit
+  tests; not yet tried on a Pixel.
+- **Browsers stay in their windows.** Also from those logs: Chrome and Firefox had been saved as apps that protect
+  their video after one black page, so on the Pixel they kept opening full screen in Android's own desktop. Browsers
+  are no longer saved that way, and ones saved by older versions are dropped. Checked with unit tests.
+- **Immersive curves the screen.** The Immersive button made a window bigger but left it flat. It now curves it by
+  50 %, and leaving Immersive puts the window's own curve back. A press near the movie's edge no longer lands on a
+  window Immersive has faded out. Checked with unit tests; not yet tried on the glasses.
+
+## 1.6.62: Teams meetings stay in their window
+
+- **A Teams meeting opens in its window, not on the phone.** Reported by tester John Davis on a Galaxy S20 FE with
+  Android 11: joining a Teams meeting from Teams in a window put the meeting on the phone's screen. Pocket XR moves an
+  app's new screen that lands on the phone back to its window, but only within 6 seconds of a press in that window and
+  only when the app's own screen was on top. A meeting's call screen can come later than that, while Teams connects,
+  and can open with Android's microphone or camera question on top, and on Android 11 Pocket XR could not tell who
+  started that screen. It now watches for 20 seconds after a press and also counts a screen the window's app started,
+  including on Android 11. Checked with unit tests; not yet tried with Teams.
+
+## 1.6.61: Back straight away after a replug, steadier hands, and new-window size
+
+- **The glasses come back straight away after being plugged in again.** Reported by tester MrPopkorn on a Galaxy S23
+  Ultra with Android 17: after unplugging and plugging in the glasses, the Space took 8 to 23 seconds to come back.
+  With the experimental Plain glasses display without DeX switched on, Pocket XR waited for Android to say the
+  glasses' display could show apps, and Android 17 never says so, so every plug-in and every 3D switch waited out the
+  full time. Pocket XR now gives up on that setting once on such a phone and opens the Space straight away. Switching
+  the setting on again lets it try again. Found in his logs and checked with unit tests; not yet tried on his phone.
+- **Hand tracking stays smooth with windows open.** Also from MrPopkorn's logs: when a window opened and the Space
+  missed frames, Pocket XR blamed the hand model and moved it from the GPU to the CPU, where hands ran at 12 to 15
+  frames a second and lagged, while the Space kept missing frames anyway. Pocket XR now starts its measurements again
+  when windows open or close, and moves the hand model back to the GPU if moving it did not help. Checked with unit
+  tests; not yet tried on glasses.
+- **Choose the size and distance of new windows.** Asked for by MrPopkorn. The trackpad's Menu has two new sliders
+  beside the curve for new windows, a size from 50 to 200 % and a distance from 0.5 to 5 m. New windows open at that
+  size and distance, and Reset puts both back.
+
+## 1.6.60: the pointer's Set up on the phone's screen
+
+- **The phone shows where to turn the pointer on.** Reported by tester Crr66: Netflix went full screen on the glasses,
+  which said to check the phone, but the phone showed only the trackpad, and the notification with Set up was easy to
+  miss. Now a card at the top of the trackpad names the app, says the trackpad's Home button closes it, and has the
+  pointer's Set up button. If the phone is showing something else, the trackpad comes to the front. While the pointer
+  is off at other times, the trackpad shows a smaller card with the same button; Not now puts it away until Android
+  turns the pointer off again in an update. Checked with unit tests; not yet tried on a phone.
+- **The steps for Android's restricted settings when Pocket XR came from a file.** Crr66 also found the pointer greyed
+  out in Accessibility until he opened App info, the ⋮ menu, and Allow restricted settings. Android 13 and later do
+  that to apps installed from an APK file rather than an app store, the Google Play kind of Pocket XR included. When
+  the pointer's app came from a file, the card and the notification now give those steps in order, with an App info
+  button that opens the right app's page. Checked with unit tests; not yet tried on a phone.
+
+## 1.6.59: Apps stay in their windows, and VITURE roll
+
+- **Rolling your head turns the picture the right way on first generation VITURE glasses.** A user with a VITURE Pro
+  XR said that when they rolled their head, the picture turned the same way and faster. These glasses send three
+  angles (roll, pitch and heading), and Pocket XR put them together in the wrong order. That only came out right while
+  facing the way the glasses started. Turned away, a roll leaked into a nod, and facing the other way it came out
+  inverted at twice the rate. Pocket XR now puts them together heading first, then pitch, then roll. Facing the way the
+  glasses started, nothing changes. This affects the Pro XR, Pro, Luma, Luma Pro and Luma XR. Checked with unit tests;
+  not yet tried on glasses.
+
+- **An app that sends itself back to the phone goes back to its window.** Reported by tester John Davis with
+  Outlook: after writing an email in a window and pressing Send, Outlook took the phone's screen, and Pocket XR's
+  trackpad with it, until he brought Pocket XR to the front again. Since 1.1.15 Pocket XR moves an app's new screen
+  that lands on the phone back to its window, but it did so only once per task, and never for a task that was open on
+  the phone before the app was opened in a window. When a task in a window is started again from outside the window
+  (seen on a Galaxy Z Flip7 with a Pocket XR screen in a window), Android moves that whole task to the phone. Now, for 6 seconds after each press in a window, a task of that app that turns up on the phone goes back
+  to the window, even if it was moved before or started on the phone, once per press, so Pocket XR still never fights
+  Android without you pressing. Apps you have open only on the phone are still left alone. Found by reading the code
+  and checked with unit tests; untested with Outlook on a phone.
+
+- **A tip for laggy PC screens away from home.** Tailscale sends the picture through its relay servers when it can't
+  link the phone and the PC directly, and the picture lags (reported by a tester reaching a Mac over a phone's
+  hotspot). The PC screen page now says so under Away from home, with the usual fix: turn on UPnP or NAT-PMP on the
+  home router. The PC helper's away from home setup says the same, and how to check with `tailscale ping`.
+
+## 1.6.58: The cursor sits on the launcher's buttons in 3D
+
+- In side by side 3D the cursor over the app launcher floated well in front of its buttons (reported on the VITURE
+  Luma XR). Since 1.6.34 the launcher opens farther away so it fits each glasses' view (1.57 m on the Luma, about
+  1.24 m on the XREAL Aura), but the cursor stayed 1 m out. It now sits on the launcher where it points, from the
+  trackpad and from a hand. Over windows nothing changes. Checked with a geometry test; not yet tried on glasses.
+
+## 1.6.57: Pocket XR stays available on every device
+
+- 1.6.56's PC VR for the XREAL Aura's puck runs in landscape, which made Google Play treat a landscape screen as
+  required and drop a few devices (some car systems and one tablet). Pocket XR now says landscape is not required.
+  Nothing else changes.
+
+## 1.6.56: PC VR on the XREAL Aura's puck
+
+- **PC VR on Android XR.** On the Aura's puck, Pocket XR's home has a PC VR row. It opens SteamVR from your PC in the
+  full space: the Pocket XR PC helper finds your PC and starts SteamVR as on a phone, and the device's own tracking
+  moves you in 6DoF. Your hands are SteamVR controllers, a pinch is the trigger. Tried on Mike's puck with Windows:
+  SteamVR at 72 frames a second, walking around, and Beat Saber with hand tracking. Android XR asks once to track your
+  head, hands and room. Phones are unchanged.
+
+## 1.6.55: Send logs includes your PC screens
+
+- **Send logs to Mike now carries what each PC screen did.** Every PC screen runs on its own, and none of them kept
+  a log, so when a PC screen kept connecting and disconnecting (Frank, on the XREAL Aura's puck) the logs had nothing
+  from it. Each PC screen now keeps its own log (pcscreen.log, pcscreen2.log and so on), and Send logs puts them in
+  the zip.
+
+## 1.6.54: every PC screen on a Windows PC is found
+
+- **PC screens 2 and 3 find your Windows PC's other screens.** With Set up my PC done, a PC running several Apollos
+  ("Mike", "MIKE screen 2", "MIKE screen 3") could still show only its main one, so PC screen 2 or 3 said all 1 PC
+  screens were in use (Mike's puck). The network search missed the others, and Windows and Mac PCs answer Pocket XR
+  without naming them. Pocket XR now asks each PC screen's usual port as well, so every screen the PC offers, and
+  Pocket XR for Windows' own host, is listed.
+
+## 1.6.53: 3D Full SBS in Samsung DeX, and the launcher over close windows
+
+- **3D Full SBS works in DeX.** Samsung DeX without Good Lock MultiStar's DeX high resolution gives apps on the
+  glasses a smaller screen (1920x1080) even while the glasses are in their 3840x1080 3D mode, so the Space drew one
+  picture and each eye got a squarish half of it (MrPopkorn, XREAL One). Pocket XR now clears that smaller size
+  through Shizuku when the glasses are in 3D, so the Space gets their whole width. Tried by hand on a Flip 7 with the
+  Aura; not yet tried on a One.
+- **The launcher stays in front of close windows.** With the launcher open, a window closer than the launcher now
+  fades out instead of showing in front of the apps in 3D, and the cursor dot stays on the app under it instead of
+  floating toward you.
+
+## 1.6.52: PC screens after a replug, and one host per PC screen
+
+- **No more grey PC screen window after a replug.** When the glasses' screen came back (plugged in again, or their
+  mode changed), a PC screen could show only a grey window with a display number, until Pocket XR was force closed
+  (MrPopkorn, XREAL One). Its start brought back its old copy where it was, not in the new window. Pocket XR now
+  closes the old copy first, so the PC screen opens in its window. Not yet tried with glasses.
+- **A second PC screen no longer shows the first one's picture.** Typing in the address of a PC another PC screen
+  already uses connected anyway, and Apollo, which gives each phone one virtual monitor, showed the same screen twice
+  (MrPopkorn). Pocket XR now says the host is taken and how to add more screens to the PC (Set up my PC).
+- The Screen choice's help says Mac too: Pocket XR for Mac 0.5.15 shows the Mac's own screens, external monitors
+  included, on PC screens set to "Its own".
+
+## 1.6.51: a PC screen can show the computer's own screen
+
+- **Screen: A new one or Its own** (PC screens, Picture). A PC screen added a new screen to the computer, beside its
+  own, and some people wanted the screen they already use (rayd108 on Reddit). Pick "Its own" and that PC screen shows
+  the computer's main screen as it is, letterboxed if its shape differs. Each PC screen keeps its own choice, and it
+  applies the next time the screen connects. Works with Apollo and Pocket XR for Windows on Windows, and with Pocket XR
+  for Steam Deck 0.7.23 on Linux (KDE Plasma). Tried with a Steam Deck and with Apollo on Windows.
+
+## 1.6.50: RayNeo Air 4 Pro and Air 3S Pro level, and the version on Google Play
+
+- **RayNeo Air 4 Pro and Air 3S Pro no longer lie on their side:** their motion sensor sits another way up than the
+  RayNeo GT's, which Pocket XR's RayNeo layout was measured on, so the picture was turned about 90 degrees (a new
+  user's Send logs, Galaxy Z Fold 6). Pocket XR now picks the layout by the RayNeo plugged in: x right, y up, z back for
+  the Air 4 Pro and Air 3S Pro, the GT's own for the GT. Not yet tried on RayNeo glasses.
+- **The version on Google Play:** the Play copy showed its version nowhere (Crr66). The phone screen now says it where
+  the GitHub copy has Check for updates.
+
+## 1.6.49: the old add-on, on Google Play
+
+- **Google Play offers to remove the old add-on:** Pocket XR from Google Play has the pointer and the phone's
+  notifications built in, so a Pocket XR Add-on left over from the GitHub copy does nothing, and Accessibility shows
+  a second, greyed out Pocket XR pointer for it (Crr66). The phone screen now offers once to remove it: Remove opens
+  the add-on's App info, where Uninstall is one tap, and Not now never asks again. The GitHub copy, which still uses
+  the add-on, never shows it. Not yet tried on a phone.
+
+## 1.6.48: Pocket XR on the XREAL Aura's puck, and PC screens without glasses
+
+- **A home of its own on Android XR:** on an Android XR device itself, such as the Aura's puck, the system shows the
+  glasses and makes every app a window, so Pocket XR found no glasses and its tour kept asking for them to be plugged
+  into a phone. There the app's icon now opens a home with the PC screens: each one opens as its own window you can
+  move and size, "Open all PC screens" opens every paired one at once, and each shows the computer it is paired
+  with. The phone's glasses tour and trackpad are left out there: a tour of its own walks through installing Pocket XR on the
+  computer (Windows, Mac, or Linux and the Steam Deck), finding and pairing it, and using the windows.
+- **Plugging the glasses into the puck opens nothing:** the glasses' USB plug-in opened Pocket XR's phone screen,
+  which asked to plug in the glasses and offered the trackpad. On Android XR it is now ignored.
+- **Closing a PC screen's window ends its session at once:** on Android XR, closing a window kills its PC screen
+  within half a second, before it can tell the computer, so the computer kept the session and its extra screen (Pocket
+  XR for Mac for a minute). The Pocket XR home now notices a PC screen closed with its session open and ends that
+  session on the computer for it. Installed on Mike's puck; not yet seen working.
+- **A hidden PC screen carries on where it was:** a window sent to the back loses its picture surface, and coming
+  back started a fresh session, which ended the computer's extra screen and sent its windows to the main screen. It
+  now resumes the same session (back in 0.6 s on the puck).
+- **Computers nearby on the home:** the home lists the computers it finds on the Wi-Fi. Tapping one opens its PC
+  screen, or sets up the first free one with it, so pairing starts from the home.
+- **Unplugging the glasses ends the PC's session:** on the puck a PC screen's window stays on the puck's own display
+  when the glasses are unplugged, so the stream stopped but the computer's session and its extra screen stayed. Now
+  the glasses' display going ends the session and closes the PC screen, as on a phone.
+- **PC screens without glasses:** the phone screen's settings have a PC screens row, so a PC screen can be opened full
+  screen on the phone with no glasses plugged in. Before, PC screens opened only from the Space's launcher.
+- **Leaves the glasses' display to Android XR:** the puck lists the glasses as an ordinary display, and Pocket XR's
+  plug-in watcher took it for glasses plugged into a phone and was ready to open its Space there. On Android XR the
+  watcher and its "glasses ready" notification are now off, and the phone screen's Show on glasses is never offered.
+- **A new device's first PC screen connects at once:** pairing ended as soon as Apollo took the PIN, and the PC screen
+  connected before the PC helper had given the new device its rights, so it said "Apollo is blocking this phone" and
+  needed a second Connect. It now waits for the helper's answer first (at most 15 s).
+- A PC screen opened straight on the device's own display no longer closes itself when Android reports a display
+  change; only one that left a Space panel does.
+
+Tried on Mike's Aura puck (Android 14): the icon opens the PC screens home, which finds his PC; one tap on it streams
+his desktop in a window of its own (AV1 at 120 Hz, decode 7 to 9 ms, network 6 to 15 ms, none dropped) with sound,
+mouse and keyboard; a resized window gets a fresh stream at its shape; unplugging the glasses ends the session on the
+PC and removes its virtual display; plugging them in opens nothing. His Mac (Pocket XR for Mac 0.5.14) streamed to
+the puck too. Not yet tried: the puck's own trackpad and hands inside a PC screen.
+
+## Add-on 1.3.3: the next step is the highlighted button
+
+- **App info first, then Agree and turn on:** while Android's Restricted settings may still hold the add-on back,
+  App info is the highlighted button, because that is where you allow it. Once you have opened App info and come
+  back, Agree and turn on is highlighted instead. Android 17 does not tell the add-on whether it is allowed yet
+  (add-on 1.3.2's log: a SecurityException reading it), so opening App info counts as that step done.
+
+Asked for by Mike on his Galaxy Z Flip 7; not yet tried on the phone.
+
+## Add-on 1.3.2: the Restricted settings note, when Android's record cannot be read
+
+- **The note shows even when the add-on cannot read Android's restriction record:** on Mike's Flip 7 (Android 17)
+  add-on 1.3.1 could not read it and took that as "not restricted", so the note stayed hidden while Android refused.
+  Now, when the record cannot be read, the note shows unless the add-on came from a store such as Google Play, and
+  the log says why the read failed.
+
+Found by Mike on his Galaxy Z Flip 7; not yet tried on the phone.
+
+## Add-on 1.3.1: the Restricted settings note shows when it should
+
+- **The add-on's note about Android's Restricted settings shows whenever Android still holds it back:** add-on 1.3
+  showed it only when Android recorded the add-on as installed from a file. On Mike's Flip 7 it had been reinstalled
+  another way, so the note stayed hidden while Android still refused. The add-on now asks Android's own restriction
+  record alone, which an app from a store never has set.
+
+Found by Mike on his Galaxy Z Flip 7; not yet tried on the phone.
+
+## 1.6.47: Help when Android says the add-on "was denied access"
+
+- **Clear steps for Android's Restricted settings:** on Android 13 and later, an add-on installed from a file may not
+  switch on its pointer or notification access until you allow it once, and Android only says "App was denied
+  access". Pocket XR's notification and the add-on's own setup screen (add-on 1.3) now say why, give the steps (App
+  info, the ⋮ menu, Allow restricted settings), and have an App info button. The Google Play version of Pocket XR has
+  the add-on built in and never asks. The README says the same.
+
+Found by Mike on his Galaxy Z Flip 7; not yet tried with the new screens.
+
+## 1.6.46: Netflix stays in 2D, and the glasses tell you to check your phone
+
+- **No more split screen after Netflix opens:** DeX keeps Netflix inside a holder of its own that can read as empty,
+  and Pocket XR left that holder out when it checked what was open. So it took Netflix for closed a few seconds
+  after it opened, put the glasses back in 3D, and Netflix showed split across both eyes. The holder is now
+  counted, so Netflix stays open in 2D until you close it.
+- **The glasses say to check your phone:** without the add-on, a note in the middle of the view says the app needs
+  the Pocket XR add-on to click and to tap the button in your phone's notification, for a few seconds before the
+  app opens. The note at the bottom of the view could be cut off on smaller screen sizes.
+
+Found by Mike with his XREAL Aura's log; not yet tried on glasses.
+
+## 1.6.45: A button to install the add-on, and Netflix's left-over sign-in
+
+- **Install the add-on from a button:** Netflix and other apps that protect their video play full screen on the
+  glasses, where only the add-on's pointer can click. Pocket XR said so in a short message. It is now a phone
+  notification with an Install add-on button, which downloads the add-on and opens Android's install prompt. If the
+  add-on is there but its pointer is off, the button opens the pointer's setup instead.
+- **A left-over sign-in picker no longer blocks Netflix:** Android renamed Netflix's screen after its sign-in picker
+  once Netflix's own page in it closed, so nothing on it named Netflix any more. Every new start handed over to
+  that hidden picker, and Home could not close it. Pocket XR now remembers the screens it saw Netflix in, closes
+  them before Netflix starts again, and closes them on Home.
+
+Found by Mike with his XREAL Aura's logs. Checked by tests of how the screens are remembered; not yet tried on
+glasses.
+
+## 1.6.44: Home closes Netflix's sign-in screen
+
+- **Home on the trackpad closes Netflix while it asks you to sign in:** with Android's sign-in picker in Netflix's
+  screen, Home found nothing of Netflix's to close, so your windows did not come back. It now finds that screen
+  the same way 1.6.43 keeps it open, and Home always brings your windows back, even if nothing could be closed.
+
+Found by Mike with his XREAL Aura's log; not yet tried on glasses.
+
+## 1.6.43: Netflix stays open while it asks you to sign in
+
+- **Netflix no longer seems to close at once:** when Netflix showed Android's sign-in picker, the picker filled
+  Netflix's own screen, and Pocket XR took Netflix for closed and put your windows back over it. It now knows the
+  task is still Netflix's by what started it. An older Netflix screen left hidden on the glasses is also closed
+  before Netflix starts, so the new one is the one you see.
+
+Found by Mike with his XREAL Aura's log. Checked by tests of how a task is matched; not yet tried on glasses.
+
+## 1.6.42: Netflix in 3D
+
+- **Netflix and other protected apps no longer split across your eyes in 3D:** apps that protect their video open
+  full screen on the glasses, where nothing can copy them into both halves of a 3D picture. With the glasses in 3D,
+  each eye saw a different half of Netflix. On XREAL glasses Pocket XR now switches them to 2D first, opens the app
+  once they show it, and switches back to 3D when you close it. Glasses that switch 3D only from their own menu still
+  need 3D turned off there first.
+
+Found by Mike with his XREAL Aura's log. Checked by tests of when it switches; not yet tried on glasses.
+
+## 1.6.41: Home closes Netflix, the wallpaper stays level, and the app search lets go
+
+- **Home on the trackpad closes an app that plays full screen over the Space:** apps that protect their video, such
+  as Netflix, open full screen on the glasses and the Space steps aside. Getting back meant leaving the app on the
+  phone, with no phone screen in view. Now a click of Home on the trackpad (or the cover screen's Home) closes the
+  app, as swiping it away in Recent apps does, and the Space comes back. It needs no pointer add-on. The trackpad's
+  Back still goes to the app for its own pages (with the add-on), and a long press of Home still recentres.
+- **The wallpaper's horizon stays level after a recentre looking down or up:** Recenter follows head tilt makes
+  where you look straight ahead, and the wallpaper was tipped with it. After a recentre 31.6 degrees down, its
+  horizon leaned as you turned, and behind you it sat 31.6 degrees up, so you had to look up to see it. The
+  wallpaper now keeps to the real horizon and only takes the recentre's heading. Your windows still come in front
+  of you as before.
+- **The app search on the phone:** the field under Advanced was named "Open an app on the glasses" but filters the
+  list, and its cursor kept blinking until Pocket XR was closed. The section now has that title, the field is
+  called Search apps, and it lets go when you press Done, close the keyboard, clear it with its x, or hide Advanced.
+
+From Crr66's report and log (Discussion #24, VITURE Luma XR on a Galaxy S20). The wallpaper fix is checked by tests
+copying their recentre, and Home's close by tests of when it applies. None of the three is tried on glasses or a
+phone yet.
+
+## 1.6.40: 3D on XREAL glasses turns on again, and head tracking on the first plug-in
+
+- **Head tracking works on the first plug-in:** the first time the glasses were plugged in after Pocket XR started,
+  windows could stay stuck to your head until you unplugged and plugged in again. Pocket XR read the glasses' factory
+  calibration (a large reply) just as head tracking connected, and the glasses then sent no head movement at all. The
+  calibration saved on the phone is now used instead of reading it again, and when it must be read (glasses Pocket
+  XR has not seen before) it waits until head tracking is running.
+- **The launcher's 3D button turns 3D on when the glasses show 2D:** after the glasses had dropped 3D by themselves,
+  Pocket XR still counted the view as 3D, so a press on 3D switched the view to 2D instead. The button now goes by what
+  the glasses show, as its On and Off already did.
+- **The glasses' own 3D switch is kept:** with the view in 2D, switching XREAL glasses to 3D with their own control was
+  undone by Pocket XR a moment later. When the glasses switch to 3D without Pocket XR asking, the view now follows them
+  and remembers it.
+- **3D is asked for after the glasses reconnect:** when the glasses left USB and came back in 2D, Pocket XR asked for
+  3D and then cleared that ask a moment later as part of starting the new plug-in, so 3D was never sent.
+
+Found by Mike with his XREAL Aura's logs; not yet tried on glasses. The head tracking cause is read from two logs, not
+proven. The Aura sometimes drops 3D by itself about a second after taking it, and Pocket XR asks again up to twice, as
+before.
+
+## 1.6.39: Pairing with a PC on the Google Play version
+
+- **PC screens pair again on the Google Play version:** pairing with Sunshine or Apollo failed at once with "no such
+  algorithm: RSA for provider BC". Google Play's copy of Pocket XR is made smaller before upload, and that removed
+  the part of Bouncy Castle that makes the phone's pairing key, because it is only found by name. It is kept now, and
+  a Play build stops if it is ever removed again. The GitHub version was never affected.
+
+From MrPopkorn's report (issue #183). The error reproduced on an emulator with a Play-shaped 1.6.38 build, and 1.6.39's
+build made the key and went on to connect. Not yet paired with a PC from the Play version itself.
+
+## 1.6.38: The launcher's 3D button, starting with the launcher, and access kept after updates
+
+- **The launcher's 3D button switches the glasses to 3D every time:** a press could be ignored when Pocket XR had
+  already asked the glasses for 3D since they were plugged in, so nothing happened. Your press is now always sent.
+- **No blank view after turning Steady mode on and straight off:** the glasses could take the "on" after the "off"
+  and stay in Ultrawide with Steady mode off, which showed nothing. Pocket XR now sees it and turns Ultrawide off again.
+- **The Space starts with the launcher open:** an empty Space showed nothing until you pressed Home. It now opens the
+  launcher in front of you, and keeps it open through the glasses' own switch to 3D.
+- **What the trackpad's buttons do:** the first time you use the trackpad with the Space up, it dims and shows what
+  each button does on the glasses. It's in the Menu under Help and more, "What the buttons do", any time.
+- **Access kept after updates:** on some phones an update turns off Notification access, the pointer's accessibility
+  service or Display over other apps. Pocket XR now notices, says so in its log, and puts back what you had allowed.
+  On the Google Play version, a notification asks you to turn Notification access and the pointer back on with one
+  tap. Android's "open Pocket XR for these glasses?" question still comes once after an update, before Pocket XR
+  runs, and the log now shows whether the update took it.
+
+Found by Mike; not yet tried on glasses.
+
+## 1.6.37: Wallpapers, so the Space can be a place
+
+- **A wallpaper behind your windows:** Settings, Spatial windows, Wallpaper. Four scenes painted by Pocket XR itself
+  (Night sky, Dusk, Aurora and Studio) or a picture of your own. They sit far away behind every window, so only your
+  head's turn moves them and both eyes see them at the same depth, in 2D and in 3D. The glasses show black as the real
+  room, so a wallpaper hides the room you see through them. It is off until you choose one.
+- **Your own picture:** a 360 panorama (twice as wide as it is tall) goes all around you. Any other picture becomes a
+  big screen ahead, as wide as you like (60 to 160 degrees), and its own colours light the space around it.
+- **Made for the glasses:** the scenes are dark, so your windows stay the brightest thing in view and the glasses run
+  cooler, with a Brightness slider. Their stars are drawn as sharp points at the glasses' own resolution, the scenes'
+  smooth gradients use 16-bit colour so they show no bands, and no part is ever fully black (that would let the room
+  show through).
+
+Asked for by Crr66; not yet tried on glasses.
+
+## 1.6.36: Netflix's controls really stay
+
+- **Netflix's controls stay while you move the cursor:** 1.6.35 did not fix it. With Netflix full screen, the Space
+  behind it stops, and Pocket XR then took the Space as closed and let the phone's trackpad take focus again. Every
+  finger on the trackpad took focus from Netflix, which hides its controls when it loses focus. While an app is full
+  screen over the Space, the trackpad now never takes focus.
+
+Found by Crr66 with their logs; not yet tried on glasses.
+
+## 1.6.35: Netflix's controls stay, and notices you can see on smaller glasses
+
+- **Netflix's controls stay while you move the cursor:** with Netflix full screen, a tap brought up its controls, but
+  they vanished as soon as the cursor moved, so you had to find a control blind and tap twice, and sliders could not be
+  dragged. Each touch on the trackpad gave focus back to a window behind Netflix, and Netflix hides its controls when
+  it loses focus. While an app is full screen over the Space, the trackpad now leaves focus alone.
+- **Notices show on glasses with a smaller view:** Pocket XR's one line notices (like the 3D button's "Switch between
+  2D and 3D on the glasses themselves") sat further below the middle than the VITURE Luma can show, so pressing 3D
+  seemed to only close the launcher. They now stay inside the view.
+
+Found by Crr66; not yet tried on glasses.
+
+## 1.6.34: The launcher fits your glasses' view, and Shizuku when Android says no
+
+- **All of the launcher is in view:** the launcher was 53 by 37 degrees, taller than every glasses' view (the VITURE
+  Luma's is 44 by 26), so its top and bottom rows were cut off. It now opens far enough away to fit the view, centred
+  on where you look, as it already did in Steady mode. On the Aura it looks about 80 % of its old size.
+- **Asks for Shizuku when Android won't open the Space on the glasses:** on some phones Android refuses to let Pocket
+  XR open on the glasses' screen ("Permission denial ... launchDisplayId"), and Pocket XR then gave up without asking
+  for Shizuku, which can open it there. Now it opens the Space through Shizuku, or shows Shizuku's prompt and opens it
+  once you allow it. This only helps when the glasses have their own screen (Samsung DeX in extended mode), not when
+  they copy the phone's.
+
+The launcher size was found by Crr66 and the Shizuku ask by MrPopkorn (issue #183); neither is tried on glasses yet.
+
+## 1.6.33: Recentre places the launcher right, a level start, Pocket mode unlocks, Netflix opens clean
+
+- **Recentre brings the launcher fully into view:** the launcher was placed one frame before the head's recentre took
+  effect, so after looking up and recentring only its lower half showed until a second press. It now waits for the
+  recentre.
+- **No tilted Space when it starts while you move:** with the head moving as the Space started (looking down at the
+  phone), the start's gravity check could wait half a minute, and the view kept the first instant's tilt meanwhile (the
+  launcher opened turned by 40 degrees or more). Gravity now levels it gently while that check waits.
+- **Pocket mode and the trackpad lock unlock again:** the hold to unlock was cancelled by a resting finger's tiny
+  jitter, so it flickered and never finished (Galaxy S20). The finger may now drift a little, and Open trackpad no longer
+  starts a second trackpad (two locks in the app overview).
+- **Netflix opens without the white bar:** DeX's title bar stayed on Netflix's window for 2 to 4 seconds before Pocket
+  XR made it full screen; that now happens within a fraction of a second.
+- **The cursor hides during a film:** over Netflix and other protected apps the cursor ring goes after 3 seconds
+  without moving, and comes back with the next move.
+- **3D button on VITURE and other glasses:** where only the glasses' own button switches 3D, the launcher's 3D button
+  now says so instead of changing the view.
+
+Found by Crr66; not yet tried on glasses.
+
+## 1.6.32: Recentre lying down
+
+- **The picture no longer turns upside down when you recentre lying back:** with the head on a pillow and the face
+  tipped just past straight up, the top of the head points down behind you, and a recentre there put the windows upside
+  down (fine only with the chin a little down). A recentre now keeps the windows' top at the top of your head, and within
+  10 degrees of straight up the windows no longer land below where you look. Any glasses. Found by Zen's Afterglow;
+  not yet tried on glasses.
+
+## 1.6.31: RayNeo GT turns without tilting
+
+- **No more tilt or pendulum when turning with a RayNeo GT:** the GT's gyro is about 20 degrees pitched against its
+  accelerometer, so every turn was taken partly as a roll and the picture tilted as you turned (left one way, right
+  the other). Measured on a 20 second motion recording from the GT and checked by replaying it through a head fusion
+  (roll per degree of turn from -0.37 to -0.02). The GT's axes are back to 1.6.25's; 1.6.30 had them wrong. Gyro
+  biases saved before are learnt again. Found by Zen's Afterglow; not yet tried on a GT.
+
+## 1.6.30: RayNeo GT turns the right way
+
+- **No more pendulum on the RayNeo GT:** turning the head left or right swung the picture like a pendulum, while up and
+  down worked. 1.6.25 took the GT's reading with the head looking down at the phone's trackpad for a level head, so it
+  took the sensor's up axis for front and read a turn as a roll. The GT's layout is now x up, y left, z back, and as it
+  is known from the logs, looking down at the phone as the Space starts no longer changes it. Biases saved under the
+  old layout are carried over. Found by Zen's Afterglow; not yet tried on a GT.
+
+## 1.6.29: XREAL 1S stays connected, 3D follows VITURE glasses, clearer Lock, Pocket mode and Back
+
+- **XREAL 1S no longer keeps restarting (Steady mode):** on a 1S with firmware 2.10, turning on Ultrawide (which Steady
+  mode does) made the glasses restart and come back without it. Pocket XR turned it on again after each restart, so the
+  glasses showed their logo and dropped out over and over, and as Steady mode was remembered it began again at every
+  plug-in. Now, when glasses come back from a restart without Ultrawide soon after Pocket XR turned it on, Steady mode
+  ends, is forgotten, and the glasses say why. Found by Steve Fenwick (Galaxy Z Fold 5).
+- **3D follows VITURE glasses' own button:** in their 3D mode a VITURE Luma XR offers 3840x1080 and a 640x480 fallback,
+  and Pocket XR took the 640x480 as its 2D and drew one wide picture, so each eye saw a different half. 640x480 is no
+  longer taken as a picture mode, and on glasses that only their own menu switches the Space goes to side by side 3D
+  when they do, and back to 2D. The launcher's 3D button says On only while each eye gets its own picture.
+- **Recentre brings the launcher in front:** opened while looking up or down, the launcher stayed there after Recentre.
+- **Lock reads as "Fenster fixieren" in German:** "Bildschirme sperren" sounded like the phone's lock screen. Lock only
+  fixes the windows in place.
+- **Pocket mode shows its way out:** the lock spot was too faint to find; it's brighter and the hint shows for a few
+  seconds as Pocket mode starts.
+- **The Back question has Cancel:** "Back would close YouTube" now says "might close" (YouTube goes back a page first)
+  and has Cancel, Go back and Close window.
+- **No white bar after closing Netflix:** with Netflix swiped away the Space goes back to full screen, without DeX's
+  title bar over it.
+
+Found by Crr66 and Steve Fenwick. Not yet tried on a 1S, a Luma XR or an S20.
+
 ## 1.6.28: recentre where you look, a simpler Curve key, 3D, no slim DeX bar
 
 - **Recentre puts the windows where you look.** A recentre with the head less than 15 degrees up or down put the

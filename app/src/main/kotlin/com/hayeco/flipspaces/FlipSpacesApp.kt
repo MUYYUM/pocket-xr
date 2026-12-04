@@ -29,7 +29,12 @@ class FlipSpacesApp : Application() {
         com.hayeco.flipspaces.ui.LookType.init(this)
         // PC screens: a PC screen's own process (":pcscreen") only streams. The watchers, services and log file below
         // belong to the main process, and a second copy would open the Space or write the log twice.
-        if (android.app.Application.getProcessName().substringAfter(':', "").startsWith("pcscreen")) return
+        val process = android.app.Application.getProcessName().substringAfter(':', "")
+        if (process.startsWith("pcscreen")) {
+            // 1.6.55: its own log file, so Send logs to Mike carries what the PC screen did ([AppLogFile.start]).
+            AppLogFile.start(this, base = process, files = com.hayeco.flipspaces.core.LogBundle.PC_SCREEN_LOG_FILES, maxBytes = com.hayeco.flipspaces.core.LogBundle.PC_SCREEN_LOG_BYTES)
+            return
+        }
         // 1.6.20: Windows in the Space, before any layout is read.
         com.hayeco.flipspaces.core.spatial.PanelLimits.maxPanels = com.hayeco.flipspaces.spatial.SpaceStore(this).maxWindows
         // 1.1.10: the open screens, so Exit Pocket XR can finish each one.
@@ -38,6 +43,8 @@ class FlipSpacesApp : Application() {
         AppLogFile.start(this)
         // 0.5.68: the bundled font, before the Space or the trackpad paints any text: loaded above, for every process.
         GlassesAutoOpen.start(this)
+        // Unreleased (the Aura puck): a PC screen window Android XR closed ends its session on the computer.
+        com.hayeco.flipspaces.pcscreen.PcScreenCloseWatch.start(this)
         // 1.1.0: the add-on's pointer service and notification listener, when the add-on is installed.
         com.hayeco.flipspaces.platform.AddonLink.connect(this)
         GlassesReadyService.start(this, GlassesReady.From.APP_START)
@@ -49,6 +56,8 @@ class FlipSpacesApp : Application() {
         com.hayeco.flipspaces.spatial.PlainDisplaySession.restoreLeftOver(this)
         // 1.1.15: the GitHub update check at app start and every 12 hours, not only when Settings opens. Never on Play.
         UpdateChecker.start(this)
+        // 1.6.38: what Pocket XR was given, kept from start to start, and put back after an update took it.
+        com.hayeco.flipspaces.platform.AccessKeeper.start(this)
     }
 
     companion object {

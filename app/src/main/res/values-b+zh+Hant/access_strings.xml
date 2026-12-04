@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.38 (Mike: accesses lost at each update): AccessKeeper's one-tap notifications. -->
+<resources>
+    <string name="access_lost_title">更新後請重新開啟</string>
+    <string name="access_lost_notes">Pocket XR 更新時，Android 關閉了它的通知存取權，所以手機通知不會顯示在眼鏡上。輕觸即可重新開啟。</string>
+    <string name="access_lost_pointer">Pocket XR 更新時，Android 關閉了它的指標（一項無障礙服務），所以指標無法點按 DeX 視窗。輕觸即可重新開啟。</string>
+    <string name="access_lost_action">開啟</string>
+</resources>

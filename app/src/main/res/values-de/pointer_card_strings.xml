@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s läuft im Vollbild auf der Brille</string>
+    <string name="pointer_card_protected_text">Nur der Zeiger von Pocket XR kann darin tippen, und der Zeiger ist aus. Die Home-Taste auf dem Trackpad schließt %1$s.</string>
+    <string name="pointer_card_off_title">Der Zeiger von Pocket XR ist aus</string>
+    <string name="pointer_card_off_text">Ohne ihn kann das Trackpad nicht in DeX-Fenster tippen und nicht in Apps, die auf der Brille im Vollbild laufen, wie Netflix.</string>
+    <string name="pointer_card_not_now">Nicht jetzt</string>
+    <string name="pointer_card_service_name">Pocket XR-Zeiger</string>
+    <string name="pointer_card_restricted_steps">Aus einer Datei installiert, nicht aus einem App-Store, deshalb ist %2$s in den Bedienungshilfen zuerst ausgegraut. 1. Tippe auf %1$s. 2. Tippe auf das ⋮-Menü, dann auf Eingeschränkte Einstellungen zulassen. 3. Komm zurück, tippe auf Einrichten und schalte %2$s in den Bedienungshilfen ein.</string>
+</resources>

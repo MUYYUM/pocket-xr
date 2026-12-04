@@ -37,4 +37,7 @@
     <string name="core_disclosure_notes_use">它會在眼鏡中顯示通知，在你按下通知時開啟對應的應用程式，並關閉你清除的通知。</string>
     <string name="core_disclosure_notes_without">沒有它，Pocket XR 的其他功能都能正常使用，只是「通知」頁面會是空的。</string>
     <string name="core_disclosure_it_reads">它會讀取：</string>
+    <!-- 1.3: Android's Restricted settings for an add-on installed from a file -->
+    <string name="addon_restricted_note">此附加元件是從檔案安裝，而不是從應用程式商店，因此 Android 在啟用前會詢問一次。如果 Android 顯示應用程式遭拒存取，請點按「應用程式資訊」，再點按 ⋮ 選單，然後點按「允許受限設定」，再回到這裡。Google Play 版 Pocket XR 已內建此功能，不會詢問。</string>
+    <string name="addon_app_info">應用程式資訊</string>
 </resources>

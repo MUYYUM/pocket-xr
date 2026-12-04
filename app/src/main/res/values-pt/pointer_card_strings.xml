@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s está em ecrã inteiro nos óculos</string>
+    <string name="pointer_card_protected_text">Só o ponteiro do Pocket XR consegue tocar nele, e o ponteiro está desligado. O botão Início do touchpad fecha %1$s.</string>
+    <string name="pointer_card_off_title">O ponteiro do Pocket XR está desligado</string>
+    <string name="pointer_card_off_text">Sem ele, o touchpad não consegue tocar em janelas do DeX nem em apps que reproduzem em ecrã inteiro nos óculos, como a Netflix.</string>
+    <string name="pointer_card_not_now">Agora não</string>
+    <string name="pointer_card_service_name">Ponteiro do Pocket XR</string>
+    <string name="pointer_card_restricted_steps">Foi instalado a partir de um ficheiro, não de uma loja de apps, por isso o Android mostra %2$s a cinzento em Acessibilidade ao início. 1. Toca em %1$s. 2. Toca no menu ⋮ e depois em Permitir definições restritas. 3. Volta, toca em Configurar e liga %2$s em Acessibilidade.</string>
+</resources>

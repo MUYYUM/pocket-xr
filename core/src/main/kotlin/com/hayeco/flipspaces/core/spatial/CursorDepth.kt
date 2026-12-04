@@ -35,6 +35,11 @@ object CursorDepth {
      * or a hand's), [hoverM] the distance along it to the hovered window (null over none), [claimM]
      * the radius of the launcher or menu that claims the ray (null when none does), [openM] the
      * radius of any launcher or menu open at all, [panels] the windows to keep the cursor in front of.
+     *
+     * [flat]: the open launcher's flat panel, as its point nearest the eyes ([launcherFlat]). Then the claim and the
+     * open launcher are that plane, not spheres of [claimM] and [openM]. Crr66 (VITURE Luma XR, 1 Dec 2026: in 3D the
+     * cursor over the launcher floated well in front of its buttons): since 1.6.34 the launcher opens farther than 1 m
+     * to fit the glasses' view (1.57 m on the Luma, 1.25 m on the Aura), but the cursor stayed on a 1 m sphere.
      */
     fun point(
         ray: Ray,
@@ -43,9 +48,13 @@ object CursorDepth {
         openM: Float?,
         panels: List<SpacePanel>,
         defaultM: Float,
+        flat: Vec3? = null,
     ): Vec3 {
         val along = when {
             hoverM != null -> hoverM - IN_FRONT_M
+            // On the plane itself; the step in front of it is taken below along the eyes' line, so a hand's slanted ray
+            // does not move the dot off the button it points at.
+            claimM != null && flat != null -> plane(ray, flat) ?: claimM
             claimM != null -> sphere(ray, claimM)?.let { it - IN_FRONT_M } ?: claimM
             else -> defaultM
         }.coerceAtLeast(0.1f)
@@ -55,9 +64,13 @@ object CursorDepth {
         val dir = p * (1f / seen)
         var d = seen
         // Seen from the eyes: in front of the nearest window on the line of sight.
-        PanelHitTester.nearest(Ray(Vec3.ZERO, dir), panels)?.let { hit -> if (hit.distance - IN_FRONT_M < d) d = hit.distance - IN_FRONT_M }
+        // 1.6.53 (Mike: over the open launcher "the cursor dot hovers way in front" of the item under it): not while a
+        // launcher or menu is open. It is drawn over the windows (they ghost, and one nearer than it fades out), so a
+        // close window no longer pulls the dot off the launcher toward the eyes.
+        if (openM == null) PanelHitTester.nearest(Ray(Vec3.ZERO, dir), panels)?.let { hit -> if (hit.distance - IN_FRONT_M < d) d = hit.distance - IN_FRONT_M }
         // In front of the open launcher or menu.
-        if (openM != null && openM - IN_FRONT_M < d) d = openM - IN_FRONT_M
+        val openSeen = if (flat != null) plane(Ray(Vec3.ZERO, dir), flat) ?: openM else openM
+        if (openSeen != null && openSeen - IN_FRONT_M < d) d = openSeen - IN_FRONT_M
         d = d.coerceAtLeast(0.1f)
         if (d != seen) p = dir * d
         return p
@@ -78,6 +91,23 @@ object CursorDepth {
 
     /** 0.5.45: how far outside a window's body (degrees) the dot still sits at its depth; the bar and buttons are within it. */
     const val NEAR_DEG = 8f
+
+    /**
+     * The open launcher's plane for [point]: [placement]'s centre brought [lift] of its distance nearer, as LauncherGl
+     * draws a hovered icon (scaled about the eyes' point, so the plane keeps its facing).
+     */
+    fun launcherFlat(placement: LauncherPlacement, lift: Float): Vec3 = placement.centre * (1f - lift)
+
+    /** Along [ray] (in its direction's units) to the plane facing the eyes whose nearest point to them is [flat], or null. */
+    fun plane(ray: Ray, flat: Vec3): Float? {
+        val dist = flat.length
+        if (dist < 1e-6f) return null
+        val n = flat * (1f / dist)
+        val denom = ray.dir dot n
+        if (denom <= 1e-6f) return null
+        val t = (dist - (ray.origin dot n)) / denom
+        return if (t > 0f) t else null
+    }
 
     /** The distance along [ray] to the sphere of [radius] round the head (from inside it), or null. */
     fun sphere(ray: Ray, radius: Float): Float? {

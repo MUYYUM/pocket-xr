@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.38 (Mike: accesses lost at each update): AccessKeeper's one-tap notifications. -->
+<resources>
+    <string name="access_lost_title">アップデート後にもう一度オンに</string>
+    <string name="access_lost_notes">Pocket XR のアップデート時に Android が通知へのアクセスをオフにしたため、スマホの通知がグラスに表示されません。タップしてもう一度オンにしてください。</string>
+    <string name="access_lost_pointer">Pocket XR のアップデート時に Android がポインター（ユーザー補助サービス）をオフにしたため、ポインターで DeX のウィンドウをクリックできません。タップしてもう一度オンにしてください。</string>
+    <string name="access_lost_action">オンにする</string>
+</resources>

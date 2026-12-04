@@ -215,11 +215,15 @@ class PcVrRenderer(private val context: Context, private val pads: PcVrPads) : G
     private val handAim = FloatArray(7)
     private val handPinch = BooleanArray(2)
     private val sentPinch = BooleanArray(2)
+    /** 3 December 2026: each hand moved every frame between sightings: 26 joints, then place, forward and up. */
+    private val handGlide = Array(2) { com.hayeco.flipspaces.core.hands.SightingGlide(HandSkeleton.JOINTS * HandSkeleton.STRIDE + 9) }
+    private val glideIn = Array(2) { FloatArray(HandSkeleton.JOINTS * HandSkeleton.STRIDE + 9) }
+    private val glideOut = Array(2) { FloatArray(HandSkeleton.JOINTS * HandSkeleton.STRIDE + 9) }
     private var handsLoggedMs = 0L
 
     /**
      * Free hands the glasses' camera sees, for SteamVR: a hand with no Joy-Con in it (silent, or set down) and seen in
-     * the last [HAND_FRESH_MS]. Its controller is the Space's own hand ray (where it points, from the hand), its trigger
+     * the last 250 ms (arrived; [HAND_MAX_AGE_MS] taken). Its controller is the Space's own hand ray (where it points, from the hand), its trigger
      * the Space's pinch, and its fingers the smoothed skeleton; all turned into the room with the head pose of the moment
      * the camera saw it. Returns the mask of hands sent.
      */
@@ -229,10 +233,15 @@ class PcVrRenderer(private val context: Context, private val pads: PcVrPads) : G
         for (side in 0..1) {
             val free = !(hands[14 * side] > 0.5f && !OpenXrPads.resting(side))
             val seenMs = if (free) PcVrHands.latest(side, handJoints, handAim, handPinch) else 0L
-            val fresh = seenMs != 0L && nowMs - seenMs <= HAND_FRESH_MS
+            // 3 December 2026: fresh counts from when the sighting arrived here, not when the camera took it. On the
+            // Flip 7 in PC VR 87 to 89 % of sightings were already over 150 ms old on arrival (MediaPipe on the CPU,
+            // p50 about 218 ms), so the hand was dropped between nearly every pair of sightings.
+            val glide = handGlide[side]
+            val fresh = seenMs != 0L && nowMs - seenMs <= HAND_MAX_AGE_MS && !(!glide.isNew(seenMs) && glide.stale(nowMs))
             // The uptime and nanoTime clocks share their base on Android.
             val q = if (fresh) headAt(seenMs * 1_000_000L) else null
             if (q == null) {
+                glide.reset()
                 if (PcVrHands.active[side]) {
                     PcVrHands.active[side] = false
                     if (sentPinch[side]) AlvrBridge.sendButtons(side, 0, 0f, 0f, 0f, 0f)
@@ -257,8 +266,38 @@ class PcVrRenderer(private val context: Context, private val pads: PcVrPads) : G
             // controller sits at the hand and its laser runs along the Space's ray.
             val yawSign = if (side == 0) -1f else 1f
             val correction = com.hayeco.flipspaces.core.spatial.Quat.fromYawPitch(yawSign * PcVrTuning.aimYawDeg, PcVrTuning.aimPitchDeg)
-            val look = (q * lookAlong(dir) * correction.conjugate()).normalized()
-            val at = q.rotate(origin + dir * handAim[6]) - look.rotate(com.hayeco.flipspaces.core.spatial.Vec3(0f, 0f, -PcVrTuning.controllerForwardM))
+            var look = (q * lookAlong(dir) * correction.conjugate()).normalized()
+            var at = q.rotate(origin + dir * handAim[6]) - look.rotate(com.hayeco.flipspaces.core.spatial.Vec3(0f, 0f, -PcVrTuning.controllerForwardM))
+            // 3 December 2026: moved on every frame between sightings ([SightingGlide]), not held from one sighting to the
+            // next (5 to 10 a second on the Flip 7). The joints, the controller's place and its forward and up axes.
+            val n = HandSkeleton.JOINTS * HandSkeleton.STRIDE
+            val g = glideIn[side]
+            if (glide.isNew(seenMs)) {
+                skeletons.copyInto(g, 0, o, o + n)
+                // A joint's turn may come as q or -q: keep each on the side of the one drawn last.
+                for (j in 0 until HandSkeleton.JOINTS) {
+                    val i = j * HandSkeleton.STRIDE
+                    val prev = glideOut[side]
+                    if (g[i] * prev[i] + g[i + 1] * prev[i + 1] + g[i + 2] * prev[i + 2] + g[i + 3] * prev[i + 3] < 0f) for (k in 0..3) g[i + k] = -g[i + k]
+                }
+                val fwd = look.rotate(com.hayeco.flipspaces.core.spatial.Vec3(0f, 0f, -1f))
+                val up = look.rotate(com.hayeco.flipspaces.core.spatial.Vec3(0f, 1f, 0f))
+                g[n] = at.x; g[n + 1] = at.y; g[n + 2] = at.z
+                g[n + 3] = fwd.x; g[n + 4] = fwd.y; g[n + 5] = fwd.z
+                g[n + 6] = up.x; g[n + 7] = up.y; g[n + 8] = up.z
+                glide.sample(g, seenMs, nowMs, carry = !handPinch[side])
+            }
+            val s = glide.frame(nowMs, glideOut[side])
+            for (j in 0 until HandSkeleton.JOINTS) {
+                val i = j * HandSkeleton.STRIDE
+                val len = kotlin.math.sqrt(s[i] * s[i] + s[i + 1] * s[i + 1] + s[i + 2] * s[i + 2] + s[i + 3] * s[i + 3]).coerceAtLeast(1e-6f)
+                for (k in 0..3) skeletons[o + i + k] = s[i + k] / len
+                for (k in 4..6) skeletons[o + i + k] = s[i + k]
+            }
+            at = com.hayeco.flipspaces.core.spatial.Vec3(s[n], s[n + 1], s[n + 2])
+            val fwd = com.hayeco.flipspaces.core.spatial.Vec3(s[n + 3], s[n + 4], s[n + 5]).normalized()
+            val side3 = (com.hayeco.flipspaces.core.spatial.Vec3(s[n + 6], s[n + 7], s[n + 8]) cross -fwd).normalized()
+            look = HandSkeleton.fromBasis(side3, -fwd cross side3, -fwd).normalized()
             val h = 14 * side
             hands[h] = 1f
             hands[h + 1] = look.x; hands[h + 2] = look.y; hands[h + 3] = look.z; hands[h + 4] = look.w
@@ -569,7 +608,11 @@ class PcVrRenderer(private val context: Context, private val pads: PcVrPads) : G
         /** The PC draws this share of each eye's width and height more on every side, so the late warp has room. */
         const val MARGIN = 0.06f
         /** A tracked hand older than this is not sent (the camera runs at about 30 a second). */
-        private const val HAND_FRESH_MS = 150L
+        /**
+         * 3 December 2026: a hand whose last sighting arrived over 250 ms ago ([SightingGlide.staleMs]) is gone, and so is
+         * one taken longer ago than this (a stopped camera). Until 1.6.62 it was 150 ms from capture.
+         */
+        private const val HAND_MAX_AGE_MS = 1_000L
         /** No new frame this long, after the stream was showing: the freeze guard steps in. */
         private const val STALL_NS = 1_000_000_000L
         private const val FRESH_AGAIN_NS = 3_000_000_000L

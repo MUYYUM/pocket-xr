@@ -37,4 +37,7 @@
     <string name="core_disclosure_notes_use">Он показывает их в очках, открывает приложение уведомления, когда вы на него нажимаете, и смахивает те, что вы очищаете.</string>
     <string name="core_disclosure_notes_without">Без него всё остальное в Pocket XR работает; страница «Уведомления» остаётся пустой.</string>
     <string name="core_disclosure_it_reads">Что он считывает:</string>
+    <!-- 1.3: Android's Restricted settings for an add-on installed from a file -->
+    <string name="addon_restricted_note">Это дополнение установлено из файла, а не из магазина приложений, поэтому Android один раз спрашивает разрешение, прежде чем его можно включить. Если Android пишет, что приложению отказано в доступе, нажмите «О приложении», затем меню ⋮, затем «Разрешить ограниченные настройки» и вернитесь сюда. В Pocket XR из Google Play это встроено, и такого вопроса нет.</string>
+    <string name="addon_app_info">О приложении</string>
 </resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s открыт на весь экран в очках</string>
+    <string name="pointer_card_protected_text">Нажимать в нём может только указатель Pocket XR, а указатель выключен. Кнопка «Домой» на трекпаде закрывает %1$s.</string>
+    <string name="pointer_card_off_title">Указатель Pocket XR выключен</string>
+    <string name="pointer_card_off_text">Без него трекпад не может нажимать в окнах DeX и в приложениях, которые открываются в очках на весь экран, например Netflix.</string>
+    <string name="pointer_card_not_now">Не сейчас</string>
+    <string name="pointer_card_service_name">Указатель Pocket XR</string>
+    <string name="pointer_card_restricted_steps">Приложение установлено из файла, а не из магазина приложений, поэтому сначала Android показывает «%2$s» в Специальных возможностях серым. 1. Нажмите «%1$s». 2. Нажмите меню ⋮, затем «Разрешить ограниченные настройки». 3. Вернитесь, нажмите «Настроить» и включите «%2$s» в Специальных возможностях.</string>
+</resources>

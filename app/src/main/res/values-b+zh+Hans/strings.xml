@@ -235,6 +235,15 @@
     <string name="pad_glasses_check_subtitle">你的眼镜需要的设置，以及一项 10 秒钟的检查</string>
     <string name="pad_glasses_display">眼镜显示：%1$s</string>
     <string name="pad_how_to_use">如何使用触控板</string>
+    <string name="pad_button_guide">按钮说明</string>
+    <string name="pad_guide_back">在你指着的窗口中返回</string>
+    <string name="pad_guide_lock">把窗口锁定在原处</string>
+    <string name="pad_guide_keyboard">在窗口中输入</string>
+    <string name="pad_guide_curve">弯曲你指着的窗口</string>
+    <string name="pad_guide_recentre">把一切移到你面前</string>
+    <string name="pad_guide_home">打开启动器；按住可找回圆点</string>
+    <string name="pad_guide_pad">滑动移动圆点，轻点即点击</string>
+    <string name="pad_guide_got_it">知道了</string>
     <string name="pad_backup_settings">将设置保存到文件</string>
     <string name="pad_backup_settings_subtitle">你的布局、眼镜和触控板设置，可迁移到 Google Play 版本或新手机</string>
     <string name="pad_restore_settings">从文件恢复设置</string>
@@ -255,6 +264,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s（缺少%2$s，因此无法运行）</string>
     <string name="pad_new_windows_curve_flat">新窗口弧度：平面</string>
     <string name="pad_new_windows_curve_percent">新窗口弧度：%1$d %%</string>
+    <string name="pad_new_windows_size">新窗口大小：%1$d %%</string>
+    <string name="pad_new_windows_distance">新窗口距离：%1$s 米</string>
+    <string name="pad_smaller">更小</string>
+    <string name="pad_bigger">更大</string>
     <string name="pad_curve_flat">平面</string>
     <string name="pad_curve_strong">强</string>
     <string name="pad_slow">慢</string>
@@ -1094,7 +1107,9 @@
     <string name="spatial_view_turn_on_3d">请开启眼镜的 3D 模式（Full SBS）以使用 3D</string>
     <string name="spatial_view_turn_off_3d">请关闭眼镜的 3D 模式，以使用 120 Hz 的 2D</string>
     <string name="spatial_depth_glasses_menu">请先在眼镜菜单中开启 3D</string>
+    <string name="spatial_depth_glasses_button">请在眼镜上切换 2D 和 3D</string>
     <string name="spatial_steady_turn_on_6dof">6DoF 下的 Steady 模式：请在眼镜菜单（Spatial Display）中开启 6DoF，这样你移动时屏幕会保持在原位</string>
+    <string name="spatial_steady_not_kept">Steady 模式已关闭：这副眼镜在开启 Ultrawide 时会重启，回来时没有 Ultrawide</string>
     <string name="spatial_steady_turn_off_6dof">Steady 模式已关闭：请在眼镜菜单中再次关闭 6DoF，并使用跟随模式且关闭防抖</string>
     <string name="spatial_lock_label">锁定屏幕</string>
     <string name="spatial_lock_short">锁定</string>
@@ -1157,6 +1172,8 @@
     <string name="spatial_card_cancel">取消</string>
     <string name="spatial_card_back_would_close_line">返回会关闭 %1$s。</string>
     <string name="spatial_card_back_would_close">返回会关闭 %1$s</string>
+    <string name="spatial_card_back_might_close">返回可能会关闭 %1$s</string>
+    <string name="spatial_card_back_question_cancel">在应用中返回、关闭此窗口，还是取消？</string>
     <string name="spatial_card_back_anyway_question">仍然返回，还是关闭此窗口？</string>
     <string name="spatial_card_go_back">返回</string>
     <string name="spatial_card_close_window">关闭窗口</string>
@@ -1323,4 +1340,14 @@
     <string name="home_max_windows">Space 中的窗口数：%1$d</string>
     <string name="home_max_windows_detail">同时可打开的窗口数，包括电脑屏幕。窗口越多越耗手机性能，每个电脑屏幕都是手机要解码的视频。</string>
     <string name="space_problem_panel_limit">最多 %1$d 个窗口；请先关闭一个，或在手机设置中调高“Space 中的窗口数”。</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s 需要 Pocket XR 附加组件才能点击</string>
+    <string name="space_check_phone_tap">请查看手机并点按“%1$s”</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s 正在全屏播放，Pocket XR 附加组件的指针已关闭。附加组件来自文件而非应用商店，因此 Android 会询问一次。如果提示应用被拒绝访问，请依次点按“应用信息”、⋮ 菜单、“允许受限设置”，再点按“设置”。Google Play 版 Pocket XR 不会询问。</string>
+    <string name="sys_addon_app_info">应用信息</string>
+    <string name="home_old_addon_title">可以移除旧的 Pocket XR Add-on</string>
+    <string name="home_old_addon_message">Google Play 版 Pocket XR 现已内置指针和手机通知，因此不再需要单独的 Pocket XR Add-on 应用。无障碍中出现第二个灰色的 Pocket XR 指针也是因为它。\n\n“移除”会打开它的应用信息，请在那里点按“卸载”。</string>
+    <string name="home_old_addon_remove">移除</string>
+    <string name="home_old_addon_not_now">以后再说</string>
 </resources>

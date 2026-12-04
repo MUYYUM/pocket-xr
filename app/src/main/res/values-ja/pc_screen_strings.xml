@@ -56,6 +56,7 @@
     <string name="pc_screen_away_install">外出先から使いますか? このスマホに Tailscale をインストールし、PC と同じアカウントでサインインしてください。PC では「PC 画面をセットアップ」を実行し、外出先での使用を許可してください。</string>
     <string name="pc_screen_away_turn_on">外出先から使いますか? このスマホで Tailscale をオンにして (下の「外出先」をタップ)、「接続」をタップしてください。</string>
     <string name="pc_screen_away_check_pc">Tailscale はオンです。PC が起動していて、同じアカウントで Tailscale にサインインしているか確認してください。</string>
+    <string name="pc_screen_away_slow">外出先で遅延がありますか？Tailscale が映像を中継サーバー経由で送っている可能性があります。自宅のルーターで UPnP または NAT-PMP をオンにすると、たいてい直接接続になります。</string>
     <string name="pc_screen_auto">自動</string>
     <string name="pc_screen_fps">なめらかさ: %1$s</string>
     <string name="pc_screen_quality">画質: %1$s</string>
@@ -102,6 +103,10 @@
     <string name="pc_screen_size">画面サイズ</string>
     <string name="pc_screen_size_window">ウィンドウ</string>
     <string name="pc_screen_size_help">コンピューターがこの画面を作るサイズです。ウィンドウはウィンドウの形に合わせます。コンピューターの Pocket XR か Apollo が必要です。変更は次の接続から反映されます。</string>
+    <string name="pc_screen_which">画面</string>
+    <string name="pc_screen_which_new">新しい画面</string>
+    <string name="pc_screen_which_own">本体の画面</string>
+    <string name="pc_screen_which_help">新しい画面はコンピューターに画面を1つ追加します。本体の画面はコンピューターのメイン画面をそのまま表示します（Windows、Mac と Linux）。変更は次の接続から反映されます。</string>
     <string name="pc_screen_tile_4">PC 画面 4</string>
     <string name="pc_screen_tile_5">PC 画面 5</string>
     <string name="pc_screen_tile_6">PC 画面 6</string>

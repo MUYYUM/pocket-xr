@@ -129,6 +129,13 @@ object HandFeed {
             r.second?.airBox = box
             // The Space stretches a panel itself when both hands hold it; the DeX cursor needs the old stretch.
             r.legacyStretch = !SpaceSession.active
+            // 3 December 2026: the Space scales the hand ray (AimGain.RAY_SCALE), so its drags may go past the display's pixels.
+            val reach = if (SpaceSession.active) com.hayeco.flipspaces.core.hands.AimGain.REACH else 1f
+            r.primary.reach = reach
+            r.second?.reach = reach
+            val dragGain = if (SpaceSession.active) com.hayeco.flipspaces.core.hands.AimGain.DRAG_GAIN else 1f
+            r.primary.dragGain = dragGain
+            r.second?.dragGain = dragGain
             r.update(frame, capturedAtMs, latencyMs)
         }
         if (frame.isNotEmpty()) logHeadTracking()

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s 앱이 안경에서 전체 화면으로 열려 있어요</string>
+    <string name="pointer_card_protected_text">이 안에서는 Pocket XR 포인터만 탭할 수 있는데, 포인터가 꺼져 있어요. 트랙패드의 홈 버튼으로 %1$s 앱을 닫을 수 있어요.</string>
+    <string name="pointer_card_off_title">Pocket XR 포인터가 꺼져 있어요</string>
+    <string name="pointer_card_off_text">포인터가 없으면 트랙패드로 DeX 창이나 Netflix처럼 안경에서 전체 화면으로 열리는 앱을 탭할 수 없어요.</string>
+    <string name="pointer_card_not_now">나중에</string>
+    <string name="pointer_card_service_name">Pocket XR 포인터</string>
+    <string name="pointer_card_restricted_steps">앱 스토어가 아닌 파일로 설치해서 처음에는 접근성에서 %2$s이(가) 회색으로 표시돼요. 1. %1$s을(를) 탭하세요. 2. ⋮ 메뉴를 탭한 뒤 제한된 설정 허용을 탭하세요. 3. 돌아와서 설정을 탭하고 접근성에서 %2$s을(를) 켜세요.</string>
+</resources>

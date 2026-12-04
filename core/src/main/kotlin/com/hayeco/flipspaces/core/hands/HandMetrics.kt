@@ -14,8 +14,19 @@ import kotlin.math.sqrt
  * MediaPipe's live stream mode may drop a frame it has no room for and never answer it. A result
  * takes its own entry and drops any older one ([take]); those count as [dropped]. If MediaPipe drops
  * more than [dropShareLimit] of the frames sent two at a time, [capacity] goes back to 1.
+ *
+ * handjitter13 (4 December 2026): with [queueOf], frames go to more than one landmarker (two hand mode's search, see
+ * [PalmSearch]), which answer in their own order. A result drops only older entries of its own queue. Without it, the
+ * second hand search answering first dropped the one hand landmarker's frame before it; that frame's answer then had
+ * no entry, so its hand skipped the crop's mapping to the picture and came back about 43 % off in size: Mike's
+ * "hand size jumped" frames every fourth frame, each one blocking a press for 250 ms.
  */
-class InFlightTable<T : Any>(capacity: Int = 2, val dropShareLimit: Float = 0.2f, val judgeAfter: Int = 60) {
+class InFlightTable<T : Any>(
+    capacity: Int = 2,
+    val dropShareLimit: Float = 0.2f,
+    val judgeAfter: Int = 60,
+    private val queueOf: ((T) -> Any?)? = null,
+) {
     private val entries = ArrayDeque<Pair<Long, T>>()
 
     var capacity: Int = capacity
@@ -60,12 +71,29 @@ class InFlightTable<T : Any>(capacity: Int = 2, val dropShareLimit: Float = 0.2f
     /** The entry for a result at [timestampMs], or null; entries sent before it were dropped by MediaPipe. */
     @Synchronized
     fun take(timestampMs: Long): T? {
-        while (entries.isNotEmpty() && entries.first().first < timestampMs) {
+        val e: Pair<Long, T>
+        if (queueOf == null) {
+            while (entries.isNotEmpty() && entries.first().first < timestampMs) {
+                entries.removeFirst()
+                dropped++
+            }
+            e = entries.firstOrNull()?.takeIf { it.first == timestampMs } ?: return null
             entries.removeFirst()
-            dropped++
+        } else {
+            val at = entries.indexOfFirst { it.first == timestampMs }
+            if (at < 0) return null
+            e = entries.removeAt(at)
+            val queue = queueOf.invoke(e.second)
+            val it = entries.iterator()
+            while (it.hasNext()) {
+                val o = it.next()
+                if (o.first >= timestampMs) break
+                if (queueOf.invoke(o.second) == queue) {
+                    it.remove()
+                    dropped++
+                }
+            }
         }
-        val e = entries.firstOrNull()?.takeIf { it.first == timestampMs } ?: return null
-        entries.removeFirst()
         answered++
         if (capacity > 1 && fallback == null && sent >= judgeAfter && dropped > sent * dropShareLimit) {
             capacity = 1

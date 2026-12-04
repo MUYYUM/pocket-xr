@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.38 (Mike: accesses lost at each update): AccessKeeper's one-tap notifications. -->
+<resources>
+    <string name="access_lost_title">업데이트 후 다시 켜기</string>
+    <string name="access_lost_notes">Pocket XR이 업데이트될 때 Android가 알림 접근을 껐어요. 그래서 휴대폰 알림이 안경에 보이지 않아요. 눌러서 다시 켜세요.</string>
+    <string name="access_lost_pointer">Pocket XR이 업데이트될 때 Android가 포인터(접근성 서비스)를 껐어요. 그래서 포인터로 DeX 창을 클릭할 수 없어요. 눌러서 다시 켜세요.</string>
+    <string name="access_lost_action">켜기</string>
+</resources>

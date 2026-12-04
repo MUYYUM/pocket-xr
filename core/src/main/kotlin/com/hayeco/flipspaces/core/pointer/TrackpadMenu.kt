@@ -91,6 +91,8 @@ object TrackpadMenu {
         // 1.5.0: the tour of Pocket XR ([com.hayeco.flipspaces.core.tutorial.Tour]), over the gesture cards' row.
         TOUR(Section.HELP),
         HOW_TO(Section.HELP),
+        // 1.6.38 (Mike, 28 Nov 2026): the trackpad's button guide again ([ButtonGuide]); the open phone's buttons only.
+        BUTTON_GUIDE(Section.HELP),
         // PC screens: an old phone at home as the PC's wake relay ([com.hayeco.flipspaces.pcscreen.WakeRelayService]).
         WAKE_RELAY(Section.HELP),
         // 1.3.3: settings to a file and back, to move between the GitHub and Google Play builds.
@@ -164,6 +166,7 @@ object TrackpadMenu {
         // The tour is for the main screen; the cover is too small for it and keeps the gesture cards.
         Item.TOUR -> !s.cover
         Item.WAKE_RELAY -> !s.cover
+        Item.BUTTON_GUIDE -> !s.cover
         Item.HOW_TO, Item.RESET, Item.DEVELOPER, Item.BACKUP_SETTINGS, Item.RESTORE_SETTINGS -> true
         Item.DEVELOPER_CARD -> s.developerShown
         Item.EXIT -> true

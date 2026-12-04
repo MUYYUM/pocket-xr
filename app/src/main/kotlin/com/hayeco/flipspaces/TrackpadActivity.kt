@@ -173,6 +173,8 @@ class TrackpadActivity : Activity(), PadHost {
         rotation = sensors?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
         if (settings.mode == PadMode.SPATIAL_MOUSE && rotation == null) settings = settings.copy(mode = PadMode.VERTICAL)
         screen = PadScreen(this, this)
+        // 1.6.33: the hold to unlock allows about 16 dp of drift ([com.hayeco.flipspaces.core.pointer.UnlockHold]).
+        unlock.maxDriftPx = 16f * resources.displayMetrics.density
         screen.landscapeDevice = prefs.landscapeDevice
         // 0.5.55: the pad drawn at the panel's own pixels where Samsung's size compatibility
         // makes the window 1.5 times the cover ([NativeFrame]); the screen itself is laid out and touched as before.
@@ -185,6 +187,11 @@ class TrackpadActivity : Activity(), PadHost {
         addContentView(pcVrCard, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         pcVrCard.show(com.hayeco.flipspaces.pcvr.PcVrSession.isOpen)
         com.hayeco.flipspaces.pcvr.PcVrSession.changed += pcVrChanged
+        // Unreleased (Crr66: Netflix full screen on the glasses, the phone showed only the trackpad): the pointer's Set up
+        // card at the top, under PC VR's card.
+        addContentView(pointerCard, android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP))
+        pcVrCard.bringToFront()
+        com.hayeco.flipspaces.pointer.PointerSetupNeed.listeners += pointerNeedChanged
         // The phone's own keyboard opens over the trackpad: say where typing goes. 0.5.96 (open source audit): our own words.
         screen.setOnApplyWindowInsetsListener { v, insets ->
             val ime = insets.isVisible(WindowInsets.Type.ime())
@@ -228,7 +235,9 @@ class TrackpadActivity : Activity(), PadHost {
         val tourPrefs = TourPrefs(this)
         // Opened by Settings for its Menu or the glasses check, the trackpad is there for that: the tour waits, as it does
         // when the trackpad opened by itself.
-        val forSomethingElse = intent.getBooleanExtra(EXTRA_AUTO, false) || intent.getBooleanExtra(EXTRA_MENU, false) || intent.getBooleanExtra(EXTRA_GLASSES_CHECK, false)
+        // Unreleased (Woodboah, an Aura puck): never by itself on an Android XR device, where its glasses steps cannot work.
+        val forSomethingElse = intent.getBooleanExtra(EXTRA_AUTO, false) || intent.getBooleanExtra(EXTRA_MENU, false) || intent.getBooleanExtra(EXTRA_GLASSES_CHECK, false) ||
+            !com.hayeco.flipspaces.core.XrHost.tourMayOpenByItself(XrHomeActivity.isAndroidXr(this))
         val opening = com.hayeco.flipspaces.core.tutorial.Tour.onTrackpadOpen(tourPrefs.memory, openedByItself = forSomethingElse, cover = cover)
         tourPrefs.memory = com.hayeco.flipspaces.core.tutorial.Tour.after(tourPrefs.memory, opening)
         Log.i(TAG, "tour at the trackpad's open: $opening")
@@ -239,11 +248,6 @@ class TrackpadActivity : Activity(), PadHost {
             com.hayeco.flipspaces.core.tutorial.Tour.Opening.GESTURE_CARDS ->
                 screen.showIntro(com.hayeco.flipspaces.core.pointer.IntroPages.firstRun(prefs.landscapeDevice, rotation != null, settings.oneFingerScroll))
             com.hayeco.flipspaces.core.tutorial.Tour.Opening.NOTHING -> Unit
-        }
-        // 1.1.16: Settings' "Glasses setup check" row.
-        if (intent?.getBooleanExtra(EXTRA_GLASSES_CHECK, false) == true) {
-            intent.removeExtra(EXTRA_GLASSES_CHECK)
-            if (!cover) openGlassesCheck()
         }
     }
 
@@ -440,6 +444,9 @@ class TrackpadActivity : Activity(), PadHost {
         }
     }
 
+    /** 1.6.36: an app came over the Space or left it ([PanelFocus.trackpadFocusable]). */
+    private val appOverChanged: (String?) -> Unit = { runOnUiThread { updateFocusable() } }
+
     /** 1.2.3 (issue 55): a keyboard the text field asked for before this window had focus opens now. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -449,6 +456,7 @@ class TrackpadActivity : Activity(), PadHost {
     override fun onResume() {
         super.onResume()
         resumed = true
+        com.hayeco.flipspaces.pointer.PointerSetupNeed.trackpadInFront = true
         // 0.5.67: the cover and the open phone share one pad choice; a change made on the other screen is taken up here.
         val saved = prefs.settings.mode.let { if (it == PadMode.SPATIAL_MOUSE && rotation == null) PadMode.VERTICAL else it }
         if (saved != settings.mode) {
@@ -465,17 +473,24 @@ class TrackpadActivity : Activity(), PadHost {
             intent.removeExtra(EXTRA_MENU)
             screen.openDrawer(atTrackpad = true)
         }
+        // 1.1.16: Settings' "Glasses setup check" row. 1.6.33: read here, as an open trackpad now gets it by onNewIntent.
+        if (intent?.getBooleanExtra(EXTRA_GLASSES_CHECK, false) == true) {
+            intent.removeExtra(EXTRA_GLASSES_CHECK)
+            if (!cover) openGlassesCheck()
+        }
         // 1.1.15: the update banner; opened from the update notification, it is logged.
         if (intent?.getBooleanExtra(UpdateChecker.EXTRA_UPDATE, false) == true) {
             intent.removeExtra(UpdateChecker.EXTRA_UPDATE)
             Log.i(TAG, "opened from the update notification (banner for ${UpdateChecker.banner.value?.version ?: "nothing newer now"})")
         }
         refreshUpdate()
+        pointerCard.refresh()
         // 0.5.55: each show logs its `trackpad buffer:` line once (relayout's refresh, or the first size).
         frame.forgetReport()
         // 0.5.17 cover screen: back in front (a move, or Samsung resuming it after a fold): the layout for this screen.
         relayout()
         SpaceSession.activeListeners += spaceActive
+        SpaceSession.dexListeners += appOverChanged
         updateFocusable()
         HandInputManager.trackpadOpened(true)
         // The screen-lock overlay: back from the screen going off (a pocket), the pad is locked.
@@ -517,6 +532,7 @@ class TrackpadActivity : Activity(), PadHost {
 
     override fun onPause() {
         resumed = false
+        com.hayeco.flipspaces.pointer.PointerSetupNeed.trackpadInFront = false
         // 1.2.3 (issue 59): the Game controller lets go too (touches lifted, the gamepad centred), via releaseGameKeys.
         // 1.2.3 (issue 59): a game key held as the trackpad goes is let go, so the game is not left holding it.
         screen.releaseGameKeys()
@@ -531,6 +547,7 @@ class TrackpadActivity : Activity(), PadHost {
         updateSensor()
         keySink.hide()
         SpaceSession.activeListeners -= spaceActive
+        SpaceSession.dexListeners -= appOverChanged
         GlassesAutoOpen.paused(this)
         CoverTrackpad.paused(this)
         HandInputManager.trackpadOpened(false)
@@ -539,6 +556,7 @@ class TrackpadActivity : Activity(), PadHost {
 
     override fun onDestroy() {
         com.hayeco.flipspaces.pcvr.PcVrSession.changed -= pcVrChanged
+        com.hayeco.flipspaces.pointer.PointerSetupNeed.listeners -= pointerNeedChanged
         keySink.hide()
         CoverTrackpad.destroyed(this)
         runCatching { unregisterReceiver(screenOff) }
@@ -560,16 +578,19 @@ class TrackpadActivity : Activity(), PadHost {
      */
     private fun updateFocusable() {
         val active = SpaceSession.active
+        // 1.6.36: an app over the Space (Netflix full screen) keeps the focus while the trackpad moves its cursor.
+        val appOver = SpaceSession.protectedOver != null || SpaceSession.dexWindowOver != null
         // 0.5.17 cover screen: while its text field is open the trackpad takes focus, so the
         // cover's own keyboard opens for it; the keys it types are sent on to the window.
-        if (resumed && !typing && PanelFocus.trackpadKeySink(active)) keySink.show() else keySink.hide()
+        if (resumed && !typing && PanelFocus.trackpadKeySink(active, appOver)) keySink.show() else keySink.hide()
         // A mouse on the phone moves the Space's pointer while the Space is up (MouseRoute): Android's arrow is hidden over the pad.
         frame.pointerIcon = if (active) android.view.PointerIcon.getSystemIcon(this, android.view.PointerIcon.TYPE_NULL) else null
         val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        val focusable = typing || PanelFocus.trackpadFocusable(active)
+        val focusable = typing || PanelFocus.trackpadFocusable(active, appOver)
         val now = window.attributes.flags and flag == 0
         if (focusable == now) return
         if (focusable) window.clearFlags(flag) else window.addFlags(flag)
+        Log.i(TAG, "trackpad ${if (focusable) "may take focus" else "takes no focus"}: Space up $active, app over the Space ${SpaceSession.protectedOver ?: SpaceSession.dexWindowOver ?: "none"}, typing $typing")
     }
 
     // ---- input ----
@@ -577,6 +598,11 @@ class TrackpadActivity : Activity(), PadHost {
     /** A mouse's clicks and drags on the phone go to the Space's pointer while the Space is up, never to the pad as a finger. */
     private val pcVrCard by lazy { com.hayeco.flipspaces.pcvr.PcVrPhoneCard(this) }
     private val pcVrChanged: (Boolean) -> Unit = { open -> pcVrCard.show(open) }
+
+    /** Unreleased (Crr66): the pointer's Set up card ([com.hayeco.flipspaces.pointer.PointerSetupCardView]). */
+    private val pointerCard by lazy { com.hayeco.flipspaces.pointer.PointerSetupCardView(this) { cover } }
+    private val pointerNeedChanged: () -> Unit = { main.post { if (!isDestroyed) pointerCard.refresh() } }
+    private var pointerCardCheckedMs = 0L
 
     // While PC VR is on the glasses its card takes every touch, so nothing moves the Space's pointer underneath.
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
@@ -771,6 +797,23 @@ class TrackpadActivity : Activity(), PadHost {
 
     override fun backClicked() = send(pad.back())
 
+    /** 1.6.38: the button guide was shown, read once from [TrackpadPrefs.buttonGuideSeen]; the tick looks at it every 30 ms. */
+    private var buttonGuideSeen: Boolean? = null
+
+    /**
+     * 1.6.38 (Mike, 28 Nov 2026: "a helpful visual guide on their trackpad screen just showing what each button does"): the
+     * first time the open phone's trackpad is up with the Space, and nothing else in front or a finger down, the guide
+     * to its buttons shows by itself, once ([com.hayeco.flipspaces.core.pointer.ButtonGuide.showsByItself]).
+     */
+    private fun showButtonGuideOnce() {
+        val seen = buttonGuideSeen ?: prefs.buttonGuideSeen.also { buttonGuideSeen = it }
+        if (!com.hayeco.flipspaces.core.pointer.ButtonGuide.showsByItself(seen, cover, SpaceSession.active, busy = touching || !screen.guideReady)) return
+        if (!screen.showButtonGuide()) return
+        buttonGuideSeen = true
+        prefs.buttonGuideSeen = true
+        Log.i(TAG, "button guide shown: the first time the trackpad is up with the Space")
+    }
+
     override fun homeDown() = send(home.down(SystemClock.uptimeMillis()))
 
     override fun homeUp() = send(home.up(SystemClock.uptimeMillis()))
@@ -809,6 +852,7 @@ class TrackpadActivity : Activity(), PadHost {
             if (touching) send(pad.tick(now))
             SpaceSession.padHold = if (touching) pad.holdProgress(now) else 0f
             send(home.tick(now))
+            showButtonGuideOnce()
             // 0.5.17 cover screen: Further or Closer held repeats, faster the longer it is held.
             repeatAction?.let { a -> repeat.tick(now).forEach { submit(PadSignal.Window(a, it)) } }
             val hold = when {
@@ -835,6 +879,11 @@ class TrackpadActivity : Activity(), PadHost {
             }
             screen.refreshGesture()
             status()
+            // The pointer coming on or going off is read once a second (Settings is not read every 30 ms tick).
+            if (now - pointerCardCheckedMs >= 1_000L) {
+                pointerCardCheckedMs = now
+                pointerCard.refresh()
+            }
             checkGlassesSetup(now)
         }
     }
@@ -1137,6 +1186,8 @@ class TrackpadActivity : Activity(), PadHost {
         com.hayeco.flipspaces.SpacesState.setNewInstance(store.newInstance)
         applyKeepScreenOn()
         prefs.curveDefault = 0f
+        prefs.newWindowSize = com.hayeco.flipspaces.core.spatial.NewWindowSize.DEFAULT_PERCENT
+        prefs.newWindowDistance = com.hayeco.flipspaces.core.spatial.NewWindowSize.DEFAULT_DISTANCE_M
         prefs.applyCurve()
         followChosen(FollowMode.BODY_ANCHOR)
         Log.i(TAG, "trackpad settings reset to Pocket XR's defaults (the Menu)")
@@ -1606,6 +1657,22 @@ class TrackpadActivity : Activity(), PadHost {
         prefs.curveDefault = curve
         prefs.applyCurve()
         Log.i(TAG, "new windows open with curve %d %%".format(java.util.Locale.ROOT, com.hayeco.flipspaces.core.spatial.PanelCurve.percent(curve)))
+    }
+
+    override fun currentNewWindowSize(): Int = prefs.newWindowSize
+
+    override fun newWindowSizeChosen(percent: Int) {
+        prefs.newWindowSize = percent
+        prefs.applyCurve()
+        Log.i(TAG, "new windows open at %d %% of the built-in size".format(java.util.Locale.ROOT, prefs.newWindowSize))
+    }
+
+    override fun currentNewWindowDistance(): Float = prefs.newWindowDistance
+
+    override fun newWindowDistanceChosen(metres: Float) {
+        prefs.newWindowDistance = metres
+        prefs.applyCurve()
+        Log.i(TAG, "new windows open %s m away".format(java.util.Locale.ROOT, com.hayeco.flipspaces.core.spatial.NewWindowSize.distanceText(prefs.newWindowDistance)))
     }
 
     override fun currentWrap(): Boolean = prefs.wrap
@@ -2141,8 +2208,11 @@ class TrackpadActivity : Activity(), PadHost {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> unlock.down(event.rawX, event.rawY, event.pointerCount, event.eventTime)
             MotionEvent.ACTION_MOVE -> unlock.move(event.rawX, event.rawY, event.pointerCount, event.eventTime)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> unlock.up()
+            MotionEvent.ACTION_UP -> unlock.up(event.eventTime)
+            MotionEvent.ACTION_CANCEL -> unlock.up(event.eventTime, canceled = true)
         }
+        // 1.6.33: one line for each hold that did not unlock, so a log says why.
+        unlock.takeCancel()?.let { Log.i(TAG, "${if (screen.pocket) "Pocket mode" else "screen lock"} hold ended: $it${if (phoneLocked()) " (over the phone's lock screen)" else ""}") }
     }
 
     private fun unlocked() {
@@ -2150,6 +2220,7 @@ class TrackpadActivity : Activity(), PadHost {
         val wasPocket = screen.pocket
         screen.showLock(false)
         if (wasPocket) pocketBrightness(false)
+        Log.i(TAG, if (wasPocket) "Pocket mode left by the hold" else "screen lock opened by the hold")
     }
 
     /**

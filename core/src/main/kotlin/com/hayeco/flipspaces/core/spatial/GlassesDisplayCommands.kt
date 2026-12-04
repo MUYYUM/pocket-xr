@@ -28,6 +28,18 @@ class GlassesDisplayCommands(private val io: Io) {
          * whatever glasses were on): the glasses' serial as answered, so the app's side uses that pair's calibration.
          */
         fun serial(serial: String) {}
+
+        /**
+         * 1.6.40: the serial of the glasses whose factory calibration is saved on the phone, null for none. Those glasses'
+         * calibration is not read again at each start of the app.
+         */
+        fun savedCalibrationSerial(): String? = null
+
+        /**
+         * 1.6.40: the head tracking stream has sent its first report. Until then the calibration read waits (at most
+         * [CALIBRATION_WAIT_MS]).
+         */
+        fun trackingStarted(): Boolean = true
     }
 
     /** 0.5.65: the glasses' serial, as answered (10025); null before. */
@@ -43,6 +55,31 @@ class GlassesDisplayCommands(private val io: Io) {
 
     /** 0.5.91: the serial [calibrationJson] was read from (null when the serial was not answered first). */
     private var calibrationSerial: String? = null
+
+    /** 1.6.40: the calibration saved on the phone for [calibrationSerial] is used, so it is not read from the glasses. */
+    private var calibrationSaved = false
+
+    /**
+     * 1.6.40 (Mike, 28 Nov 2026, XREAL Aura: "every time I first plug my glasses in, the screen gets stuck to my head
+     * movement", cured by a replug; his log: the 225 KB calibration read went out 20 ms after the head tracking stream
+     * connected, before its first report, and the glasses sent that stream nothing until the replug; in a log where the
+     * read went out 50 ms before the stream connected, the stream started): a calibration read waits for the stream's
+     * first report. What to log for it, and since when it waits.
+     */
+    private var calibrationDue: String? = null
+    private var calibrationDueSinceMs: Long? = null
+
+    private fun readCalibration(what: String) {
+        if (io.trackingStarted()) {
+            calibrationDue = null
+            calibrationDueSinceMs = null
+            rpc(ControlWire::calibrationGet, what)
+        } else if (calibrationDue == null) {
+            calibrationDue = what
+            calibrationDueSinceMs = null
+            io.log("display control: $what waits for the head tracking stream's first report (at most ${CALIBRATION_WAIT_MS / 1000} s)")
+        }
+    }
 
     /**
      * 0.5.65: asks the glasses for 3D side by side ([sbs]) or 2D with the command seen in our captures of the glasses'
@@ -276,7 +313,13 @@ class GlassesDisplayCommands(private val io: Io) {
         // state and the factory calibration.
         rpc(ControlWire::serialGet, "serial read (10025)")
         rpc(ControlWire::stereoGet, "2D / 3D state read (10273)")
-        if (calibrationJson == null) rpc(ControlWire::calibrationGet, "factory calibration read (10015)")
+        // 1.6.40: a calibration saved on the phone stands for the glasses until their serial says they are others.
+        if (calibrationJson == null && !calibrationSaved) io.savedCalibrationSerial()?.let {
+            calibrationSaved = true
+            calibrationSerial = it
+            io.log("display control: the factory calibration saved for glasses ending ${it.takeLast(4)} is used; not read again unless other glasses answer")
+        }
+        if (calibrationJson == null && !calibrationSaved) readCalibration("factory calibration read (10015)")
         rpc(ControlWire::dutyGet, "duty read (10065)")
         rpc(ControlWire::edidGet, "EDID index read (10078)")
         rpc(ControlWire::depthGet, "3D screen distance read (10400)")
@@ -316,9 +359,10 @@ class GlassesDisplayCommands(private val io: Io) {
                 serial = now
                 io.serial(now)
                 // 0.5.91: other glasses than the ones the calibration was read from: theirs is read now.
-                if (calibrationJson != null && calibrationSerial != now) {
+                if ((calibrationJson != null || calibrationSaved) && calibrationSerial != now) {
                     calibrationJson = null
-                    rpc(ControlWire::calibrationGet, "factory calibration read (10015) for glasses $now (the one held was ${calibrationSerial ?: "unnamed"}'s)")
+                    calibrationSaved = false
+                    readCalibration("factory calibration read (10015) for glasses $now (the one held was ${calibrationSerial ?: "unnamed"}'s)")
                 }
             }
             // An empty answer is 0 (proto3 leaves zero out): 2D.
@@ -425,6 +469,14 @@ class GlassesDisplayCommands(private val io: Io) {
 
     fun tick(nowMs: Long) {
         lastTickMs = nowMs
+        calibrationDue?.let { what ->
+            val since = calibrationDueSinceMs ?: nowMs.also { calibrationDueSinceMs = it }
+            if (io.trackingStarted() || nowMs - since >= CALIBRATION_WAIT_MS) {
+                calibrationDue = null
+                calibrationDueSinceMs = null
+                rpc(ControlWire::calibrationGet, what)
+            }
+        }
         if (spaceSettling && nowMs - settleSentMs >= SETTLE_MS) {
             spaceSettling = false
             io.log("display control: no answer to the follow in ${SETTLE_MS / 1000} s; carrying on")
@@ -487,6 +539,9 @@ class GlassesDisplayCommands(private val io: Io) {
 
         /** 0.5.65: at most one 2D / 3D change every 10 s. */
         const val STEREO_RETRY_MS = 10_000L
+
+        /** 1.6.40: the longest a calibration read waits for the head tracking stream's first report. */
+        const val CALIBRATION_WAIT_MS = 8_000L
 
         /** 0.5.37: the Aura's dimming film, if the glasses did not answer: 5 levels, 2 by default. */
         const val EC_LEVELS = 5

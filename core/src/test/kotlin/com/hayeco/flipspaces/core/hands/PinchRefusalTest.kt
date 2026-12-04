@@ -77,7 +77,7 @@ class PinchRefusalTest {
         // The head turns at 60 deg/s through the pinch (a slow glance; Mike's reach 150).
         val turnFrom = 10_000L + 22 * 33L
         val now = rayRun(pinch(), 60f, turnFrom, handInRoom = true)
-        val old = rayRun(pinch(), 60f, turnFrom, handInRoom = true, lock = PinchLockSettings(pressSpeedInRoom = false))
+        val old = rayRun(pinch(), 60f, turnFrom, handInRoom = true, lock = PinchLockSettings(pressSpeedInRoom = false, pressMaxDegPerS = 40f))
         println("head turning 60 deg/s, hand still in the room: 0.5.16 ${now.presses} presses, 0.5.15 ${old.presses}")
         old.lines().filter { "refused" in it }.forEach { println("  0.5.15: $it") }
         now.lines().filter { "refused" in it || "down" in it }.forEach { println("  0.5.16: $it") }

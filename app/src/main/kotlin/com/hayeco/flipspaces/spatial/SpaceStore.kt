@@ -105,7 +105,8 @@ class SpaceStore(context: Context) {
         }
         e.remove(KEY_VIEW).remove(KEY_IPD).remove(KEY_HANDS_STEER).remove(KEY_PLAIN_DISPLAY)
             .remove(KEY_SEE_THROUGH).remove(KEY_DEX_FULL_SCREEN).remove(KEY_WINDOW_GLOW)
-            .remove(KEY_WINDOW_GLOW_COLOR).remove(KEY_READABILITY).apply()
+            .remove(KEY_WINDOW_GLOW_COLOR).remove(KEY_READABILITY)
+            .remove(KEY_WALLPAPER).remove(KEY_WALLPAPER_BRIGHTNESS).remove(KEY_WALLPAPER_PICTURE_DEG).apply()
     }
 
     // 0.5.36 (Mike: Further/Closer and Curve should act on the selected window only): the wraparound is retired, so a
@@ -123,7 +124,7 @@ class SpaceStore(context: Context) {
     var axisMap: AxisMap
         get() {
             // 1.6.20: a layout the gravity check picked for a tested model is not used: its own is known ([GravityAxes]).
-            if (model.tested && prefs.contains(perModel(KEY_AXES_GRAVITY))) return defaultAxes()
+            if (model.layoutKnown && prefs.contains(perModel(KEY_AXES_GRAVITY))) return defaultAxes()
             return prefs.getString(perModel(KEY_AXES), null)?.let { name -> AxisMap.entries.firstOrNull { it.name == name } } ?: defaultAxes()
         }
         set(value) = prefs.edit().putString(perModel(KEY_AXES), value.name).remove(perModel(KEY_AXES_GRAVITY)).apply()
@@ -147,7 +148,7 @@ class SpaceStore(context: Context) {
         val pick = prefs.getString(perModel(KEY_AXES), null)?.let { name -> AxisMap.entries.firstOrNull { it.name == name } }
         val own = defaultAxes()
         // 1.6.25: an untested model's pick too, when it only agrees with the model's own layout on which way is up
-        if (!model.tested && (pick == null || pick == own || !com.hayeco.flipspaces.core.spatial.GravityAxes.sameUp(pick, own))) return null
+        if (!model.layoutKnown && (pick == null || pick == own || !com.hayeco.flipspaces.core.spatial.GravityAxes.sameUp(pick, own))) return null
         fun back(v: com.hayeco.flipspaces.core.spatial.Vec3?) = com.hayeco.flipspaces.core.spatial.GravityAxes.carryBack(v, pick, own)
         val static = staticGyroBias
         val worn = wornGyroBias
@@ -165,10 +166,45 @@ class SpaceStore(context: Context) {
     val modelAxes: AxisMap get() = defaultAxes()
 
     /** 1.2.13: where [axisMap] came from, in words, for the Glasses report. */
+    /**
+     * 1.6.31: biases saved on RayNeo glasses before are in older axes (1.6.30's layout) or from the GT's gyro before it was
+     * turned to its accelerometer ([com.hayeco.flipspaces.core.spatial.RayNeoProtocol.gyroPitchDeg]): forgotten once, and
+     * learnt again in the first still seconds. Null when there was nothing to do.
+     */
+    fun forgetRayNeoBiases1631(): String? {
+        if (model != com.hayeco.flipspaces.core.spatial.GlassesModel.RAYNEO || prefs.getBoolean(perModel(KEY_RAYNEO_1631), false)) return null
+        prefs.edit().putBoolean(perModel(KEY_RAYNEO_1631), true).apply()
+        if (staticGyroBias == null && wornGyroBias == null && gyroBias == null) return null
+        staticGyroBias = null
+        wornGyroBias = null
+        gyroBias = null
+        return "head axes: the RayNeo's saved gyro biases forgotten (saved in older axes or with the GT's gyro unturned); learnt again when still"
+    }
+
+    /**
+     * 1.6.50: an Air 4 Pro or Air 3S Pro ran on the GT's layout until now, so its saved gyro biases are in that layout's
+     * head axes: carried once to its own ([com.hayeco.flipspaces.core.spatial.RayNeoProtocol.defaultAxes]). Left alone when a
+     * layout was picked on the head tracking screen (the biases are in that one). Null when there was nothing to do.
+     */
+    fun carryRayNeoAirBiases1650(): String? {
+        if (model != com.hayeco.flipspaces.core.spatial.GlassesModel.RAYNEO || prefs.getBoolean(perModel(KEY_RAYNEO_AIR_1650), false)) return null
+        val vendor = RayNeoLink.find(appContext)?.vendorId ?: return null
+        prefs.edit().putBoolean(perModel(KEY_RAYNEO_AIR_1650), true).apply()
+        val own = com.hayeco.flipspaces.core.spatial.RayNeoProtocol.defaultAxes(vendor)
+        val old = AxisMap.XFRONT_YLEFT_ZUP
+        if (own == old || prefs.contains(perModel(KEY_AXES))) return null
+        if (staticGyroBias == null && wornGyroBias == null && gyroBias == null) return null
+        fun carry(v: com.hayeco.flipspaces.core.spatial.Vec3?) = v?.let { com.hayeco.flipspaces.core.spatial.GravityAxes.carry(it, old, own) }
+        staticGyroBias = carry(staticGyroBias)
+        wornGyroBias = carry(wornGyroBias)
+        gyroBias = carry(gyroBias)
+        return "head axes: the RayNeo's saved gyro biases carried from the GT's layout (${old.label}) to its own (${own.label})"
+    }
+
     fun axesFrom(): String {
         val gravity = prefs.getString(perModel(KEY_AXES_GRAVITY), null)
         return when {
-            gravity != null && model.tested -> "the ${model.label}'s default, known; an older gravity check's pick is not used: $gravity"
+            gravity != null && model.layoutKnown -> "the ${model.label}'s default, known; an older gravity check's pick is not used: $gravity"
             gravity != null -> "set by the gravity check: $gravity"
             prefs.contains(perModel(KEY_AXES)) -> "picked on the head tracking screen; the ${model.label}'s default is ${defaultAxes().label}"
             else -> "the ${model.label}'s default"
@@ -177,6 +213,8 @@ class SpaceStore(context: Context) {
 
     private fun defaultAxes(): AxisMap {
         val m = model
+        // 1.6.50: RayNeo glasses' default by the vendor plugged in: the Air 4 Pro and Air 3S Pro lie unlike the GT.
+        if (m == com.hayeco.flipspaces.core.spatial.GlassesModel.RAYNEO) return com.hayeco.flipspaces.core.spatial.RayNeoProtocol.defaultAxes(RayNeoLink.find(appContext)?.vendorId)
         if (m != com.hayeco.flipspaces.core.spatial.GlassesModel.VITURE) return m.defaultAxes
         return com.hayeco.flipspaces.core.spatial.VitureDevices.defaultAxes(VitureImuLink.find(appContext)?.productId)
     }
@@ -188,6 +226,9 @@ class SpaceStore(context: Context) {
         set(value) = prefs.edit().putInt("setup_hint2_said_" + model.key, value).apply()
 
     /** 0.5.91: [key] for the glasses' model: the Aura keeps the key it always had, every other model has its own. */
+    private val KEY_RAYNEO_1631 = "rayneo_gyro_1631"
+    private val KEY_RAYNEO_AIR_1650 = "rayneo_air_axes_1650"
+
     private fun perModel(key: String): String {
         val m = model
         return if (m == com.hayeco.flipspaces.core.spatial.GlassesModel.AURA) key else key + "_" + m.key
@@ -265,6 +306,16 @@ class SpaceStore(context: Context) {
         get() = prefs.getBoolean(KEY_READABILITY, false)
         set(value) = prefs.edit().putBoolean(KEY_READABILITY, value).apply()
 
+    /** 1.6.37: what is behind the windows ([com.hayeco.flipspaces.core.spatial.Wallpaper]), none until chosen. */
+    var wallpaper: com.hayeco.flipspaces.core.spatial.Wallpaper.Settings
+        get() = com.hayeco.flipspaces.core.spatial.Wallpaper.Settings(
+            com.hayeco.flipspaces.core.spatial.Wallpaper.Scene.of(prefs.getString(KEY_WALLPAPER, null)),
+            com.hayeco.flipspaces.core.spatial.Wallpaper.brightness(prefs.getInt(KEY_WALLPAPER_BRIGHTNESS, com.hayeco.flipspaces.core.spatial.Wallpaper.DEFAULT_BRIGHTNESS)),
+            com.hayeco.flipspaces.core.spatial.Wallpaper.pictureDeg(prefs.getInt(KEY_WALLPAPER_PICTURE_DEG, com.hayeco.flipspaces.core.spatial.Wallpaper.DEFAULT_PICTURE_DEG)),
+        )
+        set(value) = prefs.edit().putString(KEY_WALLPAPER, value.scene.key).putInt(KEY_WALLPAPER_BRIGHTNESS, value.brightness)
+            .putInt(KEY_WALLPAPER_PICTURE_DEG, value.pictureDeg).apply()
+
     /**
      * 0.5.9: press DeX's own full screen button on the Space's window, hiding the taskbar and the title bar. 0.5.101 (Mike's
      * settings audit): always; off only left the Space in a DeX window with a taskbar, so its switch is gone.
@@ -277,7 +328,17 @@ class SpaceStore(context: Context) {
      */
     var plainDisplay: Boolean
         get() = prefs.getBoolean(KEY_PLAIN_DISPLAY, false)
-        set(value) = prefs.edit().putBoolean(KEY_PLAIN_DISPLAY, value).apply()
+        set(value) {
+            // 1.6.61: switching it on again tries again on a phone where it gave up ([plainDisplayGaveUp]).
+            val e = prefs.edit().putBoolean(KEY_PLAIN_DISPLAY, value)
+            if (value) e.remove(KEY_PLAIN_DISPLAY_GAVE_UP)
+            e.apply()
+        }
+
+    /** 1.6.61: the phone build (Build.FINGERPRINT) on which the plain display session cannot work, or null. */
+    var plainDisplayGaveUp: String?
+        get() = prefs.getString(KEY_PLAIN_DISPLAY_GAVE_UP, null)
+        set(value) = prefs.edit().putString(KEY_PLAIN_DISPLAY_GAVE_UP, value).apply()
 
     /**
      * 0.5.10: the glasses' own display delay added to the measured pipeline (the frame pacer's two
@@ -960,8 +1021,12 @@ class SpaceStore(context: Context) {
         private const val KEY_IPD = "ipd_mm"
         private const val KEY_DEX_FULL_SCREEN = "dex_full_screen"
         private const val KEY_PLAIN_DISPLAY = "plain_display"
+        private const val KEY_PLAIN_DISPLAY_GAVE_UP = "plain_display_gave_up"
         private const val KEY_WINDOW_GLOW = "window_glow_122"
         private const val KEY_WINDOW_GLOW_COLOR = "window_glow_color_122"
         private const val KEY_READABILITY = "readability"
+        private const val KEY_WALLPAPER = "wallpaper"
+        private const val KEY_WALLPAPER_BRIGHTNESS = "wallpaper_brightness"
+        private const val KEY_WALLPAPER_PICTURE_DEG = "wallpaper_picture_deg"
     }
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s がグラスで全画面表示されています</string>
+    <string name="pointer_card_protected_text">この中をタップできるのは Pocket XR のポインターだけですが、ポインターがオフです。トラックパッドのホームボタンで %1$s を閉じられます。</string>
+    <string name="pointer_card_off_title">Pocket XR のポインターがオフです</string>
+    <string name="pointer_card_off_text">ポインターがないと、トラックパッドで DeX のウィンドウや、Netflix などグラスで全画面表示されるアプリをタップできません。</string>
+    <string name="pointer_card_not_now">今はしない</string>
+    <string name="pointer_card_service_name">Pocket XR ポインター</string>
+    <string name="pointer_card_restricted_steps">アプリストアではなくファイルからインストールしたため、最初はユーザー補助の %2$s がグレー表示になります。1. %1$s をタップ。2. ⋮ メニュー、「制限付き設定を許可」の順にタップ。3. 戻って「設定」をタップし、ユーザー補助で %2$s をオンにしてください。</string>
+</resources>

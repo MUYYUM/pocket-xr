@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.38 (Mike: accesses lost at each update): AccessKeeper's one-tap notifications. -->
+<resources>
+    <string name="access_lost_title">Включите снова после обновления</string>
+    <string name="access_lost_notes">При обновлении Pocket XR Android отключил доступ к уведомлениям, поэтому уведомления телефона не видны в очках. Нажмите, чтобы включить снова.</string>
+    <string name="access_lost_pointer">При обновлении Pocket XR Android отключил указатель (службу специальных возможностей), поэтому указатель не может нажимать в окнах DeX. Нажмите, чтобы включить снова.</string>
+    <string name="access_lost_action">Включить</string>
+</resources>

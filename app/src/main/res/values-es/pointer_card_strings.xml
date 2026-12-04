@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_card_protected_title">%1$s está a pantalla completa en las gafas</string>
+    <string name="pointer_card_protected_text">Solo el puntero de Pocket XR puede tocar dentro, y el puntero está desactivado. El botón Inicio del panel táctil cierra %1$s.</string>
+    <string name="pointer_card_off_title">El puntero de Pocket XR está desactivado</string>
+    <string name="pointer_card_off_text">Sin él, el panel táctil no puede tocar en ventanas de DeX ni en apps que se reproducen a pantalla completa en las gafas, como Netflix.</string>
+    <string name="pointer_card_not_now">Ahora no</string>
+    <string name="pointer_card_service_name">Puntero de Pocket XR</string>
+    <string name="pointer_card_restricted_steps">Se instaló desde un archivo, no desde una tienda de aplicaciones, así que Android muestra %2$s en gris en Accesibilidad al principio. 1. Toca %1$s. 2. Toca el menú ⋮ y luego Permitir ajustes restringidos. 3. Vuelve, toca Configurar y activa %2$s en Accesibilidad.</string>
+</resources>

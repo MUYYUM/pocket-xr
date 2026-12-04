@@ -221,6 +221,15 @@
     <string name="pad_glasses_check_subtitle">眼鏡需要的設定，以及 10 秒檢查</string>
     <string name="pad_glasses_display">眼鏡顯示：%1$s</string>
     <string name="pad_how_to_use">觸控板使用說明</string>
+    <string name="pad_button_guide">按鈕說明</string>
+    <string name="pad_guide_back">在你指著的視窗中返回</string>
+    <string name="pad_guide_lock">把視窗鎖定在原處</string>
+    <string name="pad_guide_keyboard">在視窗中輸入</string>
+    <string name="pad_guide_curve">彎曲你指著的視窗</string>
+    <string name="pad_guide_recentre">把一切移到你面前</string>
+    <string name="pad_guide_home">開啟啟動器；按住可找回圓點</string>
+    <string name="pad_guide_pad">滑動移動圓點，輕點即點擊</string>
+    <string name="pad_guide_got_it">知道了</string>
     <string name="pad_backup_settings">將設定儲存為檔案</string>
     <string name="pad_backup_settings_subtitle">你的版面配置、眼鏡和觸控板設定，可移轉到 Google Play 版或新手機</string>
     <string name="pad_restore_settings">從檔案還原設定</string>
@@ -241,6 +250,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s (%2$s，因此無法執行)</string>
     <string name="pad_new_windows_curve_flat">新視窗曲度：平面</string>
     <string name="pad_new_windows_curve_percent">新視窗曲度：%1$d %%</string>
+    <string name="pad_new_windows_size">新視窗大小：%1$d %%</string>
+    <string name="pad_new_windows_distance">新視窗距離：%1$s 公尺</string>
+    <string name="pad_smaller">更小</string>
+    <string name="pad_bigger">更大</string>
     <string name="pad_curve_flat">平面</string>
     <string name="pad_curve_strong">彎曲</string>
     <string name="pad_slow">慢</string>
@@ -1079,7 +1092,9 @@
     <string name="spatial_view_turn_on_3d">請開啟眼鏡的 3D 模式 (Full SBS) 以使用 3D</string>
     <string name="spatial_view_turn_off_3d">請關閉眼鏡的 3D 模式，以使用 120 Hz 的 2D</string>
     <string name="spatial_depth_glasses_menu">請先在眼鏡選單中開啟 3D</string>
+    <string name="spatial_depth_glasses_button">請在眼鏡上切換 2D 和 3D</string>
     <string name="spatial_steady_turn_on_6dof">Steady 模式使用 6DoF：請在眼鏡選單的「空間顯示」(Spatial Display) 中開啟 6DoF，移動時螢幕就會固定不動</string>
+    <string name="spatial_steady_not_kept">Steady 模式已關閉：這副眼鏡在開啟 Ultrawide 時會重新啟動，回來時沒有 Ultrawide</string>
     <string name="spatial_steady_turn_off_6dof">Steady 模式已關閉：請在眼鏡選單中再次關閉 6DoF，並使用跟隨模式且關閉穩定器</string>
     <string name="spatial_lock_label">鎖定螢幕</string>
     <string name="spatial_lock_short">鎖定</string>
@@ -1142,6 +1157,8 @@
     <string name="spatial_card_cancel">取消</string>
     <string name="spatial_card_back_would_close_line">返回會關閉 %1$s。</string>
     <string name="spatial_card_back_would_close">返回會關閉 %1$s</string>
+    <string name="spatial_card_back_might_close">返回可能會關閉 %1$s</string>
+    <string name="spatial_card_back_question_cancel">在應用程式中返回、關閉此視窗，還是取消？</string>
     <string name="spatial_card_back_anyway_question">仍要返回，還是關閉這個視窗？</string>
     <string name="spatial_card_go_back">返回</string>
     <string name="spatial_card_close_window">關閉視窗</string>
@@ -1308,4 +1325,14 @@
     <string name="home_max_windows">Space 中的視窗數：%1$d</string>
     <string name="home_max_windows_detail">同時可開啟的視窗數，包括電腦螢幕。視窗越多越耗手機效能，每個電腦螢幕都是手機要解碼的影片。</string>
     <string name="space_problem_panel_limit">最多 %1$d 個視窗；請先關閉一個，或在手機設定中調高「Space 中的視窗數」。</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s 需要 Pocket XR 附加元件才能點按</string>
+    <string name="space_check_phone_tap">請查看手機並點按「%1$s」</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s 正以全螢幕播放，Pocket XR 附加元件的指標已關閉。附加元件來自檔案而非應用程式商店，因此 Android 會詢問一次。如果顯示應用程式遭拒存取，請依序點按「應用程式資訊」、⋮ 選單、「允許受限設定」，再點按「設定」。Google Play 版 Pocket XR 不會詢問。</string>
+    <string name="sys_addon_app_info">應用程式資訊</string>
+    <string name="home_old_addon_title">可以移除舊的 Pocket XR Add-on</string>
+    <string name="home_old_addon_message">Google Play 版 Pocket XR 現已內建指標和手機通知，因此不再需要另外的 Pocket XR Add-on 應用程式。無障礙設定中出現第二個灰色的 Pocket XR 指標也是因為它。\n\n「移除」會開啟它的應用程式資訊，請在那裡輕觸「解除安裝」。</string>
+    <string name="home_old_addon_remove">移除</string>
+    <string name="home_old_addon_not_now">稍後再說</string>
 </resources>

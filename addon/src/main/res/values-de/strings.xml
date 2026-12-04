@@ -37,4 +37,7 @@
     <string name="core_disclosure_notes_use">Er zeigt sie in der Brille, öffnet die App einer Benachrichtigung, wenn du darauf drückst, und entfernt die, die du löschst.</string>
     <string name="core_disclosure_notes_without">Ohne ihn funktioniert alles andere in Pocket XR; die Seite „Benachrichtigungen“ bleibt leer.</string>
     <string name="core_disclosure_it_reads">Er liest:</string>
+    <!-- 1.3: Android's Restricted settings for an add-on installed from a file -->
+    <string name="addon_restricted_note">Dieses Add-on wurde aus einer Datei installiert, nicht aus einem App-Store. Deshalb fragt Android einmal nach, bevor es eingeschaltet werden kann. Wenn Android meldet, dass der App der Zugriff verweigert wurde, tippe auf App-Info, dann auf das ⋮-Menü, dann auf Eingeschränkte Einstellungen zulassen, und komm hierher zurück. Pocket XR aus Google Play hat das eingebaut und fragt nicht.</string>
+    <string name="addon_app_info">App-Info</string>
 </resources>

@@ -37,6 +37,12 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 0.5.46: the Control Center's Bluetooth page (paired and connected devices); granted through Shizuku on its press. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- PC VR on Android XR (pcvr/PcVrXrActivity): the wearer's hands for SteamVR, asked for there only. Phones have no
+         such permission and ignore it. -->
+    <uses-permission android:name="android.permission.HAND_TRACKING" />
+    <!-- Android XR: the head's position (6DoF), not only its turn. -->
+    <uses-permission android:name="android.permission.HEAD_TRACKING" />
+    <uses-permission android:name="android.permission.SCENE_UNDERSTANDING_COARSE" />
 
     <!-- 1.1.0: the link to the Pocket XR add-on, granted only to apps signed with the same key. Declared here too, so
          it is granted whichever of the two apps is installed first. -->
@@ -57,6 +63,9 @@
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- 1.6.57 (Play, 1 Dec 2026: 1.6.56 would have dropped 1 tablet and 7 cars): PC VR on the puck runs in landscape
+         (pcvr/PcVrXrActivity), which makes Android ask for a landscape screen on every device. Not needed for the rest. -->
+    <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
 
     <!-- Lets the launcher query see every app with a home screen icon (package visibility, API 30+). -->
     <queries>
@@ -93,6 +102,9 @@
         <!-- 0.5.43: Samsung's NPU driver, public to apps on the Flip7 (/vendor/etc/public.libraries.txt); the Samsung dispatch opens it. -->
         <uses-native-library android:name="libenn_public_api_cpp.so" android:required="false" />
         <uses-native-library android:name="libenn_user.samsung_slsi.so" android:required="false" />
+        <!-- PC VR on Android XR (pcvr/PcVrXrActivity): the device's own OpenXR runtime, a shared native library there
+             (the XREAL Aura's puck: /system/lib64/libopenxr.google.so). Without this the OpenXR loader cannot open it. -->
+        <uses-native-library android:name="libopenxr.google.so" android:required="false" />
 
         <!-- Samsung DeX: 0 x 0 launch size means open full screen instead of a freeform window. -->
         <meta-data
@@ -196,6 +208,35 @@
             android:label="@string/manifest_spatial_windows" />
 
         <!-- 1.5.0: the tour, the tutorial a new install sees once and the Menu and Settings open at any time. -->
+        <!-- Unreleased (Woodboah, an Aura puck): Pocket XR's home on an Android XR device itself, and PC screens without
+             glasses on a phone (XrHomeActivity). -->
+        <activity
+            android:name=".XrHomeActivity"
+            android:exported="false"
+            android:label="@string/xr_home_pc_screens"
+            android:taskAffinity="com.hayeco.flipspaces.xrhome"
+            android:resizeableActivity="true" />
+        <!-- Unreleased: PC VR on an Android XR device (the XREAL Aura's puck), opened from XrHomeActivity. ALVR's client
+             in an OpenXR session of Pocket XR's own, full space (pcvr/PcVrXrActivity.kt). -->
+        <activity
+            android:name=".pcvr.PcVrXrActivity"
+            android:exported="false"
+            android:label="@string/sys_pcvr_name"
+            android:taskAffinity="com.hayeco.flipspaces.pcvrxr"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+            <property
+                android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
+                android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_UNMANAGED" />
+            <!-- Android XR: an app you may walk around in asks for a large boundary (developer.android.com, OpenXR get
+                 started); without it the system treats it as a stationary experience. -->
+            <property
+                android:name="android.window.PROPERTY_XR_BOUNDARY_TYPE_RECOMMENDED"
+                android:value="XR_BOUNDARY_TYPE_LARGE" />
+        </activity>
         <activity
             android:name=".TourActivity"
             android:exported="false"
@@ -419,6 +460,14 @@
         </service>
 
         <!-- 0.4.4: starts the glasses ready service after boot and after an update. -->
+        <!-- 1.6.45: the Install add-on button of the notification a protected app full screen shows without the add-on. -->
+        <activity
+            android:name=".pointer.ProtectedAddonPrompt$InstallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver
             android:name=".GlassesReadyReceiver"
             android:exported="false">

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unreleased (Crr66): the trackpad's card with the pointer's Set up (PointerSetupCardView). -->
+    <string name="pointer_card_protected_title">%1$s is full screen on the glasses</string>
+    <string name="pointer_card_protected_text">Only Pocket XR\'s pointer can tap in it, and the pointer is off. The Home button on the trackpad closes %1$s.</string>
+    <string name="pointer_card_off_title">Pocket XR\'s pointer is off</string>
+    <string name="pointer_card_off_text">Without it, the trackpad can\'t tap in DeX windows or in apps that play full screen on the glasses, such as Netflix.</string>
+    <string name="pointer_card_not_now">Not now</string>
+    <string name="pointer_card_service_name">Pocket XR pointer</string>
+    <string name="pointer_card_restricted_steps">Installed from a file, not an app store, so Android greys out %2$s in Accessibility at first. 1. Tap %1$s. 2. Tap the ⋮ menu, then Allow restricted settings. 3. Come back, tap Set up, and turn on %2$s in Accessibility.</string>
+</resources>

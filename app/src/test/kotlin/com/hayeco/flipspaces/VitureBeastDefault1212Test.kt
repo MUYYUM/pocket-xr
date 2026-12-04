@@ -52,8 +52,15 @@ class VitureBeastDefault1212Test {
     }
 
     @Test fun otherVitureModelsStayOffByDefault() {
-        prefs.edit().putInt("viture_product_1212", 0x1301).commit()
+        // 1.6.63: 0x1015 (the Lite), as the Pro 2 (0x1301) is on by default now.
+        prefs.edit().putInt("viture_product_1212", 0x1015).commit()
         assertFalse(SpaceStore(app).vitureHeadTracking)
+    }
+
+    @Test fun theViturePro2IsOnByDefault() {
+        // 1.6.63 (Matas, a Pixel 10 Pro): VITURE's second generation, as the Beast.
+        prefs.edit().putInt("viture_product_1212", 0x1301).commit()
+        assertTrue(SpaceStore(app).vitureHeadTracking)
     }
 
     @Test fun aBeastUserWhoTurnedItOffKeepsItOff() {
@@ -66,7 +73,7 @@ class VitureBeastDefault1212Test {
 
     @Test fun aSavedOnFromOlderVersionsCarriesOver() {
         // 1.2.8 to 1.2.11 saved the switch under this key; on another model it stays on.
-        prefs.edit().putInt("viture_product_1212", 0x1301).putBoolean("viture_head_tracking", true).commit()
+        prefs.edit().putInt("viture_product_1212", 0x1015).putBoolean("viture_head_tracking", true).commit()
         assertTrue(SpaceStore(app).vitureHeadTracking)
     }
 
@@ -82,6 +89,8 @@ class VitureBeastDefault1212Test {
         assertTrue(ids.toString(), (0x35CA to VitureDevices.BEAST) in ids)
         // 1.5.3: the Beast on 35CA:1201 (a vivo V2562's Glasses report) too.
         assertTrue(ids.toString(), (0x35CA to VitureDevices.BEAST_1201) in ids)
+        // 1.6.63: the Pro 2 on 35CA:1301 (a Pixel 10 Pro's Glasses report).
+        assertTrue(ids.toString(), (0x35CA to VitureDevices.PRO_2) in ids)
         // XREAL's are still there (the Aura first).
         assertTrue((0x3318 to 0x043A) in ids)
         // The microphone has no motion and is not offered.

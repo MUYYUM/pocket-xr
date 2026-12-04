@@ -444,6 +444,11 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private val swipeScroll = com.hayeco.flipspaces.core.spatial.SwipeScrollStore(store.swipeScroll)
     private val pointer = SpatialPointer(frustum, PointerSettings(handsSteer = store.handsSteer)).also { p ->
         p.directAim = { side -> directHandAim(side) }
+        // 3 December 2026: a pinch presses where the cursor is drawn, with the same gain.
+        p.handAimMap = { side, head, dir ->
+            val room = head.rotate(com.hayeco.flipspaces.core.hands.AimGain.scaleRay(dir, DirectAimTuning.rayScale, DirectAimTuning.rayScale)).normalized()
+            aimGains[side]?.map(room) ?: room
+        }
     }
 
     /** The viewport the projection and pointer were last built for. GL thread only. */
@@ -476,6 +481,13 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     /** Readability ([com.hayeco.flipspaces.core.spatial.Readability]): every window at 4/3 its density, read again on [SpaceCommand.SettingsChanged]. */
     private var readable = store.readability
+
+    /** 1.6.37: what is behind the windows ([com.hayeco.flipspaces.core.spatial.Wallpaper]). */
+    private val wallpaperGl = WallpaperGl()
+    private var wallpaperLine: String? = null
+
+    /** 1.6.41: what turns this frame's view into the wallpaper's, the recentre's tilt taken off; null when there is none. */
+    private var wallpaperLevel: Mat4? = null
     private var manualYaw = 0f
 
     /** 1.4.6 (John Davis): Head scroll ([com.hayeco.flipspaces.core.spatial.HeadScroll]), from the Menu; read each settings beat. */
@@ -508,6 +520,17 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      */
     private val xr = com.hayeco.flipspaces.core.spatial.XrLauncher().apply { setPinned(store.favourites) }
     private val launcherGl = LauncherGl(context)
+
+    /**
+     * 1.6.38 (Mike, 28 Nov 2026: "it just shows nothing ... it should just start with the launcher open"): the last
+     * Space's last frame and its launcher, read as this Space is made, and when this one's first frame was; the launcher
+     * opens [com.hayeco.flipspaces.core.spatial.LauncherAtStart.SETTLE_MS] after it, if
+     * [com.hayeco.flipspaces.core.spatial.LauncherAtStart] says so.
+     */
+    private val sinceLastSpaceMs: Long? = SpaceSession.spaceFrameMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it }
+    private val launcherOpenInLastSpace = SpaceSession.launcherOpenAtEnd
+    private var launcherStartMs = -1L
+    private var launcherStartDone = false
 
     /** 0.5.25: windows opened from the launcher and when, for their 500 ms fade and scale in. */
     private val windowOpenMs = HashMap<Int, Long>()
@@ -650,6 +673,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     /** 0.5.14: the view the activity planned from Android's modes ([ViewModeChoice]); the next frame applies it. UI thread. */
     @Volatile private var viewPlan: com.hayeco.flipspaces.core.spatial.ViewPlan? = null
+
+    /** 1.6.40: the view plan drawn now, for the launcher's 3D button ([com.hayeco.flipspaces.core.spatial.ViewModeChoice.afterPress]). */
+    val currentViewPlan: com.hayeco.flipspaces.core.spatial.ViewPlan? get() = viewPlan
     private var appliedPlan: com.hayeco.flipspaces.core.spatial.ViewPlan? = null
 
     fun setViewPlan(plan: com.hayeco.flipspaces.core.spatial.ViewPlan) {
@@ -678,12 +704,19 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * Menu or the Control panel ([from]): said on the glasses for [WARP_NOTICE_MS]. Nothing is sent from here;
      * [GlassesWarp] alone talks to the glasses, and only with the switch on.
      */
-    /** 1.2.8: [text] on the glasses for [ms], from the Space activity (the Depth button on glasses it cannot switch). Any thread. */
-    fun say(text: String, ms: Long) {
+    /**
+     * 1.2.8: [text] on the glasses for [ms], from the Space activity (the Depth button on glasses it cannot switch). Any
+     * thread. 1.6.46: [middle], in the middle of the view, one line per line of [text], not on the line below it.
+     */
+    fun say(text: String, ms: Long, middle: Boolean = false) {
         spaceNotice = text
+        spaceNoticeMiddle = middle
         spaceNoticeUntilMs = SystemClock.uptimeMillis() + ms
-        Log.i(tag, "said on the glasses for ${ms / 1000} s: $text")
+        Log.i(tag, "said on the glasses for ${ms / 1000} s${if (middle) ", in the middle of the view" else ""}: ${text.replace("\n", " / ")}")
     }
+
+    /** 1.6.46: [spaceNotice] goes in the middle of the view ([say]). */
+    @Volatile private var spaceNoticeMiddle = false
 
     private fun warpNotice(on: Boolean, from: String) {
         // The hint label is one line of about 44 characters at 40 px.
@@ -777,6 +810,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // 1.6.15: the depth pass's framebuffer and textures went with the old context (the model stays).
         depth3d.forget()
         GlKit.init()
+        // 1.6.37: the wallpaper's programs, and its picture uploaded again on the first frame.
+        wallpaperGl.init()
+        WallpaperLoader.request(context, store.wallpaper)
         // 0.5.56: which apps play media, for the windows' rates.
         PlayingMedia.start(context)
         // 0.5.3: panel images are taken on a thread with no GL at all, so SurfaceFlinger never
@@ -895,6 +931,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var gpuWatchLogged = false
 
     private val spaceGpuGuard = com.hayeco.flipspaces.core.spatial.SpaceGpuGuard()
+
+    /** When a hand was last seen in the Space (uptime ms), for [spaceGpuGuard]. */
+    @Volatile private var lastHandSeenMs = Long.MIN_VALUE / 2
     private var pacingLoggedNs = 0L
 
     /** 0.5.26: the `space pacing` line and one `window ... pacing` line for each window showing. */
@@ -1000,7 +1039,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val screen = store.screen(sbs)
         frustum = if (ultrawide) store.optics(false).ultrawideFrustum(next.surfaceWidth, next.surfaceHeight) else next.frustum(store.optics(sbs), stereo)
         pointer.frustum = frustum
-        xr.fitViewHeightDeg = if (ultrawide) frustum.verticalFovDeg else null
+        // 1.6.34 (Mike: fit every glasses): the launcher fits the view in every mode, not only Steady mode's canvas.
+        xr.fitViewHeightDeg = frustum.verticalFovDeg
+        xr.fitViewWidthDeg = if (ultrawide) null else frustum.horizontalFovDeg
         // 0.5.27: each side by side eye's picture adjust, and the pointer's pixels mapped through it.
         // 0.5.29: worked out again on the next frame for this mode (the distance correction is side by side only).
         adjustVersionSeen = -1
@@ -1091,17 +1132,53 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val at = SpaceSession.handsCapturedAtMs
         val nowMs = SystemClock.uptimeMillis()
         val smooth = directSmooth.getOrPut(side) { DirectAimSmoother() }
-        if (status == null || ray == null || at == 0L || nowMs - at > 200L) {
+        // 3 December 2026: stale counts from the sighting's arrival, not its capture. A picture is 150 to 250 ms old when
+        // its landmarks arrive with MediaPipe on the CPU (MrPopkorn's S23 Ultra with a Chrome window open), and 200 ms
+        // from capture switched this hand between the direct and the eased aim from frame to frame. 1 s from capture
+        // still drops a hand left hanging on a stopped camera.
+        val gain = aimGains.getOrPut(side) { com.hayeco.flipspaces.core.hands.AimGain() }
+        if (status == null || ray == null || at == 0L || nowMs - at > 1_000L || smooth.stale(at, nowMs)) {
             smooth.reset()
+            gain.reset()
             return null
         }
-        val head = drawnHeads.at(at * 1_000_000L)
-            ?: HeadTracker.poseAt(at)?.let { HeadView.pose(follow.relative(it), manualYaw) } ?: return null
-        val room = head.rotate(ray.dir).normalized()
-        return smooth.frame(room, at, nowMs, closing = status.pinched || status.locked)
+        // 3 December 2026 (Mike: "moving my head causes the cursor to move in a weird way"): the picture was taken before
+        // its last USB read arrived, so the head of that earlier moment places the hand; the eased aim has done so since
+        // 0.5.44 ([com.hayeco.flipspaces.core.spatial.PointerSettings.handCameraDelayMs]), the direct aim never did.
+        val shotAt = at - DirectAimTuning.cameraDelayMs
+        val head = drawnHeads.at(shotAt * 1_000_000L)
+            ?: HeadTracker.poseAt(shotAt)?.let { HeadView.pose(follow.relative(it), manualYaw) } ?: return null
+        // 3 December 2026: the ray's angles scaled to the camera's measured scale, so a still hand stays still in the
+        // room while the head turns ([com.hayeco.flipspaces.core.hands.AimGain.RAY_SCALE]).
+        val unscaled = head.rotate(com.hayeco.flipspaces.core.hands.AimGain.scaleRay(ray.dir, DirectAimTuning.rayScale, DirectAimTuning.rayScale)).normalized()
+        if (DirectAimTuning.trace && aimTraced[side] != at) {
+            aimTraced[side] = at
+            // Test builds only: the room aim at camera delays 0 to 120 ms, from the drawn head and the raw head, to find the
+            // delay that keeps a still hand still while the head turns (Mike, 3 December 2026: head turns move the cursor).
+            val sb = StringBuilder("aim trace ").append(side.name.lowercase()).append(" at ").append(at)
+                .append(" now ").append(nowMs).append(" ray ").append("%.2f %.2f".format(java.util.Locale.ROOT, com.hayeco.flipspaces.core.hands.AimGain.yawOf(ray.dir), Math.toDegrees(kotlin.math.asin(ray.dir.y.coerceIn(-1f, 1f).toDouble()))))
+            for (d in 0L..120L step 20L) {
+                val drawn = drawnHeads.at((at - d) * 1_000_000L)
+                val raw = HeadTracker.poseAt(at - d)?.let { HeadView.pose(follow.relative(it), manualYaw) }
+                for (q in listOf(drawn, raw)) {
+                    val r = q?.rotate(ray.dir)?.normalized()
+                    sb.append(if (r == null) " -" else " %.2f,%.2f".format(java.util.Locale.ROOT, com.hayeco.flipspaces.core.hands.AimGain.yawOf(r), Math.toDegrees(kotlin.math.asin(r.y.coerceIn(-1f, 1f).toDouble()))))
+                }
+            }
+            Log.i(tag, sb.toString())
+        }
+        // 3 December 2026 (Mike: pinch scrolls did not keep up with his swipe): damped only while the aim is locked for the
+        // click (closing and pressed, not yet moved), not for the whole held pinch, which a drag is.
+        // 3 December 2026 (Mike: "too sensitive right and left"): the cursor turns less than the hand, around the body.
+        gain.yaw = DirectAimTuning.yawGain
+        gain.pitch = DirectAimTuning.pitchGain
+        val room = gain.apply(unscaled, com.hayeco.flipspaces.core.hands.AimGain.yawOf(head.rotate(com.hayeco.flipspaces.core.spatial.Vec3.FORWARD)))
+        return smooth.frame(room, at, nowMs, closing = status.locked)
     }
 
     private val directSmooth = HashMap<com.hayeco.flipspaces.core.pointer.HandSide, DirectAimSmoother>()
+    private val aimGains = HashMap<com.hayeco.flipspaces.core.pointer.HandSide, com.hayeco.flipspaces.core.hands.AimGain>()
+    private val aimTraced = HashMap<com.hayeco.flipspaces.core.pointer.HandSide, Long>()
 
     /**
      * While a game has the glasses: the glasses' real refresh for Monado's pacer ([com.hayeco.flipspaces.core.spatial.VblankLock]).
@@ -1150,6 +1227,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        // 1.6.38: a Space is up, for the next one's re-plug check ([LauncherAtStart]).
+        SpaceSession.spaceFrameMs = SystemClock.elapsedRealtime()
         gameClock?.let {
             drawGameClockFrame(it)
             return
@@ -1259,6 +1338,31 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         scrollHead(live, nowMs)
         var head = HeadView.pose(follow.relative(tracked), manualYaw)
         this.head = head
+        // 1.6.41 (Crr66: the wallpaper tipped as they turned after a recentre 31.6 deg below the horizon): the wallpaper is
+        // drawn against the level room, the recentre's tilt taken back off ([HeadTracker.recentreTilt]). Windows keep it.
+        wallpaperLevel = if (live == null || ultrawide || follow.mode == com.hayeco.flipspaces.core.spatial.FollowMode.SMOOTH_FOLLOW) null
+        else HeadTracker.recentreTilt.takeIf { kotlin.math.abs(it.w) < 0.999999f }?.let { t ->
+            val y = Quat.fromYawPitch(manualYaw, 0f)
+            Mat4.rotation((y * t * y.conjugate()).normalized().conjugate())
+        }
+        // 1.6.29 (Crr66: opened while looking up or down, the launcher stayed there after Recentre): an open launcher
+        // comes in front again, in the recentred frame.
+        // 1.6.33 (Crr66: "looked up, centered: only lower half of launcher visible, center again: correctly centered"): the
+        // head thread applies a recentre on its next pass, after this frame had placed the launcher from the old frame's
+        // pose (the log: the launcher placed 8 ms before the head's recentre line). It now waits for the head's recentre
+        // and one frame more, so the pose it reads is in the new frame; 300 ms at most (no head tracking, a dropped press).
+        if (launcherRecentre && launcherRecentreSeen < 0 && HeadTracker.recentresApplied.get() != launcherRecentreFrom) {
+            launcherRecentreSeen = nowMs
+        } else if (launcherRecentre && ((launcherRecentreSeen in 0 until nowMs) || nowMs - launcherRecentreAtMs >= 300L)) {
+            launcherRecentre = false
+            if (xr.isOpen) {
+                val (yaw, pitch) = gaze()
+                xr.placeInFront(yaw, pitch)
+                if (launcher.isOpen) launcher.open(yaw, pitch)
+                logLauncher("recentred in front (Recentre)")
+            }
+        }
+        openLauncherAtStart(nowMs)
         setHeadPos(headPositionAt(presentNs, hoverLocked))
         drawnHeads.add(presentNs, head)
         launcher.followHead(Angles.of(head.forward).yawDeg)
@@ -1653,6 +1757,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             // 0.5.20 (Mike: the cursor behind the launcher): one eye's pass in [SpaceLayer.ORDER], the
             // cursor last, after every panel, menu and the launcher; [CursorDepth] puts it in front of
             // them in the room too, so both eyes see it on top.
+            // 1.6.37: the wallpaper first, behind everything, at infinity (the projection and the head's turn only).
+            val level = wallpaperLevel
+            wallpaperGl.draw(projection, if (level == null) view else view * level, if (level == null) viewBottom else viewBottom?.let { it * level })
             val rays = pointerRays()
             for (layer in com.hayeco.flipspaces.core.spatial.SpaceLayer.ORDER) when (layer) {
                 // Back to front, in the order hit tests use: nearer panels, then the most recently
@@ -1672,6 +1779,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         eyePass = 0
         rowFix = null
         eyeOffset = Vec3.ZERO
+        wallpaperGl.line?.let { if (it != wallpaperLine) { wallpaperLine = it; Log.i(tag, "drawn: $it") } }
     }
 
     /**
@@ -2564,6 +2672,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 // 0.5.19: the curved windows' share of the eye passes, for the draw cost on the glasses.
                 curvedLine(),
         )
+        // 1.6.61: read before the clear below; read after it, it was 0 ([com.hayeco.flipspaces.core.spatial.SpaceGpuGuard.waitP90Ms]).
+        val gpuP50Ms = gpuTimes.totalP50Ms
         gpuTimes.clear()
         // 0.5.18: the draw against the thermal status, for the next test.
         if (lateNow) Log.i(tag, com.hayeco.flipspaces.core.spatial.ThermalGuard.drawLine(thermalStatus, late.budget.p50Ms, late.budget.p99Ms, late.budget.missShare, ThermalGuard.panelFps(thermalStatus, false)))
@@ -2573,10 +2683,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         Log.i(tag, "render thread: priority %d; %s".format(java.util.Locale.ROOT, android.os.Process.getThreadPriority(android.os.Process.myTid()), boost?.takeReportLine() ?: "no hint session before Android 12"))
         // 0.5.26: the hand model leaves the GPU when the Space waits behind it ([com.hayeco.flipspaces.core.spatial.SpaceGpuGuard]).
         if (lateNow) {
-            val waitP90 = (late.budget.p90Ms - gpuTimes.totalP50Ms).coerceAtLeast(0.0)
-            spaceGpuGuard.window(late.budget.missShare, waitP90, SpaceSession.handModelOnGpu)?.let {
-                Log.i(tag, it)
-                SpaceSession.handsOffGpu = true
+            val waitP90 = com.hayeco.flipspaces.core.spatial.SpaceGpuGuard.waitP90Ms(late.budget.p90Ms, gpuP50Ms)
+            // 1.6.61: with the windows open now, so a window's own misses are not blamed on the hand model.
+            // 4 December 2026: a hand seen in the last 5 s is in use, so the hand model stays on the GPU unless the misses are large.
+            val handInUse = android.os.SystemClock.uptimeMillis() - lastHandSeenMs < 5_000L
+            spaceGpuGuard.check(late.budget.missShare, waitP90, SpaceSession.handModelOnGpu, layout.panels.size, handInUse)?.let {
+                Log.i(tag, it.line)
+                when (it.act) {
+                    com.hayeco.flipspaces.core.spatial.SpaceGpuGuard.Act.MOVE -> SpaceSession.handsOffGpu = true
+                    com.hayeco.flipspaces.core.spatial.SpaceGpuGuard.Act.RETURN -> SpaceSession.handsBackToGpu = true
+                }
             }
         }
         compositionProbe.maybeRun(stereo == StereoMode.SIDE_BY_SIDE)
@@ -3061,7 +3177,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             com.hayeco.flipspaces.core.spatial.ControlCenterAction.ToggleSnap -> store.snapWindows = !store.snapWindows
             is com.hayeco.flipspaces.core.spatial.ControlCenterAction.OpenPreset -> presetsCache.getOrNull(action.index)?.let { openPreset(it) }
             com.hayeco.flipspaces.core.spatial.ControlCenterAction.SavePreset -> {
-                val saved = com.hayeco.flipspaces.core.spatial.WindowPresets.save(store.presets, layout, System.currentTimeMillis())
+                val saved = com.hayeco.flipspaces.core.spatial.WindowPresets.save(store.presets, immersive.home(layout), System.currentTimeMillis())
                 if (saved != null) {
                     store.presets = saved
                     presetsCache = saved
@@ -3121,6 +3237,34 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         if (open) launcher.open(yaw, pitch) else launcher.close()
         logLauncher(if (open) "opened ($why)" else "closed ($why)")
     }
+
+    /**
+     * 1.6.38 (Mike, 28 Nov 2026: "it should just start with the launcher open"): once a Space has run
+     * [com.hayeco.flipspaces.core.spatial.LauncherAtStart.SETTLE_MS], an empty new Space opens its launcher in front of
+     * where the user looks; a re-plug (2D / 3D, Ultrawide) opens it only if it was open in the Space before. Every frame
+     * after, whether it is open, for the next Space.
+     */
+    private fun openLauncherAtStart(nowMs: Long) {
+        if (!launcherStartDone) {
+            if (launcherStartMs < 0L) launcherStartMs = nowMs
+            if (nowMs - launcherStartMs < com.hayeco.flipspaces.core.spatial.LauncherAtStart.SETTLE_MS) {
+                // Still settling: a re-plug now carries the launcher about to open.
+                SpaceSession.launcherOpenAtEnd = xr.isOpen || launcherAtStart() != com.hayeco.flipspaces.core.spatial.LauncherAtStart.Why.NONE
+                return
+            }
+            launcherStartDone = true
+            launcherAtStart().line?.let { line ->
+                val (yaw, pitch) = gaze()
+                xr.open(yaw, pitch, nowMs)
+                if (!launcher.isOpen) launcher.open(yaw, pitch)
+                logLauncher(line)
+            }
+        }
+        SpaceSession.launcherOpenAtEnd = xr.isOpen
+    }
+
+    private fun launcherAtStart() =
+        com.hayeco.flipspaces.core.spatial.LauncherAtStart.decide(layout.panels.size, xr.isOpen, sinceLastSpaceMs, launcherOpenInLastSpace)
 
     /** 0.5.25: one line when the launcher opens or closes: its pages, apps, panel size and distance. */
     private fun logLauncher(what: String) {
@@ -3182,7 +3326,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * open), so typing keeps going to the panel without pinching it again.
      */
     private fun keepFocus() {
-        val target = PanelFocus.target(launcher.isOpen, spaceDisplayId, focusedPanelId?.let { panels[it]?.displayId })
+        val target = PanelFocus.target(
+            launcher.isOpen, spaceDisplayId, focusedPanelId?.let { panels[it]?.displayId },
+            appOver = SpaceSession.protectedOver != null || SpaceSession.dexWindowOver != null,
+        )
         focusKeeper.onTrackpadTouch(SystemClock.uptimeMillis(), target)?.let { PanelHost.focus(it, "trackpad touch") }
     }
 
@@ -4010,7 +4157,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * 1.1.15 (John Davis: Gmail's and Outlook's Compose opened on the phone, not in the window): while a window was pressed
      * in the last [com.hayeco.flipspaces.core.spatial.LaunchDisplay.WINDOW_MS], the phone's tasks are read every
      * [com.hayeco.flipspaces.core.spatial.LaunchDisplay.CHECK_MS], and a new task of that window's app is moved onto its
-     * display ([com.hayeco.flipspaces.core.spatial.StrayTaskWatch]).
+     * display ([com.hayeco.flipspaces.core.spatial.StrayTaskWatch]). 1.6.59 (John again: Outlook took the phone after
+     * Send): also a task of that app moved back before, or one that left the phone for the window, once per press.
      */
     private fun keepAppsOnWindows() {
         val now = SystemClock.uptimeMillis()
@@ -4105,16 +4253,53 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * steps aside: it leaves its Presentation, stops drawing, and hands the pointer to the app until it closes
      * ([SpaceActivity.handPointerToDexWindow]). A note on the phone the first time says why. UI work on the UI thread.
      */
-    private fun openProtectedFullScreen(app: AppEntry, why: String) {
+    private fun openProtectedFullScreen(app: AppEntry, why: String, flatChecked: Boolean = false) {
         val activity = context as? SpaceActivity ?: return
+        // 1.6.42 (Mike's Aura in 3D: Netflix across the whole 3840x1080, a different half in each eye): 2D first.
+        if (!flatChecked) {
+            val sideBySide = viewPlan?.draws == com.hayeco.flipspaces.core.spatial.StereoMode.SIDE_BY_SIDE
+            when (com.hayeco.flipspaces.core.spatial.ProtectedFlat.onOpen(sideBySide, store.model.isXreal && store.autoGlassesView)) {
+                com.hayeco.flipspaces.core.spatial.ProtectedFlat.Step.SWITCH_TO_2D_FIRST -> {
+                    activity.runOnUiThread { activity.flatForProtected(app, why) }
+                    return
+                }
+                com.hayeco.flipspaces.core.spatial.ProtectedFlat.Step.OPEN_SPLIT ->
+                    Log.i(PANEL_TAG, "${app.label}: the glasses show 3D side by side and only their own menu switches them, so it opens across both halves until 3D is off there")
+                com.hayeco.flipspaces.core.spatial.ProtectedFlat.Step.OPEN_NOW -> Unit
+            }
+        }
         val display = spaceDisplayId
         Log.i(PANEL_TAG, "${app.label}: full screen on display $display, as it protects its video ($why)")
-        activity.runOnUiThread {
+        // 1.6.43 (Mike's Aura: Netflix's sign-in picker stayed in an older Netflix task inside DeX's hidden Desk, and each
+        // new start handed over to it and closed, so Netflix seemed to close at once): the app's old tasks on the glasses
+        // are closed first, so it starts in a task of its own that Pocket XR keeps in front.
+        // 1.6.46 (Mike: "the glasses view also needs to tell the user to check their phone for the notification"): without
+        // the add-on's pointer, the glasses say so in the middle of the view and the phone shows the button, a few seconds
+        // before the app covers the Space.
+        val needsAddon = !com.hayeco.flipspaces.pointer.PointerHub.connected.value
+        val waitMs = if (needsAddon) ADDON_NOTE_WAIT_MS else 0L
+        if (needsAddon) {
+            val button = str(if (com.hayeco.flipspaces.platform.AddonLink.isInstalled(context)) R.string.sys_pointer_prompt_action else R.string.core_addon_install)
+            say(str(R.string.space_addon_needed, app.label) + "\n" + str(R.string.space_check_phone_tap, button), waitMs + 1_000L, middle = true)
+            com.hayeco.flipspaces.pointer.ProtectedAddonPrompt.show(activity, app.label)
+        }
+        PanelHost.closeApp(display, app.packageName, "a fresh start of ${app.label}") { _ ->
+            // 1.6.45: and the tasks it was seen in before, which may no longer carry its name (a sign-in picker left in one).
+            val known = SpaceSession.protectedTasks.remove(app.packageName).orEmpty()
+            PanelHost.removeTasks(display, known, "a fresh start of ${app.label}") { _ ->
+                activity.window?.decorView?.postDelayed({ if (!activity.isFinishing) startProtected(activity, app, display) }, waitMs)
+                    ?: activity.runOnUiThread { startProtected(activity, app, display) }
+            }
+        }
+    }
+
+    private fun startProtected(activity: SpaceActivity, app: AppEntry, display: Int) {
+        run {
             activity.leavePresentation("${app.label} full screen")
             val failed = AppLauncher.openAppFullscreen(activity, app, display)
             if (failed != null) {
                 problem = str(R.string.space_problem_dex, app.label, failed.message.toString())
-                return@runOnUiThread
+                return@run
             }
             // 1.6.21: the Space's held task goes under the app until it closes ([SpaceActivity.protectedFullScreen]).
             activity.protectedFullScreen(app.packageName, app.label)
@@ -4123,12 +4308,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             // installed): only the add-on's pointer reaches a full screen app, so without it each time says so.
             if (!com.hayeco.flipspaces.pointer.PointerHub.connected.value) {
                 Log.i(PANEL_TAG, "${app.label} full screen: the pointer add-on is not on, so it cannot be clicked from Pocket XR")
-                android.widget.Toast.makeText(activity.applicationContext, activity.getString(R.string.protected_full_screen_no_addon, app.label), android.widget.Toast.LENGTH_LONG).show()
+                // 1.6.45 (Mike: why not a button to install it?): a phone notification with Install add-on, not a toast.
+                // 1.6.46: shown before the start, with the note on the glasses ([openProtectedFullScreen]).
             } else if (store.firstProtectedNote(app.packageName)) {
                 android.widget.Toast.makeText(activity.applicationContext, activity.getString(R.string.protected_full_screen, app.label), android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
+
+    /** 1.6.42: the protected app the glasses were switched to 2D for, now that they show it ([SpaceActivity.flatForProtected]). */
+    fun openProtectedNow(app: AppEntry, why: String) = openProtectedFullScreen(app, why, flatChecked = true)
 
     /** Opens a protected panel's app as a DeX window on the glasses and drops the panel. */
     private fun openInDex(p: PanelGl) {
@@ -4332,7 +4521,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         next.panels.forEach { panels[it.id]?.panel = it }
         // 0.5.8: the quad follows every frame of a stretch or corner drag; its display follows
         // through the gate while it goes on (live), and once more at the release's commit.
-        if (commit) store.saveLayout(next)
+        // 1.6.63: while Immersive runs, each window it moved is saved as it was before it (the movie's own size and curve).
+        if (commit) store.saveLayout(immersive.home(next))
         // 1.6.17: the size each app's window is at is remembered, so the app opens that way next time. Immersive's own
         // enlarged copies are not what the user chose, so they are left out.
         if (commit && !immersive.active) {
@@ -4402,7 +4592,19 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GlassesWarp.recentrePressed()
         // In Ultrawide the canvas comes round on the next frame, in the tracker's new frame.
         if (ultrawide) canvasRecentre = true
+        launcherRecentreFrom = HeadTracker.recentresApplied.get()
+        launcherRecentreSeen = -1L
+        launcherRecentreAtMs = android.os.SystemClock.uptimeMillis()
+        launcherRecentre = true
     }
+
+    /** 1.6.33: the head's applied recentres when Recentre was pressed, when this thread saw it move (-1 not yet), and the press. */
+    @Volatile private var launcherRecentreFrom = 0
+    @Volatile private var launcherRecentreSeen = -1L
+    @Volatile private var launcherRecentreAtMs = 0L
+
+    /** 1.6.29: Recentre was pressed; the open launcher comes in front on the next frame. */
+    @Volatile private var launcherRecentre = false
 
     private fun drainCommands() {
         while (true) {
@@ -4481,6 +4683,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     windowGlowPercent = store.windowGlowPercent
                     windowGlowColor = store.windowGlowColor
                     readabilityChanged(store.readability)
+                    // 1.6.37: the wallpaper, made again off this thread if it changed.
+                    WallpaperLoader.request(context, store.wallpaper)
                     // 1.6.20: Windows in the Space (the phone's settings).
                     com.hayeco.flipspaces.core.spatial.PanelLimits.maxPanels = store.maxWindows
                     // Steady mode's Screen gap: the windows on the canvas are arranged again at once with it.
@@ -4549,10 +4753,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val curve = SpaceSession.curveDefault
         val added = if (inFrontOfGaze) {
             val (yaw, pitch) = at ?: gaze()
-            layout.addAt(app.label, app.packageName, app.activityName, yaw, pitch, curve)
+            layout.addAt(app.label, app.packageName, app.activityName, yaw, pitch, curve, SpaceSession.newWindowSize, SpaceSession.newWindowDistance)
         } else {
             val yaw = HeadTracker.renderPose(record = false)?.let { Angles.of(it.forward).yawDeg } ?: -manualYaw
-            layout.add(app.label, app.packageName, app.activityName, aroundYaw = yaw, curve = curve)
+            layout.add(app.label, app.packageName, app.activityName, aroundYaw = yaw, curve = curve, sizePercent = SpaceSession.newWindowSize, distanceM = SpaceSession.newWindowDistance)
         }
         if (added == null) {
             windowOpenMs.remove(-1)
@@ -4619,7 +4823,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         if (launcher.isOpen) setLauncherOpen(false, "Immersive")
         focus(id)
         GlassesDisplayControl.immersiveDim(true)
-        Log.i(PANEL_TAG, "immersive on: panel $id ${layout.panel(id)?.label} to the movie screen, ${layout.panels.size - 1} others fade away, the room dimmed")
+        Log.i(PANEL_TAG, "immersive on: panel $id ${layout.panel(id)?.label} to the movie screen, curved %d %% (its own %d %% back after), ${layout.panels.size - 1} others fade away, the room dimmed".format(java.util.Locale.ROOT, com.hayeco.flipspaces.core.spatial.PanelCurve.percent(immersive.cinemaCurve ?: 0f), com.hayeco.flipspaces.core.spatial.PanelCurve.percent(layout.panel(id)?.curve ?: 0f)))
     }
 
     private fun stepImmersive() {
@@ -5449,7 +5653,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      */
     @Suppress("UNUSED_PARAMETER")
     private fun drawLauncherTiles(viewProj: Mat4, rays: List<com.hayeco.flipspaces.core.spatial.Ray>) {
-        launcherGl.draw(xr, viewProj, frameClockMs, rowFix, if (store.view == com.hayeco.flipspaces.core.spatial.GlassesView.SBS_3D) onText else offText)
+        // 1.6.29 (Crr66: "the 3D button states On when I am not in 3D"): On only while two eyes are drawn, not the wish.
+        val drawing3d = viewPlan?.let { it.draws == com.hayeco.flipspaces.core.spatial.StereoMode.SIDE_BY_SIDE && !it.sameForBothEyes && !it.canvas }
+            ?: (store.view == com.hayeco.flipspaces.core.spatial.GlassesView.SBS_3D)
+        launcherGl.draw(xr, viewProj, frameClockMs, rowFix, if (drawing3d) onText else offText)
     }
 
     /**
@@ -5471,7 +5678,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             }
         }
         val launcherAlpha = xr.alpha(nowMs)
-        if (launcherAlpha > 0f) alpha *= 1f - (1f - com.hayeco.flipspaces.core.spatial.XrLauncher.GHOST_ALPHA) * launcherAlpha
+        // 1.6.53: one nearer than the launcher fades out completely ([com.hayeco.flipspaces.core.spatial.XrLauncher.windowAlphaUnder]).
+        if (launcherAlpha > 0f) alpha *= com.hayeco.flipspaces.core.spatial.XrLauncher.windowAlphaUnder(launcherAlpha, panel.distanceM, xr.placement.distanceM)
         // 0.5.37: the others fading into the distance while one window is Immersive.
         alpha *= immersive.alpha(panel.id, nowMs)
         // 0.5.73 (the 0.5.72 snapshot: the windows' text showed through the Control Center card): while it is open every
@@ -5570,13 +5778,14 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private fun fitLauncher() {
         // 1.2.8 (Discussion #24: icons "pixelated on the edges"): app icons baked at their size in this view's own pixels.
         launcherGl.iconPx = com.hayeco.flipspaces.core.spatial.LauncherIconRaster.px(com.hayeco.flipspaces.core.spatial.LauncherGrid.ICON, frustum.widthPx, frustum.horizontalFovDeg)
-        val (w, h) = com.hayeco.flipspaces.core.spatial.LauncherGrid.angularDeg()
         val key = "%.1fx%.1f".format(java.util.Locale.ROOT, frustum.horizontalFovDeg, frustum.verticalFovDeg)
         if (key == launcherFitLogged) return
         launcherFitLogged = key
-        Log.i(tag, "launcher: %.1f by %.1f degrees at %.1f m in a view of %.1f by %.1f degrees%s".format(
-            java.util.Locale.ROOT, w, h, com.hayeco.flipspaces.core.spatial.XrLauncher.DISTANCE_M, frustum.horizontalFovDeg, frustum.verticalFovDeg,
-            if (w > frustum.horizontalFovDeg || h > frustum.verticalFovDeg) " (its edges are outside the view, as on a headset with a smaller view)" else "",
+        // 1.6.34: where it opens now that it fits the view ([com.hayeco.flipspaces.core.spatial.XrLauncher.fitViewHeightDeg]).
+        val at = xr.openDistanceM()
+        val (w, h) = com.hayeco.flipspaces.core.spatial.LauncherGrid.angularDeg(at)
+        Log.i(tag, "launcher: %.1f by %.1f degrees at %.2f m in a view of %.1f by %.1f degrees".format(
+            java.util.Locale.ROOT, w, h, at, frustum.horizontalFovDeg, frustum.verticalFovDeg,
         ))
     }
 
@@ -5816,6 +6025,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // 0.5.26: the frame's own present time, so the dot's tweens step evenly ([frameClockMs]).
         val nowMs = frameClockMs
         val statuses = SpaceSession.hands
+        if (statuses.values.any { it.present }) lastHandSeenMs = android.os.SystemClock.uptimeMillis()
         // 0.5.11: one dot, the active hand's ([CursorChoice]); chosen once a frame, in the first eye's pass.
         if (eyePass == 0) {
             val speeds = hands.associateWith { side -> handSpeed(side, pointer.ray(head, side), nowMs) }
@@ -5889,7 +6099,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
         // 0.5.45: just off a window (its bar, its buttons, the gaps between) the dot keeps to that window's depth.
         val outM = if (hoverM == null && claim == null) com.hayeco.flipspaces.core.spatial.CursorDepth.nearM(ray, layout.panels) ?: defaultM else defaultM
-        return com.hayeco.flipspaces.core.spatial.CursorDepth.point(ray, hoverM, claim, if (menuOpen) launcherM else null, layout.panels, outM)
+        // Crr66 (VITURE Luma XR, 1 Dec 2026: in 3D the dot floated well in front of the launcher's buttons): the launcher
+        // opens where it fits the view (1.57 m on the Luma), so over it the dot goes to its own flat panel, not 1 m out.
+        val flat = if (launcher.isOpen && xr.isOpen) com.hayeco.flipspaces.core.spatial.CursorDepth.launcherFlat(xr.placement, launcherLift) else null
+        return com.hayeco.flipspaces.core.spatial.CursorDepth.point(ray, hoverM, claim, if (menuOpen) launcherM else null, layout.panels, outM, flat)
     }
 
     /**
@@ -6041,12 +6254,19 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             return
         }
         val tex = edgeHintLabel ?: return
-        val at = head.rotate(Vec3(0f, -0.3f - 0.02f * (1f - fade), -1f).normalized() * 1.5f)
+        // 1.6.35 (Crr66, VITURE Luma: the 3D button "behaves as before, I see no change"): the line was about 17 degrees
+        // below the middle, past the bottom of a 26 degree tall view, so it was never seen there ([com.hayeco.flipspaces.core.spatial.HintPlace]).
+        // 1.6.46 (Mike's Aura at 80 %: "some text ... at the cutoff of the bottom view"): a note said for the middle of the
+        // view goes there, one line per line.
+        val middle = spaceNoticeMiddle && shown == spaceNotice
+        val lines = if (middle) shown.split('\n') else listOf(shown)
+        val below = if (middle) 0f else com.hayeco.flipspaces.core.spatial.HintPlace.belowTan(frustum.verticalFovDeg)
+        val at = head.rotate(Vec3(0f, -below - 0.02f * (1f - fade), -1f).normalized() * 1.5f)
         val dir = at.normalized()
         val right = (dir cross Vec3.UP).let { if (it.length < 1e-6f) Vec3.RIGHT else it.normalized() }
         val up = right cross dir
-        tex.set(listOf(shown), Look.GLASS, Look.INK, 40f, centred = true)
-        drawLabel(tex.id, viewProj * Mat4.basis(at + headPos, right, up, -dir, 0.42f, 0.04f), 0.95f * fade)
+        tex.set(lines, Look.GLASS, Look.INK, 40f, centred = true)
+        drawLabel(tex.id, viewProj * Mat4.basis(at + headPos, right, up, -dir, if (middle) 0.6f else 0.42f, 0.04f * lines.size), 0.95f * fade)
     }
 
     private var hintShown: String? = null
@@ -6251,6 +6471,9 @@ private const val SETUP_HINT_MS = 10_000L
 /** 0.5.29: each line of a queued notice (the glasses' 3D distance note). */
 private const val NOTE_LINE_MS = 4_000L
 
+/** 1.6.46: how long the glasses say "check your phone" for the add-on before a protected app covers the Space. */
+private const val ADDON_NOTE_WAIT_MS = 4_000L
+
 /** 0.5.28: how much earlier the late warp starts while the phone is thermally light or worse ([com.hayeco.flipspaces.core.spatial.DrawBudget.pressureMs]). */
 private const val WARP_PRESSURE_MS = 1f
 
@@ -6397,14 +6620,36 @@ object DirectAimTuning {
     /** The direct hand cursor; off gives the eased aim of 0.5.2 to 1.2.4. */
     @Volatile var on = true
     /** One Euro on the aim's yaw and pitch (degrees): the cut-off of a slow hand, and how fast it opens with speed. */
-    @Volatile var minCutoffHz = 0.8f
+    // 3 December 2026 (Mike: the cursor moves while he holds still to select): 0.5 Hz (was 0.8) for a still or slow hand;
+    // beta still opens it for a moving one. Untested on the glasses.
+    @Volatile var minCutoffHz = 0.5f
     @Volatile var beta = 0.05f
     /** Below this speed (degrees a second) a hand counts as still for the filter. */
     @Volatile var speedFloorDegS = 2f
-    /** Each display frame moves the cursor along a [glideMs] time constant toward the filtered aim. */
+    /**
+     * Each display frame moves the cursor along a [glideMs] time constant toward the filtered aim, carried on between
+     * sightings. 3 December 2026 ([com.hayeco.flipspaces.core.hands.SightingGlide]): the time constant is [glideShare]
+     * of the measured interval between sightings, never under [glideMs] nor over [maxGlideMs].
+     */
     @Volatile var glideMs = 25f
+    @Volatile var glideShare = 0.5f
+    @Volatile var maxGlideMs = 120f
+    /** A hand whose last sighting arrived longer ago than this is gone (was 200 ms from capture until 1.6.62). */
+    @Volatile var staleMs = 250L
     /** While the fingers close for a pinch the filter's cut-off is scaled by this, so the click doesn't nudge the aim. */
     @Volatile var pinchDamp = 0.3f
+    /** 3 December 2026: the cursor's turn for the hand's, side to side and up and down ([com.hayeco.flipspaces.core.hands.AimGain]). */
+    @Volatile var yawGain = com.hayeco.flipspaces.core.hands.AimGain.YAW
+    @Volatile var pitchGain = com.hayeco.flipspaces.core.hands.AimGain.PITCH
+    /**
+     * How long before its last USB read a camera picture was taken, ms. 3 December 2026 (handjitter4's trace): 80 ms kept
+     * a still hand stillest while the head turned (0.85 degrees a frame against 0.91 at 20 ms, with the ray scale).
+     */
+    @Volatile var cameraDelayMs = 80L
+    /** The hand ray's scale in the head frame ([com.hayeco.flipspaces.core.hands.AimGain.RAY_SCALE]). */
+    @Volatile var rayScale = com.hayeco.flipspaces.core.hands.AimGain.RAY_SCALE
+    /** 3 December 2026: one "aim trace" log line per hand sighting, for test builds only; off in releases (1.6.63). */
+    @Volatile var trace = false
 }
 
 /**
@@ -6418,16 +6663,15 @@ object DirectAimTuning {
 internal class DirectAimSmoother {
     private var yaw = com.hayeco.flipspaces.core.hands.OneEuroFilter()
     private var pitch = com.hayeco.flipspaces.core.hands.OneEuroFilter()
-    private var lastSampleMs = 0L
-    private var target: com.hayeco.flipspaces.core.spatial.Vec3? = null
-    private var shown: com.hayeco.flipspaces.core.spatial.Vec3? = null
-    private var lastFrameMs = 0L
+    private val glide = com.hayeco.flipspaces.core.hands.SightingGlide(3)
+    private val xyz = FloatArray(3)
 
     fun reset() {
-        target = null
-        shown = null
-        lastSampleMs = 0L
+        glide.reset()
     }
+
+    /** True when the hand's last sighting arrived too long ago ([DirectAimTuning.staleMs]); a new one is never stale. */
+    fun stale(sampleMs: Long, nowMs: Long): Boolean = !glide.isNew(sampleMs) && glide.stale(nowMs)
 
     fun frame(room: com.hayeco.flipspaces.core.spatial.Vec3, sampleMs: Long, nowMs: Long, closing: Boolean): com.hayeco.flipspaces.core.spatial.Vec3 {
         val t = DirectAimTuning
@@ -6435,19 +6679,19 @@ internal class DirectAimSmoother {
             yaw = com.hayeco.flipspaces.core.hands.OneEuroFilter(t.minCutoffHz, t.beta, 1f, t.speedFloorDegS)
             pitch = com.hayeco.flipspaces.core.hands.OneEuroFilter(t.minCutoffHz, t.beta, 1f, t.speedFloorDegS)
         }
-        if (sampleMs != lastSampleMs) {
-            lastSampleMs = sampleMs
+        glide.minGlideMs = t.glideMs.coerceAtLeast(0.001f)
+        glide.glideShare = t.glideShare
+        glide.maxGlideMs = t.maxGlideMs
+        glide.staleMs = t.staleMs
+        if (glide.isNew(sampleMs)) {
             val a = com.hayeco.flipspaces.core.spatial.Angles.of(room)
             val scale = if (closing) t.pinchDamp else 1f
-            target = com.hayeco.flipspaces.core.spatial.Vec3.direction(yaw.filter(a.yawDeg, sampleMs, scale), pitch.filter(a.pitchDeg, sampleMs, scale))
+            val d = com.hayeco.flipspaces.core.spatial.Vec3.direction(yaw.filter(a.yawDeg, sampleMs, scale), pitch.filter(a.pitchDeg, sampleMs, scale))
+            xyz[0] = d.x; xyz[1] = d.y; xyz[2] = d.z
+            // No carrying on while the fingers close for a pinch: the click must not move the aim.
+            glide.sample(xyz, sampleMs, nowMs, carry = !closing)
         }
-        val goal = target ?: room
-        val dt = (nowMs - lastFrameMs).coerceIn(0L, 100L).toFloat()
-        lastFrameMs = nowMs
-        val prev = shown
-        val k = if (prev == null || t.glideMs <= 0f) 1f else 1f - kotlin.math.exp(-dt / t.glideMs)
-        val next = if (prev == null) goal else (prev + (goal - prev) * k).normalized()
-        shown = next
-        return next
+        glide.frame(nowMs, xyz)
+        return com.hayeco.flipspaces.core.spatial.Vec3(xyz[0], xyz[1], xyz[2]).normalized()
     }
 }

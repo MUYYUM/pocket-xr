@@ -57,6 +57,14 @@ class PinchDetector(
     /** 0.5.4: frames in a row above [hardRelease]. */
     private var hardStreak = 0
 
+    /**
+     * 3 December 2026: the held pinch is dragging (a scroll or a move). Mike's pinch scrolls let go mid swipe: 11 of 14
+     * drags in his log ended on [fastReleaseRise] (two rising frames, ratios 0.39 to 0.68, some 32 to 100 ms in), as a
+     * swiping hand's blurred fingers read as opening. While dragging only [exitRatio] for [exitFrames] frames and
+     * [hardRelease] end the pinch; the rise rules wait for a hand at rest.
+     */
+    var dragging: Boolean = false
+
     var pinched: Boolean = false
         private set
 
@@ -89,7 +97,7 @@ class PinchDetector(
             hardStreak = if (hard != null && ratio > hard) hardStreak + 1 else 0
             val why = when {
                 hard != null && hardStreak >= hardReleaseFrames -> "hard"
-                fast != null && rising >= fastReleaseFrames && ratio - tightest >= fast && ratio > enterRatio -> "opening fast"
+                !dragging && fast != null && rising >= fastReleaseFrames && ratio - tightest >= fast && ratio > enterRatio -> "opening fast"
                 else -> null
             }
             if (why != null) {
@@ -108,6 +116,7 @@ class PinchDetector(
 
     private fun releasing(ratio: Float): Boolean {
         if (ratio > exitRatio) return true
+        if (dragging) return false
         val rise = releaseRise ?: return false
         return ratio - tightest >= rise && ratio > enterRatio
     }
@@ -136,6 +145,7 @@ class PinchDetector(
     /** Ends the pinch now, for a release decided outside the ratio (the confidence gate, the picture). */
     fun release(why: String) {
         pinched = false
+        dragging = false
         streak = 0
         rising = 0
         hardStreak = 0
@@ -155,6 +165,7 @@ class PinchDetector(
 
     fun reset() {
         pinched = false
+        dragging = false
         streak = 0
         rising = 0
         hardStreak = 0

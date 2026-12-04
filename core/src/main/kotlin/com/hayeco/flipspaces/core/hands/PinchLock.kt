@@ -150,9 +150,20 @@ data class PinchLockSettings(
      * fingers clearly touching (ratio at or below [movingPressRatio]), so an open hand sweeping
      * past, whose ratio dips for a frame, never clicks, while Mike's deliberate pinches during a
      * sweep (0.3.5's pinches 10 and 14, which bottom at 0.15 and 0.19) still become drags.
+     *
+     * handjitter12 (4 December 2026): 60, was 40. Mike's pinches to start a swipe scroll close while the hand already
+     * moves: in his handjitter11 log 8 of 12 unpressed closings were refused at 41 to 53 deg/s with ratios 0.25 to
+     * 0.40 (one at 115), the hand moving sideways. Above [movingAlwaysDegPerS] nothing presses still, and a hand
+     * moving mainly down keeps 40 ([fallingMaxDegPerS]).
      */
-    val pressMaxDegPerS: Float = 40f,
+    val pressMaxDegPerS: Float = 60f,
     val movingPressRatio: Float = 0.22f,
+    /**
+     * handjitter12: the velocity gate's limit for a hand moving mainly down (more down than sideways), 0.5.16 to
+     * handjitter11's 40 deg/s: 0.5.16's false presses 3 and 31 were hands dropping out of the picture at 48 to 50 deg/s
+     * as the fingers curled to 0.30 and 0.37 (FalsePress0516Test). Null uses [pressMaxDegPerS] in every direction.
+     */
+    val fallingMaxDegPerS: Float? = 40f,
     /**
      * The lock's "stable" and "held" press rules press a pinch that stops short of the press
      * threshold, but now only within this much above it (0.5.10 allowed up to 0.45 and 0.52,
@@ -432,7 +443,11 @@ object PressGate {
         lowBand: Boolean = false,
         /** 0.5.19: why the glasses are not on a head ([PhoneHandling.notWorn]), or null. */
         notWorn: String? = null,
-    ): String? = when {
+        /** handjitter12: the hand moves mainly down ([PinchLockSettings.fallingMaxDegPerS]). */
+        falling: Boolean = false,
+    ): String? {
+        val maxDegPerS = if (falling) s.fallingMaxDegPerS?.let { minOf(it, s.pressMaxDegPerS) } ?: s.pressMaxDegPerS else s.pressMaxDegPerS
+        return when {
         score < minScore -> "hand score %.2f below %.2f".fmt(score, minScore)
         notWorn != null -> "not worn: $notWorn"
         phoneHandled != null -> "phone in hand: $phoneHandled"
@@ -451,14 +466,15 @@ object PressGate {
             )
         sinceBadFrameMs != null && sinceBadFrameMs < s.badFrameQuietMs ->
             "bad frame %d ms ago (no press within %d ms of a not ready or skipped frame)".fmt(sinceBadFrameMs, s.badFrameQuietMs)
-        speedDegPerS > s.pressMaxDegPerS && (ratio > s.movingPressRatio || speedDegPerS > s.movingAlwaysDegPerS) ->
-            "hand moving %.0f deg/s (over %.0f needs a ratio of %.2f, it is %.2f; over %.0f nothing presses)".fmt(
-                speedDegPerS, s.pressMaxDegPerS, s.movingPressRatio, ratio, s.movingAlwaysDegPerS.coerceAtMost(9999f),
+        speedDegPerS > maxDegPerS && (ratio > s.movingPressRatio || speedDegPerS > s.movingAlwaysDegPerS) ->
+            "hand moving %.0f deg/s%s (over %.0f needs a ratio of %.2f, it is %.2f; over %.0f nothing presses)".fmt(
+                speedDegPerS, if (falling) " down" else "", maxDegPerS, s.movingPressRatio, ratio, s.movingAlwaysDegPerS.coerceAtMost(9999f),
             )
         needHold && (belowMs ?: -1L) < s.pressHoldMs && (s.pressHoldFrames <= 0 || framesBelow < s.pressHoldFrames) ->
             "held below %.2f for %d ms of %d".fmt(pressRatio, maxOf(belowMs ?: 0L, 0L), s.pressHoldMs) +
                 (if (s.pressHoldFrames > 0) ", %d frame%s of %d".fmt(framesBelow, if (framesBelow == 1) "" else "s", s.pressHoldFrames) else "")
         else -> null
+        }
     }
 
     /** 0.5.16: the refusal's kind for the hand numbers' tally: "hand score", "no real closing", "hand moving", "held below". */

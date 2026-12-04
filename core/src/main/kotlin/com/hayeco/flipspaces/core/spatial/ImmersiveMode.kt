@@ -28,6 +28,9 @@ class ImmersiveMode {
 
     val active: Boolean get() = phase != Phase.IDLE
 
+    /** 1.6.63: the movie screen's curve while active (for the log), else null. */
+    val cinemaCurve: Float? get() = cinema?.curve
+
     /** Enters with [heroId]'s window from [layout], the cinema in front of [gazeYaw], [gazePitch]. False if it is not there. */
     fun enter(layout: SpaceLayout, heroId: Int, gazeYaw: Float, gazePitch: Float, nowMs: Long, viewWDeg: Float = VIEW_W_DEG, viewHDeg: Float = VIEW_H_DEG, fixedView: Boolean = false): Boolean {
         val hero = layout.panel(heroId) ?: return false
@@ -108,6 +111,22 @@ class ImmersiveMode {
         }
     }
 
+    /**
+     * 1.6.63: [layout] as it is to be saved. While Immersive runs, each window it moves is saved where it was before
+     * (the movie's own place, size and curve; the others at their own distance), so a Space that ends in Immersive opens
+     * as it was before it, with the window's own curve, not the cinema's. Only the place, size and curve are taken back;
+     * anything else changed meanwhile is kept. Idle, [layout] itself.
+     */
+    fun home(layout: SpaceLayout): SpaceLayout {
+        if (!active) return layout
+        var l = layout
+        for (p in layout.panels) {
+            val o = from[p.id] ?: continue
+            l = l.replace(p.copy(yawDeg = o.yawDeg, pitchDeg = o.pitchDeg, distanceM = o.distanceM, widthDeg = o.widthDeg, heightDeg = o.heightDeg, curve = o.curve))
+        }
+        return l
+    }
+
     /** A window that takes no presses now: the others while entering, on, and until they have mostly faded back in. */
     fun hidden(id: Int, nowMs: Long): Boolean = active && id != heroId && alpha(id, nowMs) < 0.5f
 
@@ -138,12 +157,32 @@ class ImmersiveMode {
         const val STAGGER_MS = 60L
 
         /**
-         * The cinema screen for [p]: in front of the gaze, nearly level, as big as fits in [FIT] of a [viewWDeg] by [viewHDeg] view,
-         * its shape kept. With [fixedView] (Steady mode) looking up or down shows no more, so it is centred on the view and
-         * fits with the buttons above and below it.
+         * 1.6.63 (Mike: Immersive made the window bigger but did not curve it): the cinema screen's curve ([SpacePanel.curve]),
+         * half of [PanelCurve.MAX], the Curve key's middle step (50 %). At the cinema's 5 m a curve of 1 or under hardly
+         * shows (its axis at or behind the head, 0.5.36); at this one the axis is 1 m in front, so the screen's sides come
+         * about half a metre nearer and its top and bottom edges bow as a curved cinema screen's do. Leaving puts the
+         * window's own curve back. A first choice, untested on the glasses.
          */
-        fun cinema(p: SpacePanel, gazeYaw: Float, gazePitch: Float, viewWDeg: Float = VIEW_W_DEG, viewHDeg: Float = VIEW_H_DEG, fixedView: Boolean = false): SpacePanel {
-            val shapeAspect = p.heightM / p.widthM.coerceAtLeast(1e-3f)
+        const val CINEMA_CURVE = 0.5f * PanelCurve.MAX
+
+        /**
+         * 1.6.63: how far past the height it is fitted to ([FIT], or Steady mode's [SteadyArrange.HEIGHT_FIT]) a curved
+         * screen's sides may reach. They are its tallest part, being nearer: up to 0.96 of the view (0.96 was where Mike
+         * had to turn his head a little to see the edges, 1.6.1). Where the cinema's curve would take them further, the
+         * curve is lessened until they fit, so the screen keeps its size.
+         */
+        const val CORNER_ROOM = 0.96f / FIT
+
+        /**
+         * The cinema screen for [p]: in front of the gaze, nearly level, as big as fits in [FIT] of a [viewWDeg] by [viewHDeg] view,
+         * its shape kept, curved by [curve] (1.6.63). With [fixedView] (Steady mode) looking up or down shows no more, so it is
+         * centred on the view and fits with the buttons above and below it.
+         */
+        fun cinema(p: SpacePanel, gazeYaw: Float, gazePitch: Float, viewWDeg: Float = VIEW_W_DEG, viewHDeg: Float = VIEW_H_DEG, fixedView: Boolean = false, curve: Float = CINEMA_CURVE): SpacePanel {
+            // 1.6.63: the shape along the window's surface (the app's own picture's, [PanelDisplaySize.aspect]), which is
+            // the flat shape for a flat window as before. A curved screen keeps it along its arc, so a 16:9 video is still
+            // 16:9 on the curve and Fit video has nothing to reshape when Immersive's motion ends.
+            val shapeAspect = 1f / PanelDisplaySize.aspect(p).coerceAtLeast(1e-3f)
             val d = CINEMA_M
             // 1.6.0 (GitHub #118: Immersive left much of the view empty for a tall YouTube window): a window whose shape is
             // far from the view's (more than [RESHAPE_RATIO] either way) takes the view's shape, so the app lays itself out
@@ -151,31 +190,80 @@ class ImmersiveMode {
             // mode, whose shape is the ultrawide row's.
             val viewAspect = kotlin.math.tan(viewHDeg * DEG / 2f) / kotlin.math.tan(viewWDeg * DEG / 2f)
             val ratio = shapeAspect / viewAspect.coerceAtLeast(1e-3f)
-            val aspect = if (!fixedView && (ratio > RESHAPE_RATIO || ratio < 1f / RESHAPE_RATIO)) viewAspect else shapeAspect
+            val reshape = !fixedView && (ratio > RESHAPE_RATIO || ratio < 1f / RESHAPE_RATIO)
+            val aspect = if (reshape) viewAspect else shapeAspect
             // 1.6.1: at the window's own height, not the head's tilt while pressing the button below it (the One Pro's log: pressed
             // looking down at pitch -25, so the screen sat low and left room above). Lying back, the window is up there too.
             val pitch = if (fixedView) gazePitch else p.pitchDeg
             fun metres(deg: Float) = 2f * d * kotlin.math.tan(deg * DEG / 2f)
-            fun fitted(roomM: Float): SpacePanel {
-                var wM = metres(FIT * viewWDeg)
-                if (wM * aspect > roomM) wM = roomM / aspect
-                val (wDeg, hDeg) = PadWindowMath.anglesKeepingShape(wM, wM * aspect, d)
-                return p.copy(yawDeg = wrapDegrees(gazeYaw), pitchDeg = pitch, distanceM = d, widthDeg = wDeg, heightDeg = hDeg)
+            fun at(wM: Float, hM: Float, c: Float): SpacePanel {
+                val (wDeg, hDeg) = PadWindowMath.anglesKeepingShape(wM, hM, d)
+                return p.copy(yawDeg = wrapDegrees(gazeYaw), pitchDeg = pitch, distanceM = d, widthDeg = wDeg, heightDeg = hDeg, curve = c)
             }
-            val room = metres((if (fixedView) SteadyArrange.HEIGHT_FIT else FIT) * viewHDeg)
-            var c = fitted(room)
-            // Twice: the buttons' share grows a little as the window shrinks.
-            if (fixedView) repeat(2) { c = fitted(room / (1f + WindowControls.aboveShare(c) + WindowControls.belowShare(c))) }
-            return c
+            // The height for [wM] metres across (flat): the view's shape as seen (reshaped), else the window's own along its arc.
+            fun heightFor(wM: Float, c: Float): Float =
+                if (reshape || c <= PanelCurve.FLAT_EPS) wM * aspect
+                else PanelCurve.arcWidthM(p.copy(distanceM = d, widthDeg = PadWindowMath.angleFor(wM, d), curve = c)) * aspect
+            fun fitted(roomM: Float, c: Float): SpacePanel {
+                var wM = metres(FIT * viewWDeg)
+                if (heightFor(wM, c) > roomM) {
+                    wM = if (reshape || c <= PanelCurve.FLAT_EPS) roomM / aspect else solve(0f, wM) { heightFor(it, c) >= roomM }
+                }
+                return at(wM, heightFor(wM, c), c)
+            }
+            val share = if (fixedView) SteadyArrange.HEIGHT_FIT else FIT
+            val room = metres(share * viewHDeg)
+            fun fit(c: Float): SpacePanel {
+                var s = fitted(room, c)
+                // Twice: the buttons' share grows a little as the window shrinks.
+                if (fixedView) repeat(2) { s = fitted(room / (1f + WindowControls.aboveShare(s) + WindowControls.belowShare(s)), c) }
+                return s
+            }
+            // 1.6.63: the sides' height, against [CORNER_ROOM] past the share fitted to.
+            val want = curve.coerceIn(0f, PanelCurve.MAX)
+            val best = fit(want)
+            if (want <= PanelCurve.FLAT_EPS) return best
+            // Never stricter than the flat screen itself (a tall window in Steady mode can pass it with its buttons, flat).
+            val cornerLimit = maxOf(kotlin.math.tan(minOf(1f, share * CORNER_ROOM) * viewHDeg * DEG / 2f), cornerTan(fit(0f), fixedView))
+            fun fits(s: SpacePanel) = cornerTan(s, fixedView) <= cornerLimit * (1f + 1e-4f)
+            if (fits(best)) return best
+            // The strongest curve whose sides still fit (flat always does: its sides are the centre's height).
+            var lo = 0f
+            var hi = want
+            repeat(20) { val m = (lo + hi) / 2f; if (fits(fit(m))) lo = m else hi = m }
+            return fit(if (lo <= PanelCurve.FLAT_EPS) 0f else lo)
         }
 
-        /** [a] to [b] at [k]: direction the short way round, distance and size eased together. */
+        /**
+         * 1.6.63: how tall a window's sides are seen from the head, the tangent of half their height (the buttons above and
+         * below too with [withButtons]): the height at the side's depth along the window's own direction. A curved window's
+         * sides are nearer, so taller than its centre; a flat window's are as tall.
+         */
+        fun cornerTan(p: SpacePanel, withButtons: Boolean = false): Float {
+            val depth = (PanelCurve.point(p, 0.5f, 0f) dot p.centreDir).coerceAtLeast(1e-3f)
+            val extent = if (withButtons) 1f + WindowControls.aboveShare(p) + WindowControls.belowShare(p) else 1f
+            return p.heightM * extent / 2f / depth
+        }
+
+        /** The first value in [from]..[to] where [reached] turns true (monotonic), by bisection. */
+        private fun solve(from: Float, to: Float, reached: (Float) -> Boolean): Float {
+            var a = from
+            var b = to
+            repeat(40) {
+                val m = (a + b) / 2f
+                if (reached(m)) b = m else a = m
+            }
+            return b
+        }
+
+        /** [a] to [b] at [k]: direction the short way round, distance, size and (1.6.63) curve eased together. */
         fun blend(a: SpacePanel, b: SpacePanel, k: Float): SpacePanel = a.copy(
             yawDeg = wrapDegrees(a.yawDeg + wrapDegrees(b.yawDeg - a.yawDeg) * k),
             pitchDeg = a.pitchDeg + (b.pitchDeg - a.pitchDeg) * k,
             distanceM = a.distanceM + (b.distanceM - a.distanceM) * k,
             widthDeg = a.widthDeg + (b.widthDeg - a.widthDeg) * k,
             heightDeg = a.heightDeg + (b.heightDeg - a.heightDeg) * k,
+            curve = if (k >= 1f) b.curve else a.curve + (b.curve - a.curve) * k,
         )
 
         /** Cubic ease in and out (a smooth start and landing, no overshoot). */

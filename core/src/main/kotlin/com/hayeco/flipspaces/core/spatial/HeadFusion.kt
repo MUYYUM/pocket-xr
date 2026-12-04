@@ -289,6 +289,15 @@ data class FusionSettings(
      */
     val gravityAfterGate: Boolean = true,
     /**
+     * 1.6.33 (Crr66, VITURE Luma: "sometimes the launcher (or space) is rotated like 45 degree when I open it"): a Space
+     * started with the head moving (looking down at the phone) passed neither the start gate nor its fallback for 30 s,
+     * and all that time the view kept the tilt of the very first sample (roll -41 to -61 deg against gravity's 0).
+     * Once [startFallbackS] has gone by with no window to align from, gravity pulls roll and pitch with this gain while
+     * its averaged size and change are within [gravityWide] of 9.81 (no reference size taken, no bias learned), until
+     * the gate passes. 0 is 1.6.32.
+     */
+    val preGateKp: Float = 0.5f,
+    /**
      * 0.5.15: the IMU to display mounting rotation, as the roll and pitch
      * (degrees) the IMU's gravity reads while the display is level ([LevelCalibration]). 0 is the
      * identity, all 0.5.14 had.
@@ -1023,6 +1032,15 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
             tierCounts[3]++
             fullForS = 0f
             slideKp(0f, dt)
+            // 1.6.33: no window to align from yet, so a gentle pull keeps the view near level meanwhile ([FusionSettings.preGateKp]).
+            if (s.preGateKp > 0f && runS >= s.startFallbackS) {
+                val off = abs(gn - StartGate.GRAVITY) / StartGate.GRAVITY
+                val change = HeadMath.distance(shortW, gw) / StartGate.GRAVITY
+                if (off <= s.gravityWide && change <= s.gravityWide) {
+                    preGatePulled++
+                    return gravityError(HeadMath.rotateByConjugate(q, gw), gn) * s.preGateKp
+                }
+            }
             return Vec3.ZERO
         }
         // Back in the head's axes for the tilt error.
@@ -1104,6 +1122,10 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         }
         return pull
     }
+
+    /** 1.6.33: samples pulled toward gravity before the start gate passed ([FusionSettings.preGateKp]). */
+    var preGatePulled = 0L
+        private set
 
     /** 0.5.18: the gravity pull in use, sliding toward its tier's value ([FusionSettings.smoothWeights]). */
     private var kpApplied = 0f
@@ -1849,7 +1871,8 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
             startGate.passedMean.length, startGate.passedGyroPeakToPeak, startGate.passedAccelSpread * 100,
         )
     } else {
-        String.format(java.util.Locale.ROOT, "start gate: not passed yet, %d windows tried (%s)", startGate.windowsTried, startGate.lastRefusal ?: "first window not full")
+        String.format(java.util.Locale.ROOT, "start gate: not passed yet, %d windows tried (%s)%s", startGate.windowsTried, startGate.lastRefusal ?: "first window not full",
+            if (preGatePulled > 0) "; meanwhile gravity pulled roll and pitch gently on $preGatePulled samples (1.6.33)" else "")
     }
 
     /** Measured up versus the up the current estimate expects, both in the body frame. */
@@ -1983,22 +2006,40 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         val d = displayQ()
         val look = Angles.of(d.forward)
         // 1.2.13: the head's pitch is straight ahead too when tilted past the threshold ([FusionSettings.recentreFollowsTilt]).
-        val pitch = recentrePitch(look.pitchDeg)
+        var pitch = recentrePitch(look.pitchDeg)
         // Looking nearly straight up or down, the forward's heading is noise: the head's right side gives it instead.
         val side = Vec3.UP cross d.rotate(Vec3.RIGHT)
-        val yaw = if (kotlin.math.abs(look.pitchDeg) < NEAR_VERTICAL_DEG || side.length < 0.2f) look.yawDeg else Angles.of(side).yawDeg
-        reference = Quat.fromYawPitch(yaw, pitch).conjugate().normalized()
+        val bySide = kotlin.math.abs(look.pitchDeg) >= NEAR_VERTICAL_DEG && side.length >= 0.2f
+        val yaw = if (!bySide) look.yawDeg else Angles.of(side).yawDeg
+        // 1.6.32: on the side's heading the pitch is measured from it, so a head tipped just past straight up reads
+        // over 90 deg (the forward's own pitch, under 90, put the windows that much below the view).
+        if (bySide && pitch != 0f) {
+            val f = d.forward
+            val h = side.normalized()
+            pitch = Math.toDegrees(kotlin.math.atan2(f.y, f.x * h.x + f.z * h.z).toDouble()).toFloat()
+        }
+        // 1.6.32 (Zen's Afterglow, RayNeo GT, head on a pillow: "turns everything 180 degrees unless I'm looking slight
+        // down"): with the head tipped back past straight up, its crown points down behind it, and a straight ahead with
+        // no roll put the windows upside down (his recentres there took roll -165 deg). The straight ahead is then turned
+        // half a turn about the view, so the windows' top stays at the crown.
+        var straight = Quat.fromYawPitch(yaw, pitch)
+        val flipped = (d.rotate(Vec3.UP) dot straight.rotate(Vec3.UP)) < 0f
+        if (flipped) straight = straight * Quat.axisAngle(Vec3.FORWARD, Math.PI.toFloat())
+        reference = straight.conjugate().normalized()
         recentrePitchDeg = pitch
+        recentreFlipped = flipped
+        recentreTilt = tiltOf(pitch, flipped)
         recentres++
         return String.format(
             java.util.Locale.ROOT,
-            "recentre %d: forward is now yaw %.1f deg, %s; %s",
+            "recentre %d: forward is now yaw %.1f deg, %s%s; %s",
             recentres, yaw,
             when {
                 pitch != 0f -> "pitch %.1f deg (recenter follows head tilt)".format(java.util.Locale.ROOT, pitch)
                 !settings.recentreFollowsTilt -> "the horizon (head pitch %.1f deg; recenter follows head tilt off)".format(java.util.Locale.ROOT, look.pitchDeg)
                 else -> "the horizon (head pitch %.1f deg, within %.0f deg of level)".format(java.util.Locale.ROOT, look.pitchDeg, settings.recentreTiltMinDeg)
             },
+            if (flipped) ", turned half a turn (head tipped back past straight up)" else "",
             if (levelled) {
                 "roll and pitch relevelled from the %.1f s gravity mean: roll %.2f to %.2f deg, pitch %.2f to %.2f deg".format(
                     java.util.Locale.ROOT, settings.accelMeanS, before.third, after.third, before.second, after.second,
@@ -2021,9 +2062,27 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
     var recentres = 0
         private set
 
+    /** 1.6.32: whether the last recentre turned straight ahead half a turn, the head tipped back past straight up. */
+    var recentreFlipped = false
+        private set
+
     /** 1.2.13: the pitch the last recentre took as straight ahead (degrees, up positive); 0 on the horizon. */
     var recentrePitchDeg = 0f
         private set
+
+    /**
+     * 1.6.41 (Crr66, VITURE Luma XR: the wallpaper's horizon tipped as they turned, and behind them they had to look up to
+     * see it; their recentre was 31.6 degrees below the horizon): the tilt the last recentre gave straight ahead (its
+     * pitch, and the half turn of [recentreFlipped]), on the room's side of [pose]. [pose] turned by it, `recentreTilt *
+     * pose`, is the head against the level room with the recentre's heading: what the wallpaper is drawn with.
+     */
+    var recentreTilt: Quat = Quat.IDENTITY
+        private set
+
+    private fun tiltOf(pitchDeg: Float, flipped: Boolean): Quat {
+        val p = Quat.fromYawPitch(0f, pitchDeg)
+        return if (flipped) (p * Quat.axisAngle(Vec3.FORWARD, Math.PI.toFloat())).normalized() else p
+    }
 
     /** 1.2.13: the pitch a recentre at head pitch [headPitchDeg] makes straight ahead: the head's, or 0 near level or with the switch off. */
     fun recentrePitch(headPitchDeg: Float): Float =
@@ -2115,11 +2174,14 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         stillFor = 0f
         reference = Quat.IDENTITY
         recentrePitchDeg = 0f
+        recentreFlipped = false
+        recentreTilt = Quat.IDENTITY
         gravityNorm = 0f
         samples = 0
         biasLearned = false
         detector.reset()
         runS = 0f
+        preGatePulled = 0L
         biasLearnedAtS = -1f
         startGate.reset()
         settleFromS = 0f

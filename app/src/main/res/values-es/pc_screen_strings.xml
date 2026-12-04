@@ -56,6 +56,7 @@
     <string name="pc_screen_away_install">¿Fuera de casa? Instala Tailscale en este teléfono e inicia sesión con la misma cuenta que el PC. En el PC, ejecuta «Configurar pantallas de PC» y di que sí a usarlo fuera de casa.</string>
     <string name="pc_screen_away_turn_on">¿Fuera de casa? Activa Tailscale en este teléfono (toca «Fuera de casa» abajo) y luego toca «Conectar».</string>
     <string name="pc_screen_away_check_pc">Tailscale está activado. Comprueba que el PC esté encendido y con sesión iniciada en Tailscale con la misma cuenta.</string>
+    <string name="pc_screen_away_slow">¿Va lento fuera de casa? Puede que Tailscale envíe la imagen por sus servidores de relé. Activar UPnP o NAT-PMP en el router de casa suele dar una conexión directa.</string>
     <string name="pc_screen_auto">Auto</string>
     <string name="pc_screen_fps">Fluidez: %1$s</string>
     <string name="pc_screen_quality">Calidad: %1$s</string>
@@ -102,6 +103,10 @@
     <string name="pc_screen_size">Tamaño de pantalla</string>
     <string name="pc_screen_size_window">Ventana</string>
     <string name="pc_screen_size_help">El tamaño con el que tu ordenador crea esta pantalla. Ventana sigue la forma de la ventana. Necesita Pocket XR en el ordenador, o Apollo; los cambios se aplican en la próxima conexión.</string>
+    <string name="pc_screen_which">Pantalla</string>
+    <string name="pc_screen_which_new">Una nueva</string>
+    <string name="pc_screen_which_own">La suya</string>
+    <string name="pc_screen_which_help">Una nueva añade una pantalla a tu ordenador, junto a la suya. La suya muestra la pantalla principal del ordenador, tal como es (Windows, Mac y Linux). Los cambios se aplican en la próxima conexión.</string>
     <string name="pc_screen_tile_4">Pantalla del PC 4</string>
     <string name="pc_screen_tile_5">Pantalla del PC 5</string>
     <string name="pc_screen_tile_6">Pantalla del PC 6</string>

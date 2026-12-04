@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pocket XR's home on an Android XR device itself, such as the XREAL Aura's puck (XrHomeActivity), and PC screens
+     without glasses on a phone. -->
+<resources>
+    <string name="xr_home_title">Pocket XR on Android XR</string>
+    <string name="xr_home_title_phone">PC screens</string>
+    <string name="xr_home_intro">This device shows the glasses itself, so there is nothing to plug in. Each PC screen opens as its own window. Move and size it like any other.</string>
+    <string name="xr_home_intro_phone">Stream your computer\'s screens without glasses. Each opens full screen on the phone. With glasses plugged in, open them from the Space\'s launcher instead.</string>
+    <string name="xr_home_open_all">Open all PC screens</string>
+    <string name="xr_home_set_up_first">Set up a PC screen</string>
+    <string name="xr_home_pc_screens">PC screens</string>
+    <string name="xr_home_open">Open</string>
+    <string name="xr_home_slot_ready">Paired with %1$s</string>
+    <string name="xr_home_slot_unpaired">%1$s, not paired yet</string>
+    <string name="xr_home_slot_empty">Not set up. Open it to find your computer.</string>
+    <string name="xr_home_computer_title">Your computer</string>
+    <string name="xr_home_computer_help">Your computer needs the free Pocket XR app for it, once: Pocket XR for Windows, for Mac, or for Steam Deck (also Linux with KDE Plasma). Each PC screen streams a screen of its own, and the app makes those screens for you. The tour walks you through it.</string>
+    <string name="xr_home_get_mac">Get it for Mac</string>
+    <string name="xr_home_get_windows">Get it for Windows</string>
+    <string name="xr_home_get_linux">Get it for Linux</string>
+    <string name="xr_home_more">More</string>
+    <string name="xr_home_trackpad_detail">Back to the trackpad.</string>
+    <string name="xr_home_nearby">Computers nearby</string>
+    <string name="xr_home_nearby_none">Looking for computers on this Wi-Fi… Each needs Pocket XR for Mac, the Pocket XR PC helper, Apollo or Sunshine.</string>
+    <string name="xr_home_computer_tap">Tap to show it on a PC screen</string>
+    <string name="xr_home_computer_on_1">On PC screen. Tap to open it.</string>
+    <string name="xr_home_computer_on_n">On PC screen %1$d. Tap to open it.</string>
+    <string name="xr_home_computer_busy">Every screen %1$s offers is in use by another PC screen.</string>
+    <string name="xr_home_all_taken">Every PC screen is set up with another computer. Open one and tap Forget this PC to free it.</string>
+    <string name="home_pc_screens">PC screens</string>
+    <string name="home_pc_screens_detail">Stream your computer\'s screens, with or without glasses.</string>
+    <string name="xr_home_tour">Tour of Pocket XR</string>
+    <string name="xr_home_tour_detail">Set up your computer and learn the windows, step by step.</string>
+    <string name="xr_tour_skip">Skip</string>
+    <string name="xr_tour_back">Back</string>
+    <string name="xr_tour_next">Next</string>
+    <string name="xr_tour_finish">Start</string>
+    <string name="xr_tour_welcome_title">Your computer, in your glasses</string>
+    <string name="xr_tour_welcome_body">Pocket XR shows your computer\'s screens here. Each one is a window of its own that you can place and size anywhere around you. It takes two minutes to set up.</string>
+    <string name="xr_tour_computer_title">Put Pocket XR on your computer</string>
+    <string name="xr_tour_computer_body">Your computer needs the free Pocket XR app for it, once. It lets this device show the computer\'s screens. Which computer is it?</string>
+    <string name="xr_tour_computer_windows">Windows</string>
+    <string name="xr_tour_computer_mac">Mac</string>
+    <string name="xr_tour_computer_linux">Linux or Steam Deck</string>
+    <string name="xr_tour_steps_windows">On the PC, download Pocket XR for Windows, unzip it and open PocketXR. If Windows says it protected your PC, choose More info, then Run anyway. In its control panel, turn on Let my phone stream this PC. When Windows asks about the network, allow private networks.</string>
+    <string name="xr_tour_steps_mac">On the Mac, download Pocket XR for Mac, unzip it, move Pocket XR to Applications and open it. When it asks, allow Pocket XR under Screen Recording and Accessibility in System Settings, Privacy and Security. It shows the Mac to this device by itself.</string>
+    <string name="xr_tour_steps_linux">On the computer, in Desktop Mode on a Steam Deck or KDE Plasma on Wayland, download Pocket XR for Steam Deck and run its install.sh. It shows the computer to this device by itself.</string>
+    <string name="xr_tour_link_on_computer">Open this on the computer</string>
+    <string name="xr_tour_send_link">Send the link</string>
+    <string name="xr_tour_open_link">Open it here</string>
+    <string name="xr_tour_find_title">Find your computer</string>
+    <string name="xr_tour_find_body">With Pocket XR running on the computer and both on the same Wi-Fi, your computer shows up below. Tap it. The first time, the computer asks whether to allow this device: say yes there.</string>
+    <string name="xr_tour_find_looking">Looking for computers… Check Pocket XR is running on the computer and it is on this Wi-Fi.</string>
+    <string name="xr_tour_find_paired">A PC screen is paired with your computer already. You are set.</string>
+    <string name="xr_tour_find_tap">Tap to connect</string>
+    <string name="xr_tour_windows_title">Your PC screens</string>
+    <string name="xr_tour_windows_body">Each PC screen is a window like any other here.</string>
+    <string name="xr_tour_windows_move">Move a window with the bar under it.</string>
+    <string name="xr_tour_windows_size">Drag a corner to make it bigger or smaller. The computer\'s screen changes to the window\'s new shape.</string>
+    <string name="xr_tour_windows_more">More screens: tap another computer, or Open all PC screens on the home. Each needs a screen of its own on the computer, and Pocket XR on the computer makes them.</string>
+    <string name="xr_tour_windows_input">A Bluetooth mouse and keyboard work in a PC screen, and so does copy and paste between the two.</string>
+    <string name="xr_tour_windows_end">Close a PC screen, or unplug the glasses, and the computer\'s session ends with it.</string>
+    <string name="xr_tour_done_title">All set</string>
+    <string name="xr_tour_done_body">Open this tour again from Tour of Pocket XR on the home at any time.</string>
+    <!-- PC VR on an Android XR device: its row on the home, and what shows when it cannot start -->
+    <string name="xr_home_pcvr_detail">Play SteamVR games from your PC in full space.</string>
+    <string name="pcvr_xr_unavailable">PC VR isn\'t in this build of Pocket XR.</string>
+    <string name="pcvr_xr_failed">PC VR could not start: %1$s</string>
+</resources>

@@ -44,7 +44,7 @@ class LaunchDisplay1115Test {
     @Test
     fun twoWindowsOfOneAppTheOnePressedLastGetsIt() {
         val windows = listOf(WindowApp(7, gmail, 1_000), WindowApp(8, gmail, 1_500))
-        assertEquals(listOf(Move(42, gmail, 8)), LaunchDisplay.plan(listOf(PhoneTask(42, gmail)), windows, emptySet(), emptySet(), 1_600))
+        assertEquals(listOf(Move(42, gmail, 8)), LaunchDisplay.plan(listOf(PhoneTask(42, gmail)), windows, emptySet(), emptyMap(), 1_600))
     }
 
     @Test
@@ -60,7 +60,7 @@ class LaunchDisplay1115Test {
         // And that task stays the user's, even after a later press in the window.
         assertTrue(watch.check(listOf(PhoneTask(51, gmail), home), listOf(WindowApp(7, gmail, 20_000)), 20_100).isEmpty())
         // Pocket XR's own screens are never moved.
-        assertTrue(LaunchDisplay.plan(listOf(PhoneTask(60, "com.hayeco.flipspaces")), listOf(WindowApp(7, "com.hayeco.flipspaces", 1_000)), emptySet(), emptySet(), 1_100, "com.hayeco.flipspaces").isEmpty())
+        assertTrue(LaunchDisplay.plan(listOf(PhoneTask(60, "com.hayeco.flipspaces")), listOf(WindowApp(7, "com.hayeco.flipspaces", 1_000)), emptySet(), emptyMap(), 1_100, "com.hayeco.flipspaces").isEmpty())
     }
 
     @Test

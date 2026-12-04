@@ -82,7 +82,17 @@ class GlassesReadyService : Service() {
         )
 
         /** Starts the service; from the background Android may refuse ([GlassesReady.mayBeRefused]), which is logged. */
+        private var xrSkipLogged = false
+
         fun start(context: Context, from: GlassesReady.From) {
+            // Unreleased (Mike's Aura puck, 29 Nov 2026): on Android XR the system owns the glasses' display (display 2,
+            // "HDMI Screen", XREAL 1 Ultra, 3840x1200), and Pocket XR's plug-in watcher took it for plugged-in glasses.
+            // Nothing there is Pocket XR's to open: no watcher, no ready notification.
+            if (XrHomeActivity.isAndroidXr(context)) {
+                if (!xrSkipLogged) Log.i(TAG, "glasses ready service not started (${from.name}): Android XR owns the glasses here")
+                xrSkipLogged = true
+                return
+            }
             try {
                 context.startForegroundService(Intent(context, GlassesReadyService::class.java))
             } catch (e: RuntimeException) {

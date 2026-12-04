@@ -20,13 +20,14 @@ class VitureGen1Default1620Test {
     }
 
     @Test fun otherVitureModelsStayOff() {
-        assertFalse(VitureDevices.headTrackingByDefault(0x1301))
+        // 1.6.63: 0x1015 (the Lite), as the Pro 2 (0x1301) is on by default now.
+        assertFalse(VitureDevices.headTrackingByDefault(0x1015))
         assertFalse(VitureDevices.headTrackingByDefault(null))
     }
 
     @Test fun aSavedChoiceWinsOnTheFirstGenerationToo() {
         assertFalse(VitureDevices.headTrackingOn(false, 0x101D))
-        assertTrue(VitureDevices.headTrackingOn(true, 0x1301))
+        assertTrue(VitureDevices.headTrackingOn(true, 0x1015))
     }
 
     /**

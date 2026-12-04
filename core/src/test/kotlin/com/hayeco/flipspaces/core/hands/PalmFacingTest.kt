@@ -44,6 +44,21 @@ class PalmFacingTest {
         assertFalse(PalmFacing.towardCamera(side.copy(rightHand = false)))
     }
 
+    /** 3 December 2026 (MrPopkorn: pinches flicked between the windows and the launcher): flipped sides swap, edge on stays out. */
+    @Test
+    fun theFlippedSideSwapsHandsButAnEdgeOnHandStillDoesNotCount() {
+        assertFalse(PalmFacing.towardCamera(palm(right = true), flipped = true))
+        assertTrue(PalmFacing.towardCamera(palm(right = false), flipped = true))
+        assertTrue(PalmFacing.towardCamera(palm(right = true, mirrored = true), flipped = true))
+        val h = palm(right = true)
+        val p = h.landmarks.toMutableList()
+        p[HandFrame.INDEX_MCP] = Landmark(0.5f, 0.6f)
+        p[HandFrame.PINKY_MCP] = Landmark(0.505f, 0.62f)
+        val side = h.copy(landmarks = p)
+        assertFalse(PalmFacing.towardCamera(side, flipped = true))
+        assertFalse(PalmFacing.towardCamera(side.copy(rightHand = false), flipped = true))
+    }
+
     private fun recognizer(mustFace: Boolean = true) =
         HandGestureRecognizer(1920, 1080, AirBox(0f, 0f, 1f, 1f), PinchDetector(enterFrames = 1, exitFrames = 1), palmMustFaceCamera = mustFace)
 

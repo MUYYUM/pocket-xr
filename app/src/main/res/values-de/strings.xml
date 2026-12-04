@@ -66,7 +66,7 @@
     <string name="space_task_bluetooth_access">Bluetooth-Zugriff</string>
     <string name="space_fit_video_on">Video anpassen: 16:9, Handy-Layout</string>
     <string name="space_fit_video_off">Video anpassen aus</string>
-    <string name="space_lock_screens_on">Bildschirme sperren ist an</string>
+    <string name="space_lock_screens_on">Fenster fixieren ist an</string>
     <string name="space_shape">Format %1$s</string>
     <string name="space_pick_app_for">App für %1$s wählen</string>
     <string name="space_too_many_pinned">Zu viele Apps angeheftet</string>
@@ -228,6 +228,15 @@
     <string name="pad_glasses_check_subtitle">Die Einstellungen, die deine Brille braucht, und ein 10-Sekunden-Check</string>
     <string name="pad_glasses_display">Brillendisplay: %1$s</string>
     <string name="pad_how_to_use">So nutzt du das Trackpad</string>
+    <string name="pad_button_guide">Was die Tasten tun</string>
+    <string name="pad_guide_back">Zurück im Fenster, auf das du zeigst</string>
+    <string name="pad_guide_lock">Fenster an ihrem Platz sperren</string>
+    <string name="pad_guide_keyboard">In das Fenster tippen</string>
+    <string name="pad_guide_curve">Das Fenster biegen, auf das du zeigst</string>
+    <string name="pad_guide_recentre">Alles vor dich holen</string>
+    <string name="pad_guide_home">Launcher öffnen; gedrückt halten holt den Punkt zurück</string>
+    <string name="pad_guide_pad">Wischen bewegt den Punkt, Tippen klickt</string>
+    <string name="pad_guide_got_it">Verstanden</string>
     <string name="pad_backup_settings">Einstellungen in Datei sichern</string>
     <string name="pad_backup_settings_subtitle">Deine Layouts, Brillen- und Trackpad-Einstellungen, für die Google Play-Version oder ein neues Handy</string>
     <string name="pad_restore_settings">Einstellungen aus Datei wiederherstellen</string>
@@ -248,6 +257,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s (%2$s, daher nicht möglich)</string>
     <string name="pad_new_windows_curve_flat">Krümmung neuer Fenster: flach</string>
     <string name="pad_new_windows_curve_percent">Krümmung neuer Fenster: %1$d %%</string>
+    <string name="pad_new_windows_size">Größe neuer Fenster: %1$d %%</string>
+    <string name="pad_new_windows_distance">Abstand neuer Fenster: %1$s m</string>
+    <string name="pad_smaller">Kleiner</string>
+    <string name="pad_bigger">Größer</string>
     <string name="pad_curve_flat">Flach</string>
     <string name="pad_curve_strong">Stark</string>
     <string name="pad_slow">Langsam</string>
@@ -341,8 +354,8 @@
     <string name="pad_warp_with_lsr">Warp mit LSR: gilt beim nächsten Einschalten.</string>
     <string name="pad_warp_resumes">Warp schaltet sich nach einem Aussetzer wieder ein.</string>
     <string name="pad_warp_pauses">Warp pausiert beim ersten Aussetzer.</string>
-    <string name="pad_screens_locked">Bildschirme gesperrt</string>
-    <string name="pad_screens_unlocked">Bildschirme entsperrt</string>
+    <string name="pad_screens_locked">Fenster fixiert</string>
+    <string name="pad_screens_unlocked">Fenster wieder beweglich</string>
     <string name="pad_open_windows_first">Öffne zuerst ein paar Fenster.</string>
     <string name="pad_preset_saved">Als %1$s gespeichert.</string>
     <string name="pad_rename_preset">Preset umbenennen</string>
@@ -942,7 +955,7 @@
     <string name="core_pocket_mode_subtitle">Ein schwarzer, gesperrter Handybildschirm. Die Brille läuft weiter. Halte das Schloss, um ihn zu verlassen.</string>
     <string name="core_menu_this_window">Dieses Fenster</string>
     <string name="core_menu_space">Space</string>
-    <string name="core_menu_space_summary">Bildschirme sperren, Anordnen, Presets</string>
+    <string name="core_menu_space_summary">Fenster fixieren, Anordnen, Presets</string>
     <string name="core_menu_trackpad">Trackpad und Steuerung</string>
     <string name="core_menu_trackpad_summary">Tempo, Scrollen, Cursor, Gamecontroller</string>
     <string name="core_menu_windows_glasses">Fenster und Brille</string>
@@ -1089,17 +1102,19 @@
     <string name="spatial_view_turn_on_3d">Schalte den 3D-Modus der Brille ein (Full SBS) für 3D</string>
     <string name="spatial_view_turn_off_3d">Schalte den 3D-Modus der Brille aus für 2D mit 120 Hz</string>
     <string name="spatial_depth_glasses_menu">Schalte zuerst 3D im Menü deiner Brille ein</string>
+    <string name="spatial_depth_glasses_button">Wechsle zwischen 2D und 3D an der Brille selbst</string>
     <string name="spatial_steady_turn_on_6dof">Steady-Modus in 6DoF: schalte 6DoF im Menü deiner Brille ein (Spatial Display), damit der Bildschirm beim Bewegen an seinem Platz bleibt</string>
+    <string name="spatial_steady_not_kept">Steady-Modus ist aus: Diese Brille startet neu, wenn Ultrawide eingeschaltet wird, und kommt ohne Ultrawide zurück</string>
     <string name="spatial_steady_turn_off_6dof">Steady-Modus ist aus: schalte 6DoF im Menü deiner Brille wieder aus und nutze Follow mit Stabilizer aus</string>
-    <string name="spatial_lock_label">Bildschirme sperren</string>
-    <string name="spatial_lock_short">Sperren</string>
-    <string name="spatial_lock_short_on">Gesperrt</string>
-    <string name="spatial_lock_notice">Bildschirme sind gesperrt. Entsperre sie mit der Taste „Sperren“ oder im Menü.</string>
+    <string name="spatial_lock_label">Fenster fixieren</string>
+    <string name="spatial_lock_short">Fixieren</string>
+    <string name="spatial_lock_short_on">Fixiert</string>
+    <string name="spatial_lock_notice">Die Fenster sind fixiert. Löse sie mit der Taste „Fixieren“ oder im Menü.</string>
     <string name="spatial_lock_subtitle">Fenster bleiben, wo sie sind. Klicken, Scrollen und Tippen gehen weiter.</string>
-    <string name="spatial_lock_row_on">Bildschirme sperren: AN</string>
-    <string name="spatial_lock_row_off">Bildschirme sperren: AUS</string>
-    <string name="spatial_lock_description_on">Bildschirme sperren, an. Fenster lassen sich nicht verschieben oder in der Größe ändern. Zum Entsperren tippen.</string>
-    <string name="spatial_lock_description_off">Bildschirme sperren, aus. Tippen, um jedes Fenster an seinem Platz zu sperren.</string>
+    <string name="spatial_lock_row_on">Fenster fixieren: AN</string>
+    <string name="spatial_lock_row_off">Fenster fixieren: AUS</string>
+    <string name="spatial_lock_description_on">Fenster fixieren, an. Fenster lassen sich nicht verschieben oder in der Größe ändern. Zum Lösen tippen.</string>
+    <string name="spatial_lock_description_off">Fenster fixieren, aus. Tippen, um jedes Fenster an seinem Platz zu fixieren.</string>
     <string name="spatial_level_not_a_number">der Messwert ist keine Zahl</string>
     <string name="spatial_level_roll_too_much">Roll %1$.1f Grad ist mehr als %2$.0f</string>
     <string name="spatial_level_pitch_too_much">Pitch %1$.1f Grad ist mehr als %2$.0f</string>
@@ -1152,6 +1167,8 @@
     <string name="spatial_card_cancel">Abbrechen</string>
     <string name="spatial_card_back_would_close_line">Zurück würde %1$s schließen.</string>
     <string name="spatial_card_back_would_close">Zurück würde %1$s schließen</string>
+    <string name="spatial_card_back_might_close">Zurück könnte %1$s schließen</string>
+    <string name="spatial_card_back_question_cancel">In der App zurückgehen, dieses Fenster schließen oder abbrechen?</string>
     <string name="spatial_card_back_anyway_question">Trotzdem zurück oder dieses Fenster schließen?</string>
     <string name="spatial_card_go_back">Zurück</string>
     <string name="spatial_card_close_window">Fenster schließen</string>
@@ -1318,4 +1335,14 @@
     <string name="home_max_windows">Fenster im Space: %1$d</string>
     <string name="home_max_windows_detail">Wie viele Fenster gleichzeitig offen sein können, PC-Bildschirme eingeschlossen. Mehr Fenster brauchen mehr Leistung deines Handys, und jeder PC-Bildschirm ist ein Video, das dein Handy dekodiert.</string>
     <string name="space_problem_panel_limit">Maximal %1$d Fenster; schließ zuerst eins oder erhöhe „Fenster im Space“ in den Einstellungen auf dem Handy.</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s braucht das Pocket XR Add-on zum Klicken</string>
+    <string name="space_check_phone_tap">Schau aufs Handy und tippe auf %1$s</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s läuft im Vollbild, und der Zeiger des Pocket XR Add-ons ist aus. Das Add-on stammt aus einer Datei, nicht aus einem App-Store, deshalb fragt Android einmal nach. Wenn der App der Zugriff verweigert wurde, tippe auf App-Info, dann auf das ⋮-Menü, dann auf Eingeschränkte Einstellungen zulassen, dann auf Einrichten. Pocket XR aus Google Play fragt nicht.</string>
+    <string name="sys_addon_app_info">App-Info</string>
+    <string name="home_old_addon_title">Du kannst das alte Pocket XR Add-on entfernen</string>
+    <string name="home_old_addon_message">Pocket XR aus Google Play hat den Zeiger und die Handybenachrichtigungen jetzt eingebaut, die separate App Pocket XR Add-on brauchst du also nicht mehr. Deshalb zeigen die Bedienungshilfen auch einen zweiten, ausgegrauten Pocket XR-Zeiger.\n\nEntfernen öffnet ihre App-Info. Tippe dort auf Deinstallieren.</string>
+    <string name="home_old_addon_remove">Entfernen</string>
+    <string name="home_old_addon_not_now">Nicht jetzt</string>
 </resources>

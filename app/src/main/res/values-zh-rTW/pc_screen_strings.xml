@@ -56,6 +56,7 @@
     <string name="pc_screen_away_install">不在家嗎？請在這支手機上安裝 Tailscale，並用與電腦相同的帳戶登入。在電腦上執行「設定電腦螢幕」，並同意在外使用。</string>
     <string name="pc_screen_away_turn_on">不在家嗎？請在這支手機上開啟 Tailscale（輕觸下方的「外出時」），然後輕觸「連線」。</string>
     <string name="pc_screen_away_check_pc">Tailscale 已開啟。請確認電腦已喚醒，並用同一個帳戶登入了 Tailscale。</string>
+    <string name="pc_screen_away_slow">在外面卡頓？Tailscale 可能正透過它的中繼伺服器傳送畫面。在家裡的路由器上開啟 UPnP 或 NAT-PMP，通常就能直連。</string>
     <string name="pc_screen_auto">自動</string>
     <string name="pc_screen_fps">流暢度：%1$s</string>
     <string name="pc_screen_quality">畫質：%1$s</string>
@@ -102,6 +103,10 @@
     <string name="pc_screen_size">螢幕尺寸</string>
     <string name="pc_screen_size_window">視窗</string>
     <string name="pc_screen_size_help">電腦建立此螢幕的尺寸。視窗跟隨視窗的形狀。需要電腦上的 Pocket XR 或 Apollo；變更在下次連線時生效。</string>
+    <string name="pc_screen_which">螢幕</string>
+    <string name="pc_screen_which_new">新螢幕</string>
+    <string name="pc_screen_which_own">電腦自己的</string>
+    <string name="pc_screen_which_help">新螢幕會為電腦新增一個螢幕，位於它自己的螢幕旁邊。電腦自己的會原樣顯示電腦的主螢幕（Windows、Mac 和 Linux）。變更在下次連線時生效。</string>
     <string name="pc_screen_tile_4">電腦螢幕 4</string>
     <string name="pc_screen_tile_5">電腦螢幕 5</string>
     <string name="pc_screen_tile_6">電腦螢幕 6</string>

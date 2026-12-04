@@ -42,6 +42,16 @@ class PalmSearch(val searchEvery: Int = 4, val dropAfter: Int = 2) {
         return Use.ONE
     }
 
+    /**
+     * handjitter11 (4 December 2026, Mike: "sometimes it doesnt register my pinch when I try to start a swipe scroll
+     * even though the blue circle appears full"): whether a result of [used] with [hands] hands goes to the hand
+     * recognizers. Ask before [result]. A search frame (TWO while [both] is false) that found fewer than two hands is
+     * only a look for the second hand: its hand is found afresh by the palm detector, and in Mike's log it came back
+     * 41 to 45 % bigger or smaller than the followed hand, every fourth frame (98 "hand size jumped" skips in two
+     * minutes). Each one was a bad frame, and with no press within 250 ms of one, 12 of 22 pinches went unpressed.
+     */
+    fun feedsHands(used: Use, hands: Int): Boolean = used == Use.ONE || both || hands >= 2
+
     /** [used]'s result had [hands] hands. True when [both] changed. */
     fun result(used: Use, hands: Int): Boolean {
         val was = both

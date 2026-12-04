@@ -43,4 +43,7 @@
     <string name="core_disclosure_notes_use">It shows them in the glasses, opens a notification\'s app when you press it and dismisses the ones you clear.</string>
     <string name="core_disclosure_notes_without">Without it, everything else in Pocket XR works; the Notifications page stays empty.</string>
     <string name="core_disclosure_it_reads">It reads:</string>
+    <!-- 1.3: Android's Restricted settings for an add-on installed from a file -->
+    <string name="addon_restricted_note">This add-on was installed from a file, not an app store, so Android asks once before it can be turned on. If Android says the app was denied access, tap App info, then the ⋮ menu, then Allow restricted settings, and come back here. Pocket XR from Google Play has this built in and does not ask.</string>
+    <string name="addon_app_info">App info</string>
 </resources>

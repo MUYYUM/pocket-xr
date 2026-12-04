@@ -235,6 +235,15 @@
     <string name="pad_glasses_check_subtitle">Los ajustes que necesitan tus gafas y una comprobación de 10 segundos</string>
     <string name="pad_glasses_display">Pantalla de las gafas: %1$s</string>
     <string name="pad_how_to_use">Cómo usar el panel táctil</string>
+    <string name="pad_button_guide">Qué hace cada botón</string>
+    <string name="pad_guide_back">Atrás en la ventana a la que apuntas</string>
+    <string name="pad_guide_lock">Bloquear las ventanas en su sitio</string>
+    <string name="pad_guide_keyboard">Escribir en la ventana</string>
+    <string name="pad_guide_curve">Curvar la ventana a la que apuntas</string>
+    <string name="pad_guide_recentre">Traer todo delante de ti</string>
+    <string name="pad_guide_home">Abrir el lanzador; mantén pulsado para traer el punto</string>
+    <string name="pad_guide_pad">Desliza para mover el punto, toca para hacer clic</string>
+    <string name="pad_guide_got_it">Entendido</string>
     <string name="pad_backup_settings">Guardar ajustes en un archivo</string>
     <string name="pad_backup_settings_subtitle">Tus diseños y los ajustes de gafas y panel táctil, para pasarlos a la versión de Google Play o a un teléfono nuevo</string>
     <string name="pad_restore_settings">Restaurar ajustes desde un archivo</string>
@@ -255,6 +264,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s (%2$s, así que no puede funcionar)</string>
     <string name="pad_new_windows_curve_flat">Curva de ventanas nuevas: plana</string>
     <string name="pad_new_windows_curve_percent">Curva de ventanas nuevas: %1$d %%</string>
+    <string name="pad_new_windows_size">Tamaño de las ventanas nuevas: %1$d %%</string>
+    <string name="pad_new_windows_distance">Distancia de las ventanas nuevas: %1$s m</string>
+    <string name="pad_smaller">Más pequeñas</string>
+    <string name="pad_bigger">Más grandes</string>
     <string name="pad_curve_flat">Plana</string>
     <string name="pad_curve_strong">Fuerte</string>
     <string name="pad_slow">Lenta</string>
@@ -1099,7 +1112,9 @@
     <string name="spatial_view_turn_on_3d">Activa el modo 3D de las gafas (Full SBS) para ver en 3D</string>
     <string name="spatial_view_turn_off_3d">Desactiva el modo 3D de las gafas para 2D a 120 Hz</string>
     <string name="spatial_depth_glasses_menu">Primero activa el 3D en el menú de tus gafas</string>
+    <string name="spatial_depth_glasses_button">Cambia entre 2D y 3D en las propias gafas</string>
     <string name="spatial_steady_turn_on_6dof">Modo Steady en 6DoF: activa 6DoF en el menú de tus gafas (Spatial Display) para que la pantalla se quede en su sitio al moverte</string>
+    <string name="spatial_steady_not_kept">El modo Steady está desactivado: estas gafas se reinician al activar Ultrawide y vuelven sin él</string>
     <string name="spatial_steady_turn_off_6dof">El modo Steady está desactivado: vuelve a desactivar 6DoF en el menú de tus gafas y usa Follow mode con Stabilizer desactivado</string>
     <string name="spatial_lock_label">Bloquear pantallas</string>
     <string name="spatial_lock_short">Bloquear</string>
@@ -1162,6 +1177,8 @@
     <string name="spatial_card_cancel">Cancelar</string>
     <string name="spatial_card_back_would_close_line">Atrás cerraría %1$s.</string>
     <string name="spatial_card_back_would_close">Atrás cerraría %1$s</string>
+    <string name="spatial_card_back_might_close">Atrás podría cerrar %1$s</string>
+    <string name="spatial_card_back_question_cancel">¿Volver atrás en la app, cerrar esta ventana o cancelar?</string>
     <string name="spatial_card_back_anyway_question">¿Volver atrás de todos modos o cerrar esta ventana?</string>
     <string name="spatial_card_go_back">Volver atrás</string>
     <string name="spatial_card_close_window">Cerrar ventana</string>
@@ -1328,4 +1345,14 @@
     <string name="home_max_windows">Ventanas en el Space: %1$d</string>
     <string name="home_max_windows_detail">Cuántas ventanas pueden estar abiertas a la vez, pantallas del PC incluidas. Más ventanas necesitan más potencia del teléfono, y cada pantalla del PC es un vídeo que el teléfono decodifica.</string>
     <string name="space_problem_panel_limit">El límite es de %1$d ventanas; cierra una primero o sube Ventanas en el Space en los ajustes del teléfono.</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s necesita el complemento Pocket XR para hacer clic</string>
+    <string name="space_check_phone_tap">Mira tu teléfono y toca %1$s</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s se muestra a pantalla completa y el puntero del complemento Pocket XR está desactivado. El complemento vino de un archivo, no de una tienda de aplicaciones, así que Android pregunta una vez. Si dice que se denegó el acceso a la aplicación, toca Información de la aplicación, luego el menú ⋮, luego Permitir ajustes restringidos y después Configurar. Pocket XR de Google Play no pregunta.</string>
+    <string name="sys_addon_app_info">Información de la aplicación</string>
+    <string name="home_old_addon_title">Puedes quitar el antiguo Pocket XR Add-on</string>
+    <string name="home_old_addon_message">Pocket XR de Google Play ya incluye el puntero y las notificaciones del teléfono, así que la app aparte Pocket XR Add-on ya no hace falta. Por eso Accesibilidad muestra un segundo Puntero de Pocket XR en gris.\n\nQuitar abre su información de la app. Toca Desinstalar allí.</string>
+    <string name="home_old_addon_remove">Quitar</string>
+    <string name="home_old_addon_not_now">Ahora no</string>
 </resources>

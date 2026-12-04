@@ -221,6 +221,15 @@
     <string name="pad_glasses_check_subtitle">글래스에 필요한 설정과 10초 확인</string>
     <string name="pad_glasses_display">글래스 디스플레이: %1$s</string>
     <string name="pad_how_to_use">트랙패드 사용법</string>
+    <string name="pad_button_guide">버튼 안내</string>
+    <string name="pad_guide_back">가리키는 창에서 뒤로</string>
+    <string name="pad_guide_lock">창을 제자리에 잠금</string>
+    <string name="pad_guide_keyboard">창에 입력</string>
+    <string name="pad_guide_curve">가리키는 창을 휘기</string>
+    <string name="pad_guide_recentre">모든 것을 눈앞으로</string>
+    <string name="pad_guide_home">런처 열기, 길게 누르면 점이 돌아와요</string>
+    <string name="pad_guide_pad">밀어서 점을 움직이고, 탭해서 클릭</string>
+    <string name="pad_guide_got_it">확인</string>
     <string name="pad_backup_settings">설정을 파일로 저장</string>
     <string name="pad_backup_settings_subtitle">레이아웃, 글래스, 트랙패드 설정을 Google Play 버전이나 새 휴대전화로 옮길 수 있어요</string>
     <string name="pad_restore_settings">파일에서 설정 복원</string>
@@ -241,6 +250,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s (%2$s, 그래서 실행할 수 없어요)</string>
     <string name="pad_new_windows_curve_flat">새 창 곡률: 평면</string>
     <string name="pad_new_windows_curve_percent">새 창 곡률: %1$d %%</string>
+    <string name="pad_new_windows_size">새 창 크기: %1$d %%</string>
+    <string name="pad_new_windows_distance">새 창 거리: %1$s m</string>
+    <string name="pad_smaller">작게</string>
+    <string name="pad_bigger">크게</string>
     <string name="pad_curve_flat">평면</string>
     <string name="pad_curve_strong">강하게</string>
     <string name="pad_slow">느리게</string>
@@ -1079,7 +1092,9 @@
     <string name="spatial_view_turn_on_3d">3D로 보려면 글래스의 3D 모드(Full SBS)를 켜세요</string>
     <string name="spatial_view_turn_off_3d">120 Hz 2D로 보려면 글래스의 3D 모드를 끄세요</string>
     <string name="spatial_depth_glasses_menu">먼저 글래스 메뉴에서 3D를 켜세요</string>
+    <string name="spatial_depth_glasses_button">2D와 3D 전환은 글래스 본체에서 하세요</string>
     <string name="spatial_steady_turn_on_6dof">6DoF Steady 모드: 움직여도 화면이 제자리에 있도록 글래스 메뉴(Spatial Display)에서 6DoF를 켜세요</string>
+    <string name="spatial_steady_not_kept">Steady 모드 꺼짐: 이 안경은 Ultrawide를 켜면 다시 시작되고 Ultrawide 없이 돌아옵니다</string>
     <string name="spatial_steady_turn_off_6dof">Steady 모드 꺼짐: 글래스 메뉴에서 6DoF를 다시 끄고, 스태빌라이저를 끈 팔로우 모드를 사용하세요</string>
     <string name="spatial_lock_label">화면 고정</string>
     <string name="spatial_lock_short">고정</string>
@@ -1142,6 +1157,8 @@
     <string name="spatial_card_cancel">취소</string>
     <string name="spatial_card_back_would_close_line">뒤로 가면 %1$s 앱이 닫혀요.</string>
     <string name="spatial_card_back_would_close">뒤로 가면 %1$s 앱이 닫혀요</string>
+    <string name="spatial_card_back_might_close">뒤로 가면 %1$s이(가) 닫힐 수 있습니다</string>
+    <string name="spatial_card_back_question_cancel">앱에서 뒤로 가기, 이 창 닫기 또는 취소할까요?</string>
     <string name="spatial_card_back_anyway_question">그래도 뒤로 갈까요, 아니면 이 창을 닫을까요?</string>
     <string name="spatial_card_go_back">뒤로 가기</string>
     <string name="spatial_card_close_window">창 닫기</string>
@@ -1308,4 +1325,14 @@
     <string name="home_max_windows">Space 창 개수: %1$d</string>
     <string name="home_max_windows_detail">동시에 열 수 있는 창 수입니다(PC 화면 포함). 창이 많을수록 휴대폰 성능이 더 필요하며, PC 화면은 각각 휴대폰이 디코딩하는 동영상입니다.</string>
     <string name="space_problem_panel_limit">창은 최대 %1$d개입니다. 먼저 하나를 닫거나 휴대폰 설정에서 Space 창 개수를 늘리세요.</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s을(를) 클릭하려면 Pocket XR 애드온이 필요합니다</string>
+    <string name="space_check_phone_tap">휴대폰에서 %1$s을(를) 탭하세요</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s이(가) 전체 화면으로 재생 중이며 Pocket XR 애드온의 포인터가 꺼져 있습니다. 애드온을 앱 스토어가 아닌 파일로 설치해 Android가 한 번 확인합니다. 앱 액세스가 거부되었다고 나오면 앱 정보, ⋮ 메뉴, 제한된 설정 허용 순서로 탭한 뒤 설정을 탭하세요. Google Play의 Pocket XR은 묻지 않습니다.</string>
+    <string name="sys_addon_app_info">앱 정보</string>
+    <string name="home_old_addon_title">이전 Pocket XR Add-on을 삭제할 수 있어요</string>
+    <string name="home_old_addon_message">Google Play의 Pocket XR에 이제 포인터와 휴대전화 알림이 들어 있어서 별도 앱인 Pocket XR Add-on은 더 이상 필요 없어요. 접근성에 회색으로 된 두 번째 Pocket XR 포인터가 보이는 것도 이 때문이에요.\n\n삭제를 누르면 앱 정보가 열려요. 거기서 설치 삭제를 누르세요.</string>
+    <string name="home_old_addon_remove">삭제</string>
+    <string name="home_old_addon_not_now">나중에</string>
 </resources>

@@ -438,6 +438,8 @@ function Enable-Away {
         Say 'Sleep left as it is. Away from home, a sleeping PC can only be woken by something at home that stays on (some routers can do it).'
     }
     Say 'On your phone: install Tailscale from the Play Store and sign in with the same account. Pocket XR finds the PC through it when you are away.'
+    # Tailscale falls back to its relay servers (DERP) when it can't link the two ends directly, and the picture lags.
+    Say "If the picture lags away from home, Tailscale may be going through its relay servers. Run ""tailscale ping <your phone's Tailscale name>"" here: ""via DERP"" means relayed. Turning on UPnP or NAT-PMP on your home router usually gives a direct link."
 }
 
 # ---- modes ----

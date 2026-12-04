@@ -68,6 +68,16 @@ object GlassesCalibrationStore {
         return cached
     }
 
+    /**
+     * 1.6.40: the serial of the glasses whose calibration is saved and in use (the last read, for the glasses the Space
+     * opened on), or null for none: those glasses' calibration is not read from them again.
+     */
+    fun savedSerial(context: Context): String? {
+        if (last(context) == null) return null
+        val s = cachedSerial ?: return null
+        return s.takeIf { File(File(context.filesDir, DIR), fileName(it)).isFile }
+    }
+
     /** 0.5.91: for the Glasses report: whether a calibration is in use and whose. */
     // 1.1.4: with its numbers (gyro scale, display mount), so a report shows what the fusion was given.
     fun reportLine(context: Context): String = last(context)?.let { "read from the glasses${cachedSerial?.let { s -> " ending ${s.takeLast(4)}" } ?: ""} and in use; ${it.line()}" }

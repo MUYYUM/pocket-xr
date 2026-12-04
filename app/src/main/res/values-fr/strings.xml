@@ -235,6 +235,15 @@
     <string name="pad_glasses_check_subtitle">Les réglages dont vos lunettes ont besoin, et une vérification de 10 secondes</string>
     <string name="pad_glasses_display">Affichage des lunettes : %1$s</string>
     <string name="pad_how_to_use">Utiliser le pavé tactile</string>
+    <string name="pad_button_guide">Ce que font les boutons</string>
+    <string name="pad_guide_back">Retour dans la fenêtre visée</string>
+    <string name="pad_guide_lock">Verrouiller les fenêtres en place</string>
+    <string name="pad_guide_keyboard">Écrire dans la fenêtre</string>
+    <string name="pad_guide_curve">Incurver la fenêtre visée</string>
+    <string name="pad_guide_recentre">Tout ramener devant vous</string>
+    <string name="pad_guide_home">Ouvrir le lanceur ; maintenir pour ramener le point</string>
+    <string name="pad_guide_pad">Glissez pour déplacer le point, touchez pour cliquer</string>
+    <string name="pad_guide_got_it">Compris</string>
     <string name="pad_backup_settings">Enregistrer les réglages dans un fichier</string>
     <string name="pad_backup_settings_subtitle">Vos dispositions et réglages des lunettes et du pavé tactile, à transférer vers la version Google Play ou un nouveau téléphone</string>
     <string name="pad_restore_settings">Restaurer les réglages depuis un fichier</string>
@@ -255,6 +264,10 @@
     <string name="pad_dev_frame_clock_cannot_run">%1$s (%2$s, donc impossible)</string>
     <string name="pad_new_windows_curve_flat">Courbure des nouvelles fenêtres : plate</string>
     <string name="pad_new_windows_curve_percent">Courbure des nouvelles fenêtres : %1$d %%</string>
+    <string name="pad_new_windows_size">Taille des nouvelles fenêtres : %1$d %%</string>
+    <string name="pad_new_windows_distance">Distance des nouvelles fenêtres : %1$s m</string>
+    <string name="pad_smaller">Plus petites</string>
+    <string name="pad_bigger">Plus grandes</string>
     <string name="pad_curve_flat">Plate</string>
     <string name="pad_curve_strong">Forte</string>
     <string name="pad_slow">Lente</string>
@@ -1099,7 +1112,9 @@
     <string name="spatial_view_turn_on_3d">Activez le mode 3D des lunettes (Full SBS) pour la 3D</string>
     <string name="spatial_view_turn_off_3d">Désactivez le mode 3D des lunettes pour la 2D à 120 Hz</string>
     <string name="spatial_depth_glasses_menu">Activez d\'abord la 3D dans le menu de vos lunettes</string>
+    <string name="spatial_depth_glasses_button">Passez de la 2D à la 3D sur les lunettes elles-mêmes</string>
     <string name="spatial_steady_turn_on_6dof">Mode Steady en 6DoF : activez le 6DoF dans le menu de vos lunettes (Spatial Display) pour que l\'écran reste en place quand vous bougez</string>
+    <string name="spatial_steady_not_kept">Le mode Steady est désactivé : ces lunettes redémarrent quand Ultrawide est activé et reviennent sans lui</string>
     <string name="spatial_steady_turn_off_6dof">Le mode Steady est désactivé : désactivez à nouveau le 6DoF dans le menu de vos lunettes, et utilisez le mode Follow avec Stabilizer désactivé</string>
     <string name="spatial_lock_label">Verrouiller les écrans</string>
     <string name="spatial_lock_short">Verrouiller</string>
@@ -1162,6 +1177,8 @@
     <string name="spatial_card_cancel">Annuler</string>
     <string name="spatial_card_back_would_close_line">Retour fermerait %1$s.</string>
     <string name="spatial_card_back_would_close">Retour fermerait %1$s</string>
+    <string name="spatial_card_back_might_close">Retour pourrait fermer %1$s</string>
+    <string name="spatial_card_back_question_cancel">Revenir en arrière dans l\'app, fermer cette fenêtre ou annuler ?</string>
     <string name="spatial_card_back_anyway_question">Revenir quand même, ou fermer cette fenêtre ?</string>
     <string name="spatial_card_go_back">Revenir</string>
     <string name="spatial_card_close_window">Fermer la fenêtre</string>
@@ -1328,4 +1345,14 @@
     <string name="home_max_windows">Fenêtres dans le Space : %1$d</string>
     <string name="home_max_windows_detail">Combien de fenêtres peuvent être ouvertes à la fois, écrans PC compris. Plus de fenêtres demandent plus de puissance au téléphone, et chaque écran PC est une vidéo que le téléphone décode.</string>
     <string name="space_problem_panel_limit">%1$d fenêtres au maximum ; ferme-en une d\'abord, ou augmente Fenêtres dans le Space dans les réglages du téléphone.</string>
+    <!-- 1.6.46: said on the glasses when a protected app opens full screen without the add-on's pointer; %1$s the app, then the phone notification's button -->
+    <string name="space_addon_needed">%1$s a besoin du module Pocket XR pour cliquer</string>
+    <string name="space_check_phone_tap">Regarde ton téléphone et touche %1$s</string>
+    <!-- 1.6.47: the add-on is there, its pointer is off, and Android's Restricted settings may block it; %1$s the app -->
+    <string name="sys_addon_restricted">%1$s s’affiche en plein écran et le pointeur du module Pocket XR est désactivé. Le module vient d’un fichier, pas d’une boutique d’applications, donc Android demande une fois. S’il indique que l’accès a été refusé à l’application, touche Infos sur l’appli, puis le menu ⋮, puis Autoriser les paramètres restreints, puis Configurer. Pocket XR sur Google Play ne le demande pas.</string>
+    <string name="sys_addon_app_info">Infos sur l’appli</string>
+    <string name="home_old_addon_title">Vous pouvez supprimer l\'ancien Pocket XR Add-on</string>
+    <string name="home_old_addon_message">Pocket XR de Google Play intègre désormais le pointeur et les notifications du téléphone, l\'app séparée Pocket XR Add-on n\'est donc plus nécessaire. C\'est aussi pourquoi Accessibilité affiche un second Pointeur Pocket XR grisé.\n\nSupprimer ouvre ses infos sur l\'app. Appuyez sur Désinstaller.</string>
+    <string name="home_old_addon_remove">Supprimer</string>
+    <string name="home_old_addon_not_now">Plus tard</string>
 </resources>

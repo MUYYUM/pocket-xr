@@ -19,6 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,7 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.hayeco.flipspaces.R
@@ -93,6 +100,7 @@ fun PhoneScreen(
     onSendLogs: () -> Unit = {},
     onGlassesCheck: () -> Unit = {},
     onOpenTour: () -> Unit = {},
+    onOpenPcScreens: () -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(message) {
@@ -102,6 +110,15 @@ fun PhoneScreen(
         }
     }
     var advanced by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    // 1.6.41: the keyboard closed with Back lets go of the app search too, so its cursor does not stay.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val keyboardShown = WindowInsets.isImeVisible
+    var keyboardWasShown by remember { mutableStateOf(false) }
+    LaunchedEffect(keyboardShown) {
+        if (keyboardWasShown && !keyboardShown) focusManager.clearFocus()
+        keyboardWasShown = keyboardShown
+    }
     val connected = glasses is GlassesState.Connected
     // 0.5.97: the in-app update check ([com.hayeco.flipspaces.UpdateChecker]).
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -175,6 +192,17 @@ fun PhoneScreen(
                         }
                     }
                 }
+            } else {
+                // 1.6.50 (Crr66, 30 Nov 2026: "Playstore says its 48 but in the app I can't see a version number"): a copy
+                // whose updates come from its store still says its version, without the update switch.
+                item {
+                    Text(
+                        stringResource(R.string.home_version_line, com.hayeco.flipspaces.UpdateChecker.installed, "").trim(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
             }
             banner?.let { b -> item { FlatBannerCard(b, onFix) } }
             item { GlassesCard(glasses, hosting) }
@@ -189,6 +217,9 @@ fun PhoneScreen(
                     // settings are, instead of repeating the Open trackpad button.
                     // 1.5.0: the tour first, where someone looking for help looks.
                     NavRow(stringResource(R.string.tour_row), stringResource(R.string.tour_row_detail), onOpenTour)
+                    RowDivider()
+                    // Unreleased (Woodboah): PC screens without glasses, and on an Android XR device its home.
+                    NavRow(stringResource(R.string.home_pc_screens), stringResource(R.string.home_pc_screens_detail), onOpenPcScreens)
                     RowDivider()
                     NavRow(stringResource(R.string.home_spatial_windows), stringResource(R.string.home_spatial_windows_detail), onOpenSpatial)
                     RowDivider()
@@ -275,7 +306,7 @@ fun PhoneScreen(
             }
             item {
                 Row(
-                    Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(vertical = 8.dp),
+                    Modifier.fillMaxWidth().clickable { if (advanced) focusManager.clearFocus(); advanced = !advanced }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(stringResource(R.string.home_advanced), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -294,16 +325,33 @@ fun PhoneScreen(
                 // 0.5.101 (Mike): the freeform setup card is gone (it asked for adb settings only the old flat DeX windows
                 // used, so it said "incomplete" while the Space worked), and so is the window slots card (DeX windows'
                 // slots; windows are placed and arranged in the Space).
-                item {
+                // 1.6.41 (Crr66: the field read as "Open an app on the glasses", worked as a filter, and kept its cursor
+                // blinking until Pocket XR was closed): the section's title above, the field named as a search, and Done,
+                // the clear button or hiding Advanced let go of it.
+                item { Column {
+                    Text(
+                        stringResource(R.string.home_open_app_on_glasses),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                    )
                     OutlinedTextField(
                         value = query,
                         onValueChange = onQueryChange,
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        label = { Text(stringResource(R.string.home_open_app_on_glasses)) },
+                        label = { Text(stringResource(R.string.space_launcher_search_apps)) },
+                        trailingIcon = if (query.isEmpty()) null else {
+                            {
+                                IconButton(onClick = { onQueryChange(""); focusManager.clearFocus() }) {
+                                    Text("✕", style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     )
-                }
+                } }
                 items(apps, key = { it.key }) { app ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onLaunch(app) }.padding(vertical = 6.dp),

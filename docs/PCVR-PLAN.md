@@ -172,3 +172,28 @@ ALVR is MIT. Keep its notice in the app's licences screen. Nothing here goes pub
   administrator prompt). Tested from no ALVR registered at all: one tap, one Yes, SteamVR in 10.5 s, Mike: "Ended up in
   SteamVR". PC VR's Joy-Con arm is built in (tuned 8 November) and kept apart from games'. ALVR's licence ships in the
   app. Open: code signing for the helper (a certificate in Mike's name), and where to post the zip.
+
+## PC VR on Android XR (the XREAL Aura's puck), 1 December 2026
+
+On Android XR the system owns the glasses, so the Space can't draw PC VR there. `pcvr/PcVrXrActivity` (opened from the
+"PC VR" row of `XrHomeActivity`, Android XR only) runs ALVR's own OpenXR client loop in C++
+(`app/src/main/cpp/pocketxr_pcvr_xr.cpp`):
+
+- `alvr_initialize_opengl()` makes ALVR's own EGL context current; the OpenXR session is made on it, and ALVR draws its
+  lobby and each decoded frame straight into the session's RGBA8 swapchain images. Each projection view carries the
+  pose the PC drew with, so the runtime turns the frame to the head now. ALVR's drawing library lets go of the context
+  after each draw, so it is made current again before the runtime's frame calls.
+- The Khronos loader (Maven, 1.1.49) is opened with dlopen by this library only. The puck's runtime broker is a stub
+  that answers nothing, so the loader falls back to `/system/etc/openxr/1/active_runtime.json`, whose
+  `libopenxr.google.so` an app may only open after `<uses-native-library android:name="libopenxr.google.so">`.
+- The PC helper starts SteamVR as on a phone; its stage shows in ALVR's lobby text. The display's rate (72 on the puck,
+  from `XR_FB_display_refresh_rate`) and the runtime's recommended size (1920x1200) go to ALVR.
+- Hands: `XR_EXT_hand_tracking` joints as ALVR skeletons, `XR_FB_hand_tracking_aim` as the Quest controller (turned and
+  moved back as phones do), the index pinch as the trigger.
+- Android XR shows its boundary setup first, which stops the activity: PC VR closes only after 2 minutes out of sight.
+
+Proven on Mike's puck with Windows (1 December 2026): SteamVR at 72 frames a second, 51 to 100 ms; walking around in
+6DoF; pinch clicks; Beat Saber with hand tracking. Pitfalls seen: the puck's tracking cameras can fall out of sync
+("Dual camera inputs desynchronized", the tracker then turn-only) until the puck is restarted and the glasses replugged;
+SteamVR blocked ALVR's driver in safe mode after crashing while the PC was low on memory. Untested: which of the head,
+hand and scene permissions and the large boundary 6DoF needs (all are asked for); Android XR devices other than the puck.
