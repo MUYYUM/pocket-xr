@@ -101,6 +101,8 @@ fun PhoneScreen(
     onGlassesCheck: () -> Unit = {},
     onOpenTour: () -> Unit = {},
     onOpenPcScreens: () -> Unit = {},
+    onOpenStreamHost: () -> Unit = {},
+    onOpenStreamDisplay: () -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(message) {
@@ -222,6 +224,10 @@ fun PhoneScreen(
                     NavRow(stringResource(R.string.home_pc_screens), stringResource(R.string.home_pc_screens_detail), onOpenPcScreens)
                     RowDivider()
                     NavRow(stringResource(R.string.home_spatial_windows), stringResource(R.string.home_spatial_windows_detail), onOpenSpatial)
+                    RowDivider()
+                    NavRow(stringResource(R.string.home_stream_host), stringResource(R.string.home_stream_host_detail), onOpenStreamHost)
+                    RowDivider()
+                    NavRow(stringResource(R.string.home_stream_display), stringResource(R.string.home_stream_display_detail), onOpenStreamDisplay)
                     RowDivider()
                     ToggleRow(
                         stringResource(R.string.home_head_tracking),

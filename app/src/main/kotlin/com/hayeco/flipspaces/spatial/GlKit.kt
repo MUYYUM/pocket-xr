@@ -125,43 +125,60 @@ uniform sampler2D uDepthDisp;
 uniform highp vec2 uDispTexel;
 uniform vec4 uWarp;
 uniform vec4 uCrop;
+uniform highp float uDepthConv;
 /*
- * 1.6.46: back to three taps. The edge-aware five-tap guide cost the renderer half its frames in stereo — every pixel
- * read the map and the guide five times, about 25 billion taps a second at 1080p per eye, which is what an Adreno 650's
- * texture units can just about do on their own. The edges are carried by the CPU refine's guided pass at the map's own
- * resolution ([DepthRefine.refineLow]), which the three taps then preserve; the guide-in-shader idea was given up.
- *
- * 1.6.47: the depth map only covers the window's centre — the part whose proportion matches the model's input, so the
- * model never saw a stretched picture. [uCrop] maps the window's uv to the map's: (u0, v0, u1, v1). The edges of the
- * picture then sample the map's own edges, where the hold already eases the shift to none.
+ * 1.6.65: 12-step horizontal Parallax Occlusion Mapping (POM) with adaptive convergence ([uDepthConv]).
+ * Marches from z = 1.0 (nearest) down to 0.0 along the eye ray so foreground objects cleanly occlude
+ * background without rubber-band silhouettes or disocclusion holes, and snaps steeply at depth cliffs.
  */
-highp float near3(sampler2D map, vec2 uv, vec2 tx) {
-    return max(texture(map, uv).r, max(texture(map, uv - tx).r, texture(map, uv + tx).r));
+highp float sampleDepthAt(highp vec2 uv, highp vec2 dispOff) {
+    highp vec2 cuv = mix(uCrop.xy, uCrop.zw, clamp(uv + dispOff, 0.0, 1.0));
+    highp float d = texture(uDepth, cuv).r;
+    if (uWarp.w < 1.0) {
+        d = mix(texture(uDepthPrev, cuv).r, d, uWarp.w);
+    }
+    return d;
+}
+highp float shiftAt(highp float z, highp float hold) {
+    highp float dd = clamp((z - uDepthConv) * 1.25, -0.65, 0.65);
+    if (dd < 0.0) dd *= 0.75;
+    return dd * uWarp.y * hold;
 }
 vec2 warped(vec2 uv) {
     if (uWarp.x < 0.5) return uv;
-    highp vec2 tx = vec2(1.0 / float(textureSize(uDepth, 0).x), 0.0);
-    highp vec2 duv = uv;
+    highp vec2 dispOff = vec2(0.0);
     if (uDispTexel.x > 0.0) {
         highp vec4 mo = texture(uDepthDisp, uv);
         highp vec2 px = vec2(mo.r * 65280.0 + mo.g * 255.0, mo.b * 65280.0 + mo.a * 255.0) - 32768.0;
-        duv = uv - px * (1.0 / 64.0) * uDispTexel;
+        dispOff = -px * (1.0 / 64.0) * uDispTexel;
     }
-    // 1.6.47: the map's own part of the window (the readback's centre crop).
-    highp vec2 cuv = mix(uCrop.xy, uCrop.zw, duv);
-    highp float d = near3(uDepth, cuv, tx);
-    if (uWarp.w < 1.0) d = mix(near3(uDepthPrev, cuv, tx), d, uWarp.w);
-    // 1.6.39: the shift out of the screen (d < 0.5) is held to 60 % of the one into it: a near object may come at the
-    // viewer, but a far one recedes less, so the picture never strains the eyes for long. 1.6.47: 75 %, so the depth
-    // reads stronger while the guard is kept.
-    // 1.6.52: the depth reads weak (the model's map centres on the mid value for flat apps, and the streamed host
-    // showed no depth at all): the map's contrast is stretched by 1.6 before the shift, so mid tones still separate.
-    highp float dd = (d - 0.5) * 1.6;
-    dd = dd < 0.0 ? dd * 0.75 : dd;
-    // 1.6.28: the shift tapers out over the outer k of each side, so it can never reach past the picture (|shift| is at
-    // most the distance to the edge): nothing is cropped and nothing is stretched, the depth just eases off at the rim.
     highp float hold = clamp(min(uv.x, 1.0 - uv.x) / max(uWarp.y, 1e-4), 0.0, 1.0);
-    highp float x = 0.5 + (uv.x - 0.5) + dd * uWarp.y * uWarp.z * hold;
+    highp float zHit = 0.0;
+    highp float prevZ = 1.0;
+    highp float prevD = 0.0;
+    bool hit = false;
+    for (int i = 0; i < 12; i++) {
+        highp float z = 1.0 - float(i) * (1.0 / 11.0);
+        highp float su = clamp(uv.x + uWarp.z * shiftAt(z, hold), 0.0, 1.0);
+        highp float dScene = sampleDepthAt(vec2(su, uv.y), dispOff);
+        if (dScene >= z) {
+            if (i == 0) {
+                zHit = z;
+            } else if (dScene - prevD >= 0.22) {
+                zHit = dScene;
+            } else {
+                highp float denom = (prevZ - prevD) - (z - dScene);
+                highp float t = abs(denom) > 1e-5 ? clamp((prevZ - prevD) / denom, 0.0, 1.0) : 1.0;
+                zHit = prevZ + t * (z - prevZ);
+            }
+            hit = true;
+            break;
+        }
+        prevZ = z;
+        prevD = dScene;
+    }
+    if (!hit) zHit = prevD;
+    highp float x = clamp(uv.x + uWarp.z * shiftAt(zHit, hold), 0.0, 1.0);
     return vec2(x, uv.y);
 }
 """
@@ -327,6 +344,8 @@ void main() {
         val warp = GLES30.glGetUniformLocation(id, "uWarp")
         /** 1.6.47: the window's centre the depth map covers (u0, v0, u1, v1). */
         val depthCrop = GLES30.glGetUniformLocation(id, "uCrop")
+        /** 1.6.65: adaptive convergence plane (zero-parallax depth in [0.35, 0.62]). */
+        val depthConv = GLES30.glGetUniformLocation(id, "uDepthConv")
     }
 
     /**
@@ -385,6 +404,7 @@ void main() {
         if (prog.rim >= 0) GLES30.glUniform4f(prog.rim, 0f, 0f, 0f, 0f)
         // Test build: the window's 2D to 3D warp is off unless a draw turns it on after this.
         if (prog.warp >= 0) GLES30.glUniform4f(prog.warp, 0f, 0f, 0f, 0f)
+        if (prog.depthConv >= 0) GLES30.glUniform1f(prog.depthConv, 0.5f)
     }
 
     /** 0.5.19: [rect]'s arc on [prog] (in use), then its mesh: the curved mesh when it is curved, else the quad. */

@@ -4501,10 +4501,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val next = if (want) com.hayeco.flipspaces.core.spatial.SpaceWrap.on(layout) else com.hayeco.flipspaces.core.spatial.SpaceWrap.off(layout, SpaceSession.curveDefault)
         Log.i(tag, if (want) "the Space wrapped round the head: ${next.panels.size} windows fully curved at %.2f m".format(java.util.Locale.ROOT, next.wrap?.radiusM ?: 0f) else "the Space unwrapped: each window back at its own distance and curve")
         layout = next
-        setLayout(next, commit = true)
+        setLayout(next, commit = true, rememberAppSizes = false)
     }
 
-    private fun setLayout(next1: SpaceLayout, commit: Boolean) {
+    private fun setLayout(next1: SpaceLayout, commit: Boolean, rememberAppSizes: Boolean = true) {
         // 0.5.27 (Mike: Twitch no longer filled its window): at the release of Mike's own resize, a Fit video window
         // goes back to 16:9 at its height, so its stream fills it edge to edge ([com.hayeco.flipspaces.core.spatial.VideoFit.keep]).
         var next0 = next1
@@ -4525,7 +4525,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         if (commit) store.saveLayout(immersive.home(next))
         // 1.6.17: the size each app's window is at is remembered, so the app opens that way next time. Immersive's own
         // enlarged copies are not what the user chose, so they are left out.
-        if (commit && !immersive.active) {
+        if (commit && rememberAppSizes && !immersive.active) {
             var changed = false
             for (p in next.panels) {
                 if (p.packageName.isEmpty()) continue
@@ -4740,7 +4740,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         if (!store.newInstance || pcSlot >= 0) alreadyOpen?.let { open ->
             val (yaw, pitch) = at ?: gaze()
             val next = if (inFrontOfGaze) layout.bringTo(open.id, yaw, pitch) else layout.raise(open.id)
-            setLayout(next, commit = true)
+            setLayout(next, commit = true, rememberAppSizes = false)
             focus(open.id)
             // PC screens: its name on it, so the tile's window is the one that says so.
             if (pcSlot >= 0) panels[open.id]?.let { showNotice(it, open.label, SystemClock.uptimeMillis()) }
@@ -4770,7 +4770,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             panel = panel.copy(widthDeg = kept.widthDeg, heightDeg = kept.heightDeg, distanceM = kept.distanceM)
             next = next.replace(panel)
         }
-        setLayout(next, commit = true)
+        setLayout(next, commit = true, rememberAppSizes = false)
         windowOpenMs.remove(-1)?.let { windowOpenMs[panel.id] = it }
         panels[panel.id] = PanelGl(panel, frames ?: return, wideView.isOn(app.packageName), appDensity.smallestDp(app.packageName), appTextSize.percent(app.packageName), readable)
         store.recents = launcher.noteOpened(app)
@@ -5173,6 +5173,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     depth = warp?.cur ?: 0, warpK = com.hayeco.flipspaces.core.spatial.Depth3d.strength(store.depthStrengthLevel),
                     eyeSign = if (eyeOffset.x < 0f) -1f else 1f,
                     depthPrev = warp?.prev ?: 0, depthMix = warp?.mix ?: 1f, depthDisp = warp?.disp ?: 0,
+                    depthConv = warp?.conv ?: 0.5f,
                 )
             }
             if (firstEye) checkProtected(p, nowMs)
@@ -6279,7 +6280,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         texture: Int, mvp: Mat4, alpha: Float, texMatrix: FloatArray, footprint: Boolean = false,
         shape: PanelCurve.Rect? = null, round: Rounding? = null,
         depth: Int = 0, warpK: Float = 0f, eyeSign: Float = 0f,
-        depthPrev: Int = 0, depthMix: Float = 1f, depthDisp: Int = 0,
+        depthPrev: Int = 0, depthMix: Float = 1f, depthDisp: Int = 0, depthConv: Float = 0.5f,
     ) {
         val prog = if (footprint) GlKit.footprint else GlKit.flat
         GLES30.glUseProgram(prog.id)
@@ -6309,6 +6310,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 mix = depthMix.coerceIn(0f, 1f)
             }
             GLES30.glUniform4f(prog.warp, 1f, warpK, eyeSign, mix)
+            if (prog.depthConv >= 0) GLES30.glUniform1f(prog.depthConv, depthConv)
             // 1.6.47: the window's centre the map covers; the shader maps the window's uv into it before sampling.
             if (prog.depthCrop >= 0) {
                 val c = depth3d.crop
@@ -6353,8 +6355,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         r: PanelCurve.Rect, viewProj: Mat4, texture: Int, alpha: Float, texMatrix: FloatArray = GlKit.FLIP_Y,
         footprint: Boolean = false, round: Rounding? = null,
         depth: Int = 0, warpK: Float = 0f, eyeSign: Float = 0f,
-        depthPrev: Int = 0, depthMix: Float = 1f, depthDisp: Int = 0,
-    ) = drawTexture(texture, viewProj * r.model, alpha, texMatrix, footprint, r, round, depth, warpK, eyeSign, depthPrev, depthMix, depthDisp)
+        depthPrev: Int = 0, depthMix: Float = 1f, depthDisp: Int = 0, depthConv: Float = 0.5f,
+    ) = drawTexture(texture, viewProj * r.model, alpha, texMatrix, footprint, r, round, depth, warpK, eyeSign, depthPrev, depthMix, depthDisp, depthConv)
 
     /** 0.5.19: a window's rectangle in one colour, on its curve. */
     private fun colorOn(r: PanelCurve.Rect, viewProj: Mat4, rgba: FloatArray, round: Rounding? = null) = drawColor(viewProj * r.model, rgba, circle = false, shape = r, round = round)

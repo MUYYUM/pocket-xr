@@ -56,8 +56,8 @@ object Depth3d {
     const val DEFAULT_ON = true
     // 1.6.47: 5 (0.022 % of the width) instead of 4: the depth read weak on the glasses, and the 0.75 pop-out guard
     // (from 0.6) gives back part of the strength that the asymmetric clamp had taken.
-    // 1.6.52: 6 (0.026 %): the same weak read on the streamed host.
-    const val DEFAULT_STRENGTH = 6
+    // 1.6.65: 5 (2.2 % max disparity factor) with 12-step GLSL POM + adaptive convergence + 1.25 contrast.
+    const val DEFAULT_STRENGTH = 5
     const val DEFAULT_SMOOTHING = 3
 
     /** 1.6.42: 280x154 — the detail that does not read as blocks on the glasses (224's map does); about 20 maps a second. */

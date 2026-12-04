@@ -93,6 +93,10 @@ object AppLauncher {
         return openFullscreen(context, Intent(context, SpaceActivity::class.java), displayId)
     }
 
+    /** Opens the phone-to-phone stream display full screen on [displayId] (Edge S Pro -> glasses). */
+    fun openStreamDisplay(context: Context, displayId: Int): LaunchFailure? =
+        openFullscreen(context, Intent(context, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java), displayId)
+
     /**
      * Tries [DesktopFullscreen.fullscreenAttempts] in order. An attempt whose hidden windowing
      * mode Android will not take is skipped (Android 16 denies it, see the hiddenapi lines in

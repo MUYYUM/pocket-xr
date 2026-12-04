@@ -19,12 +19,14 @@ class EncoderOut(
     height: Int,
     fps: Int,
     initialBitrate: Int,
+    codecMime: String = MediaFormat.MIMETYPE_VIDEO_HEVC,
     private val onFrame: (ByteBuffer, ptsMs: Long, keyframe: Boolean) -> Unit,
 ) {
     private val thread = HandlerThread("stream-encoder").apply { start() }
     private val handler = Handler(thread.looper)
-    private val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-    lateinit var inputSurface: android.view.Surface
+    private val codec: MediaCodec
+    val activeMime: String
+    val inputSurface: android.view.Surface
 
     private val drain = object : Runnable {
         override fun run() {
@@ -82,19 +84,53 @@ class EncoderOut(
     }
 
     init {
-        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
-        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-        f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
-        f.setInteger(MediaFormat.KEY_BITRATE_MODE, 2) // BITRATE_MODE_CBR
-        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-        // 实时编码：无 B 帧（H.264 的关键帧自带 SPS/PPS，HEVC 不带，见 1.6.52 调试记录）
-        f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
-        codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        val (createdCodec, usedMime) = createAndConfigure(codecMime, width, height, fps, initialBitrate)
+        codec = createdCodec
+        activeMime = usedMime
         inputSurface = codec.createInputSurface() // 必须在 configure 之后
         codec.start()
         readCsd(codec.outputFormat, "after start")
         handler.post(drain)
+    }
+
+    private fun createAndConfigure(
+        preferredMime: String,
+        width: Int,
+        height: Int,
+        fps: Int,
+        initialBitrate: Int,
+    ): Pair<MediaCodec, String> {
+        val candidates = if (preferredMime == MediaFormat.MIMETYPE_VIDEO_HEVC) {
+            listOf(MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_VIDEO_AVC)
+        } else {
+            listOf(preferredMime)
+        }
+        var lastErr: Throwable? = null
+        for (mime in candidates) {
+            var c: MediaCodec? = null
+            try {
+                c = MediaCodec.createEncoderByType(mime)
+                val f = MediaFormat.createVideoFormat(mime, width, height)
+                f.setInteger(MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
+                f.setInteger(MediaFormat.KEY_BITRATE_MODE, 2) // BITRATE_MODE_CBR
+                f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
+                    f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
+                }
+                runCatching { f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
+                runCatching { f.setInteger(MediaFormat.KEY_LATENCY, 1) }
+                c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                Log.i(TAG, "encoder configured: $mime ${width}x${height}@$fps")
+                return c to mime
+            } catch (t: Throwable) {
+                lastErr = t
+                runCatching { c?.release() }
+                Log.w(TAG, "encoder $mime unavailable (${t.message}), trying fallback")
+            }
+        }
+        throw IllegalStateException("no video encoder available: ${lastErr?.message}", lastErr)
     }
 
     /** 从输出格式读参数集（csd-0/1/2，Annex-B），兼容 direct ByteBuffer。 */

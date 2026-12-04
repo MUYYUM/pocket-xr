@@ -24,6 +24,7 @@ class StreamOut(
     private val width: Int = 3840,
     private val height: Int = 1080,
     private val fps: Int = 60,
+    private val preferHevc: Boolean = true,
 ) {
     private var display: VirtualDisplay? = null
     private var encoder: EncoderOut? = null
@@ -49,7 +50,17 @@ class StreamOut(
         EncoderOut.debugFile = java.io.File(activity.filesDir, "encoder_cfg.txt")
         Thread {
             runCatching {
-                val enc = EncoderOut(width, height, fps, bitrate) { buf, pts, key ->
+                val wantCodec = if (preferHevc) LinkSession.CODEC_HEVC else LinkSession.CODEC_AVC
+                val s = LinkSession("OnePlus 11 (Pocket XR)", pairCode, width, height, fps, wantCodec)
+                session = s
+                listener?.onText("connecting to $host (${wantCodec.uppercase()})...")
+                val err = s.connect(host)
+                if (err != null) throw RuntimeException("link: $err")
+                if (closed) return@runCatching
+
+                val mime = LinkSession.mimeOf(s.negotiatedCodec)
+                bitrate = if (mime == android.media.MediaFormat.MIMETYPE_VIDEO_HEVC) BITRATE_INIT_HEVC else BITRATE_INIT_AVC
+                val enc = EncoderOut(width, height, fps, bitrate, mime) { buf, pts, key ->
                     sendFrame(buf, pts, key)
                 }
                 encoder = enc
@@ -66,12 +77,8 @@ class StreamOut(
                 // 1.6.52: shared in-process: ColorOS starts a plain Space on the phone when the
                 // virtual display appears, and the Space presents on this id either way.
                 com.hayeco.flipspaces.spatial.SpaceActivity.streamVirtualDisplayId = id
-                listener?.onText("virtual glasses: display $id ${width}x$height")
+                listener?.onText("virtual glasses: display $id ${width}x$height (${enc.activeMime})")
 
-                val s = LinkSession("OnePlus 11 (Pocket XR)", pairCode, width, height, fps)
-                session = s
-                val err = s.connect(host)
-                if (err != null) throw RuntimeException("link: $err")
                 peer = InetAddress.getByName(host)
                 socket = DatagramSocket().apply { soTimeout = 3000 }
 
@@ -80,7 +87,7 @@ class StreamOut(
                     it.setClockOffset(s.clockOffsetNs)
                 }
                 WirelessImu.source = imuSource
-                listener?.onText("linked: ${s.peerName} (${s.peerWidth}x${s.peerHeight}@${s.peerFps}); rtt ${s.rttNs / 1e6} ms; ${enc.configInfo}")
+                listener?.onText("linked: ${s.peerName} (${s.peerWidth}x${s.peerHeight}@${s.peerFps}, ${s.negotiatedCodec}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms; ${enc.configInfo}")
 
                 val failure = AppLauncher.openSpace(activity, id)
                 if (failure == null) {
@@ -188,8 +195,10 @@ class StreamOut(
 
     companion object {
         private const val TAG = "StreamOut"
-        private const val BITRATE_INIT = 50_000_000
-        private const val BITRATE_MIN = 15_000_000
+        private const val BITRATE_INIT_HEVC = 30_000_000
+        private const val BITRATE_INIT_AVC = 45_000_000
+        private const val BITRATE_INIT = BITRATE_INIT_HEVC
+        private const val BITRATE_MIN = 10_000_000
         private const val BITRATE_MAX = 80_000_000
     }
 }

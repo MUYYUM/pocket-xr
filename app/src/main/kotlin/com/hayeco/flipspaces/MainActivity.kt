@@ -187,6 +187,18 @@ class MainActivity : ComponentActivity() {
                     onSendLogs = { SendLogs.send(this, this) },
                     onOpenTour = { startActivity(Intent(this, TourActivity::class.java)) },
                     onOpenPcScreens = { startActivity(Intent(this, XrHomeActivity::class.java)) },
+                    onOpenStreamHost = { startActivity(Intent(this, com.hayeco.flipspaces.streamout.OutHostActivity::class.java)) },
+                    onOpenStreamDisplay = {
+                        val d = connected?.display
+                        if (d != null) {
+                            val fail = com.hayeco.flipspaces.platform.AppLauncher.openStreamDisplay(this, d.id)
+                            if (fail != null) {
+                                startActivity(Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java))
+                            }
+                        } else {
+                            startActivity(Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java))
+                        }
+                    },
                     onGlassesCheck = { startActivity(trackpadIntent().putExtra(TrackpadActivity.EXTRA_GLASSES_CHECK, true)) },
                 )
             }

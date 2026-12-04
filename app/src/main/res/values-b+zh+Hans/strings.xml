@@ -1350,4 +1350,8 @@
     <string name="home_old_addon_message">Google Play 版 Pocket XR 现已内置指针和手机通知，因此不再需要单独的 Pocket XR Add-on 应用。无障碍中出现第二个灰色的 Pocket XR 指针也是因为它。\n\n“移除”会打开它的应用信息，请在那里点按“卸载”。</string>
     <string name="home_old_addon_remove">移除</string>
     <string name="home_old_addon_not_now">以后再说</string>
+    <string name="home_stream_host">无线串流主机（计算端）</string>
+    <string name="home_stream_host_detail">在本机跑空间模式与 AI 3D，无线推流给显示端手机</string>
+    <string name="home_stream_display">无线串流显示（眼镜端）</string>
+    <string name="home_stream_display_detail">接收无线串流画面并输出到眼镜，回传头部 IMU</string>
 </resources>

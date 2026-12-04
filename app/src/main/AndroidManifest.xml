@@ -283,7 +283,7 @@
         <activity
             android:name=".streamout.OutHostActivity"
             android:exported="true"
-            android:theme="@android:style/Theme.Material.Light" />
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
             android:name=".streamin.InDisplayActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density"

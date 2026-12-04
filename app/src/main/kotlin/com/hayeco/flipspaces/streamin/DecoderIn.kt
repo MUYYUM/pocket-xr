@@ -18,6 +18,7 @@ class DecoderIn(
     width: Int,
     height: Int,
     private val output: Surface,
+    codecMime: String = MediaFormat.MIMETYPE_VIDEO_HEVC,
     private val onQueueDepth: (Int) -> Unit,
 ) {
     private val thread = HandlerThread("stream-decoder").apply { start() }
@@ -28,6 +29,7 @@ class DecoderIn(
     private var codec: MediaCodec? = null
     private var curW = 0
     private var curH = 0
+    private var curMime = ""
 
     private val drainTask = object : Runnable {
         override fun run() {
@@ -40,28 +42,29 @@ class DecoderIn(
     }
 
     init {
-        configure(width, height)
+        configure(width, height, codecMime)
     }
 
-    /** 配置解码器（分辨率变化时重建）。 */
-    fun configure(w: Int, h: Int) {
+    /** 配置解码器（分辨率或编码格式变化时重建）。 */
+    fun configure(w: Int, h: Int, mime: String = MediaFormat.MIMETYPE_VIDEO_HEVC) {
         if (closed) return
         synchronized(codecLock) {
-            if (closed || (codec != null && curW == w && curH == h)) return
+            if (closed || (codec != null && curW == w && curH == h && curMime == mime)) return
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             codec = null
             inFlight.set(0)
-            val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h)
+            val f = MediaFormat.createVideoFormat(mime, w, h)
             f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1 shl 20)
-            codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
+            codec = MediaCodec.createDecoderByType(mime).apply {
                 configure(f, output, null, 0)
                 start()
             }
             curW = w
             curH = h
-            Log.i(TAG, "decoder configured: ${w}x$h")
+            curMime = mime
+            Log.i(TAG, "decoder configured: $mime ${w}x$h")
         }
     }
 

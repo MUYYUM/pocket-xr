@@ -6,9 +6,17 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.net.ServerSocket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class StreamLinkTest {
 
     @Test
@@ -84,5 +92,53 @@ class StreamLinkTest {
         badHeader.putInt(0x11223344)
         assertNull(asm.push(Wire.Packet(Wire.TYPE_VIDEO, 99, false, badHeader.array())))
         assertEquals(1, asm.takeLost())
+    }
+
+    @Test
+    fun linkSessionNegotiatesHevcAndFallbackAvcOverLoopback() {
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srvFut = pool.submit<String?> {
+                LinkSession("Server", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port).accept(ss)
+            }
+            val cli = LinkSession("Client", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port)
+            val cliErr = cli.connect("127.0.0.1")
+            val srvErr = srvFut.get(5, TimeUnit.SECONDS)
+            assertEquals(null, cliErr)
+            assertEquals(null, srvErr)
+            assertEquals(LinkSession.CODEC_HEVC, cli.negotiatedCodec)
+            assertEquals("Server", cli.peerName)
+            assertTrue("RTT should be positive", cli.rttNs > 0L)
+            pool.shutdownNow()
+        }
+
+        // Client asks for HEVC, server prefers AVC (or legacy peer without codec) -> negotiates AVC
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srvFut = pool.submit<String?> {
+                LinkSession("Legacy", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_AVC, port).accept(ss)
+            }
+            val cli = LinkSession("Client", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port)
+            assertEquals(null, cli.connect("127.0.0.1"))
+            assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals(LinkSession.CODEC_AVC, cli.negotiatedCodec)
+            pool.shutdownNow()
+        }
+
+        // Bad pairing code must be rejected cleanly
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srvFut = pool.submit<String?> {
+                LinkSession("Server", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port).accept(ss)
+            }
+            val cli = LinkSession("Client", "WRONG", 3840, 1080, 60, LinkSession.CODEC_HEVC, port)
+            val err = cli.connect("127.0.0.1")
+            assertEquals("bad code", err)
+            assertEquals("bad pair code", srvFut.get(5, TimeUnit.SECONDS))
+            pool.shutdownNow()
+        }
     }
 }

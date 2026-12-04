@@ -119,6 +119,20 @@ internal class PanelDepth(private val context: Context) {
 
         internal fun isSceneCut(a: ByteArray, b: ByteArray): Boolean =
             a.isNotEmpty() && a.size == b.size && meanDiff(a, b) > CUT
+
+        /** O(N) 256-bin histogram p55 convergence depth clamped to [0.35, 0.62]. */
+        internal fun estimateConvergence(depth8: ByteArray): Float {
+            if (depth8.isEmpty()) return 0.5f
+            val hist = IntArray(256)
+            for (b in depth8) hist[b.toInt() and 0xFF]++
+            val target = (depth8.size * 55) / 100
+            var acc = 0
+            for (v in 0..255) {
+                acc += hist[v]
+                if (acc > target) return (v / 255f).coerceIn(0.35f, 0.62f)
+            }
+            return 0.5f
+        }
     }
 
     /**
@@ -146,8 +160,8 @@ internal class PanelDepth(private val context: Context) {
     /** 1.6.31: maps dropped because the model had nothing to say about the picture. Worker thread only, cleared every 5 s. */
     private var flatSkipped = 0
 
-    /** GL thread: a window's two depth textures and how far the newer one has faded in, 0 to 1 (1.6.34: and the motion field). */
-    class DepthMap(val cur: Int, val prev: Int, val mix: Float, val disp: Int)
+    /** GL thread: a window's two depth textures, fade, motion field, and adaptive convergence plane. */
+    class DepthMap(val cur: Int, val prev: Int, val mix: Float, val disp: Int, val conv: Float)
 
     private class Request(
         val panelId: Int,
@@ -165,6 +179,7 @@ internal class PanelDepth(private val context: Context) {
         val h: Int,
         val data: ByteArray,
         val cut: Boolean,
+        val conv: Float,
         val crop: FloatArray,
         val baseX: FloatArray,
         val baseY: FloatArray,
@@ -229,6 +244,7 @@ internal class PanelDepth(private val context: Context) {
     private var lastMapAtMs = 0L
     private var uploadedFor = -1
     private var uploaded: Result? = null
+    private var shownConv = 0.5f
 
     // ---- 1.6.34: the motion field (GL thread only) ----
     private var mFbo = 0
@@ -383,7 +399,7 @@ internal class PanelDepth(private val context: Context) {
         val fade = if (intervalMs > 0L) minOf(fadeMs, intervalMs * 3L / 4L) else fadeMs
         val x = if (fade <= 0L) 1f else ((nowMs - shownAtMs).toFloat() / fade).coerceIn(0f, 1f)
         val mix = 1f - (1f - x) * (1f - x)
-        return DepthMap(cur, prev, mix, dispTex)
+        return DepthMap(cur, prev, mix, dispTex, shownConv)
     }
 
     /**
@@ -645,6 +661,7 @@ internal class PanelDepth(private val context: Context) {
             prevSlot = -1
         }
         crop = r.crop
+        shownConv = r.conv
         r.baseX.copyInto(shownBaseX)
         r.baseY.copyInto(shownBaseY)
         for (i in shiftX.indices) {
@@ -723,6 +740,7 @@ internal class PanelDepth(private val context: Context) {
         fadeMs = 0L
         uploadedFor = -1
         uploaded = null
+        shownConv = 0.5f
         lastSubmitMs = 0L
         // 1.6.34: the motion field's GL names are gone with the context too.
         mFbo = 0
@@ -794,6 +812,8 @@ internal class PanelDepth(private val context: Context) {
         var frames = 0
         /** 1.6.28: whether the map before this one was a cut, so the eased 2 %/98 % points start over. */
         var lastWasCut = false
+        var convEma = 0.5f
+        var convInit = false
         try {
             while (!closed) {
             val req = try {
@@ -911,8 +931,15 @@ internal class PanelDepth(private val context: Context) {
                     // 1.6.20: a map that differs from the last one this much is a cut: the shader then eases it in faster.
                     val prev = latest
                     val cut = prev != null && prev.panelId == req.panelId && isSceneCut(map, prev.data)
+                    val targetConv = estimateConvergence(map)
+                    if (!convInit || prev == null || prev.panelId != req.panelId || cut) {
+                        convEma = targetConv
+                        convInit = true
+                    } else {
+                        convEma += (targetConv - convEma) * 0.15f
+                    }
                     lastWasCut = cut
-                    latest = Result(req.panelId, mapW, mapH, map, cut, req.crop, req.baseX, req.baseY)
+                    latest = Result(req.panelId, mapW, mapH, map, cut, convEma, req.crop, req.baseX, req.baseY)
                     captureIfAsked(req, map, tEnd, disp, mapW, mapH)
                 }
                 lastMs = (tEnd - t0).toFloat()

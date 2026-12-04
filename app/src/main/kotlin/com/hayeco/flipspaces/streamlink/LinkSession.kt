@@ -25,6 +25,8 @@ class LinkSession(
     private val width: Int,
     private val height: Int,
     private val fps: Int,
+    private val preferredCodec: String = CODEC_HEVC,
+    private val controlPort: Int = Wire.PORT_CONTROL,
 ) {
     var peerName: String = ""
         private set
@@ -33,6 +35,8 @@ class LinkSession(
     var peerHeight: Int = height
         private set
     var peerFps: Int = fps
+        private set
+    var negotiatedCodec: String = CODEC_AVC
         private set
 
     /** 时钟同步结果（客户端）：与服务端时钟的偏移 ns（服务端 - 客户端），以及 RTT ns。服务端侧为 0。 */
@@ -45,7 +49,7 @@ class LinkSession(
     fun connect(host: String): String? {
         val s = try {
             Socket().apply {
-                connect(InetSocketAddress(host, Wire.PORT_CONTROL), 5_000)
+                connect(InetSocketAddress(host, controlPort), 5_000)
                 soTimeout = 10_000
             }
         } catch (e: Exception) {
@@ -69,7 +73,15 @@ class LinkSession(
             val out = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
             val inp = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
             if (client) {
-                send(out, JSONObject().put("v", 1).put("name", name).put("code", pairCode).toString())
+                send(
+                    out,
+                    JSONObject()
+                        .put("v", 1)
+                        .put("name", name)
+                        .put("code", pairCode)
+                        .put("codec", preferredCodec)
+                        .toString(),
+                )
             }
             val first = inp.readLine() ?: return "no handshake line"
             val j = JSONObject(first)
@@ -79,6 +91,7 @@ class LinkSession(
                 peerWidth = j.optInt("w", width)
                 peerHeight = j.optInt("h", height)
                 peerFps = j.optInt("fps", fps)
+                negotiatedCodec = j.optString("codec", CODEC_AVC)
                 // 客户端先发时钟探测，等应答计算偏移
                 val t1 = System.nanoTime()
                 send(out, JSONObject().put("clock", t1).toString())
@@ -100,8 +113,19 @@ class LinkSession(
                     send(out, JSONObject().put("ok", false).put("err", "bad code").toString())
                     return "bad pair code"
                 }
-                send(out, JSONObject()
-                    .put("ok", true).put("name", name).put("w", width).put("h", height).put("fps", fps).toString())
+                val peerCodec = j.optString("codec", CODEC_AVC)
+                negotiatedCodec = if (preferredCodec == CODEC_HEVC && peerCodec == CODEC_HEVC) CODEC_HEVC else CODEC_AVC
+                send(
+                    out,
+                    JSONObject()
+                        .put("ok", true)
+                        .put("name", name)
+                        .put("w", width)
+                        .put("h", height)
+                        .put("fps", fps)
+                        .put("codec", negotiatedCodec)
+                        .toString(),
+                )
                 val clockJson = inp.readLine()?.let { runCatching { JSONObject(it) }.getOrNull() }
                 if (clockJson != null && clockJson.has("clock")) {
                     val t1 = clockJson.getLong("clock")
@@ -125,5 +149,11 @@ class LinkSession(
 
     companion object {
         private const val TAG = "StreamLink"
+        const val CODEC_HEVC = "hevc"
+        const val CODEC_AVC = "avc"
+
+        fun mimeOf(codec: String): String =
+            if (codec == CODEC_HEVC) android.media.MediaFormat.MIMETYPE_VIDEO_HEVC
+            else android.media.MediaFormat.MIMETYPE_VIDEO_AVC
     }
 }

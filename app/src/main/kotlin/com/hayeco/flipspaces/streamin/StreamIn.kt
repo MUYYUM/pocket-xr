@@ -9,11 +9,12 @@ import com.hayeco.flipspaces.streamout.WirelessImu
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 
 /**
- * 1.6.52: Edge S Pro 端的串流显示会话。监听 TCP/UDP，完成握手后接收编码帧并解码到 [output] surface，
- * 眼镜 IMU 经 [WirelessImu.forward] 转发给一加 11；解码队列深度/丢包反馈给发送端做码率自适应。
+ * 1.6.52 / 1.6.65: Edge S Pro 端的串流显示会话。监听 TCP/UDP，自动支持 HEVC/AVC 协商、
+ * 断线自动重等待接入、解码输出到 [output] surface，并将眼镜 IMU 经 [WirelessImu.forward] 转发给一加 11。
  */
 class StreamIn(
     private val pairCode: String,
@@ -21,6 +22,7 @@ class StreamIn(
     private val width: Int = 3840,
     private val height: Int = 1080,
     private val fps: Int = 60,
+    private val preferHevc: Boolean = true,
 ) {
     private var server: ServerSocket? = null
     private var socket: DatagramSocket? = null
@@ -37,6 +39,7 @@ class StreamIn(
     interface Listener {
         fun onText(text: String)
         fun onError(text: String)
+        fun onVideoActive() {}
     }
 
     var listener: Listener? = null
@@ -44,24 +47,52 @@ class StreamIn(
     fun start() {
         Thread {
             runCatching {
-                val ss = ServerSocket(Wire.PORT_CONTROL)
+                val ss = ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(Wire.PORT_CONTROL))
+                }
                 server = ss
-                listener?.onText("listening on ${Wire.PORT_CONTROL}...")
-                val s = LinkSession("Edge S Pro (Pocket XR)", pairCode, width, height, fps)
-                val err = s.accept(ss)
-                if (err != null) throw RuntimeException("link: $err")
+                val wantCodec = if (preferHevc) LinkSession.CODEC_HEVC else LinkSession.CODEC_AVC
+                while (!closed) {
+                    listener?.onText("listening on ${Wire.PORT_CONTROL} ($wantCodec)...")
+                    val s = LinkSession("Edge S Pro (Pocket XR)", pairCode, width, height, fps, wantCodec)
+                    val err = s.accept(ss)
+                    if (closed) break
+                    if (err != null) {
+                        listener?.onText("handshake rejected ($err); waiting...")
+                        continue
+                    }
 
-                val sock = DatagramSocket(Wire.PORT_STREAM).apply { soTimeout = 3000 }
-                socket = sock
-                listener?.onText("linked: ${s.peerName}; rtt ${s.rttNs / 1e6} ms")
+                    val sock = DatagramSocket(null).apply {
+                        reuseAddress = true
+                        bind(InetSocketAddress(Wire.PORT_STREAM))
+                        soTimeout = 2000
+                    }
+                    socket = sock
+                    peer = null
+                    peerPort = Wire.PORT_STREAM
+                    assembler.reset()
+                    seenKey = false
 
-                val dec = DecoderIn(width, height, output) { queue -> feedback(queue, 0) }
-                decoder = dec
+                    val mime = LinkSession.mimeOf(s.negotiatedCodec)
+                    listener?.onText("linked: ${s.peerName} (${s.negotiatedCodec}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms")
 
-                // 眼镜 IMU 转发给一加 11（HeadTracker 每轮读到的报告）
-                WirelessImu.forward = { reports -> sendImu(reports) }
+                    val dec = DecoderIn(s.peerWidth, s.peerHeight, output, mime) { queue -> feedback(queue, 0) }
+                    decoder = dec
+                    WirelessImu.forward = { reports -> sendImu(reports) }
 
-                receiveLoop()
+                    receiveLoop(sock)
+
+                    WirelessImu.forward = null
+                    runCatching { dec.close() }
+                    runCatching { sock.close() }
+                    decoder = null
+                    socket = null
+                    peer = null
+                    if (!closed) {
+                        listener?.onText("stream idle/disconnected; ready to reconnect")
+                    }
+                }
             }.onFailure { t ->
                 if (!closed) listener?.onError("${t.javaClass.simpleName}: ${t.message}")
                 close()
@@ -69,15 +100,19 @@ class StreamIn(
         }.start()
     }
 
-    private fun receiveLoop() {
-        val sock = socket ?: return
+    private fun receiveLoop(sock: DatagramSocket) {
         val buf = ByteArray(Wire.MAX_FRAGMENT + 64)
         val packet = DatagramPacket(buf, buf.size)
+        var gotVideo = false
+        var lastVideoMs = 0L
         while (!closed) {
             try {
                 sock.receive(packet)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 if (closed) break
+                if (gotVideo && System.currentTimeMillis() - lastVideoMs > IDLE_RECONNECT_MS) {
+                    break
+                }
                 continue
             }
             val p = Wire.parse(buf, packet.length) ?: continue
@@ -85,6 +120,11 @@ class StreamIn(
                 Wire.TYPE_VIDEO -> {
                     peer = packet.address
                     peerPort = packet.port
+                    lastVideoMs = System.currentTimeMillis()
+                    if (!gotVideo) {
+                        gotVideo = true
+                        listener?.onVideoActive()
+                    }
                     val frame = assembler.push(p)
                     val lost = assembler.takeLost()
                     if (lost > 0) {
@@ -179,5 +219,6 @@ class StreamIn(
 
     companion object {
         private const val TAG = "StreamIn"
+        private const val IDLE_RECONNECT_MS = 6_000L
     }
 }
