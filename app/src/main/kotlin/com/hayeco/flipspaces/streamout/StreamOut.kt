@@ -10,6 +10,7 @@ import com.hayeco.flipspaces.streamlink.Wire
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 1.6.52: 一加 11 端的串流主机会话。创建一个 3840x1080 的虚拟显示（SBS，充当眼镜）让 Space 打开，
@@ -32,9 +33,9 @@ class StreamOut(
     private var peer: InetAddress? = null
     @Volatile private var closed = false
 
-    private var seq = 0
-    private var frameId = 0
-    private var bitrate = BITRATE_INIT
+    private val seq = AtomicInteger(0)
+    private val frameId = AtomicInteger(0)
+    @Volatile private var bitrate = BITRATE_INIT
     private var lostSince = 0
 
     interface Listener {
@@ -75,7 +76,7 @@ class StreamOut(
                 socket = DatagramSocket().apply { soTimeout = 3000 }
 
                 // IMU 接收源接入 HeadTracker
-                imuSource = ImuSocketSource(socket!!, host, Wire.PORT_STREAM).also {
+                imuSource = ImuSocketSource().also {
                     it.setClockOffset(s.clockOffsetNs)
                 }
                 WirelessImu.source = imuSource
@@ -100,18 +101,6 @@ class StreamOut(
                         .onSuccess { listener?.onText("Space starting with streamDisplayId=$id") }
                         .onFailure { listener?.onError("Space start failed: ${it.message}") }
                 }
-
-                // 1.6.52: 调试：Space 起来后，在正前方放一个设置面板，电脑端即可直接看到画面内容。
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    com.hayeco.flipspaces.spatial.SpaceSession.send(
-                        com.hayeco.flipspaces.spatial.SpaceCommand.AddApp(
-                            com.hayeco.flipspaces.core.AppEntry(
-                                "Settings", "com.android.settings", "com.android.settings.Settings",
-                            ),
-                            inFrontOfGaze = true,
-                        )
-                    )
-                }, 8_000L)
 
                 receiveLoop(s)
             }.onFailure { t ->
@@ -171,7 +160,7 @@ class StreamOut(
         val data = ByteArray(buf.remaining())
         buf.get(data)
         val frags = (data.size + Wire.MAX_FRAGMENT - 1) / Wire.MAX_FRAGMENT
-        val id = frameId++
+        val id = frameId.getAndIncrement()
         var offset = 0
         for (f in 0 until frags) {
             val n = minOf(Wire.MAX_FRAGMENT, data.size - offset)
@@ -180,7 +169,7 @@ class StreamOut(
             System.arraycopy(head, 0, payload, 0, head.size)
             System.arraycopy(data, offset, payload, head.size, n)
             offset += n
-            val pkt = Wire.packet(Wire.TYPE_VIDEO, seq++, keyframe, payload)
+            val pkt = Wire.packet(Wire.TYPE_VIDEO, seq.getAndIncrement(), keyframe, payload)
             runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, Wire.PORT_STREAM)) }
         }
     }
@@ -188,8 +177,8 @@ class StreamOut(
     fun close() {
         closed = true
         WirelessImu.source = null
-        runCatching { socket?.close() }
         runCatching { encoder?.close() }
+        runCatching { socket?.close() }
         runCatching { display?.release() }
         encoder = null
         display = null

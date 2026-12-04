@@ -31,7 +31,7 @@ public final class DepthLite implements AutoCloseable {
      * a map; the fp16 exports are the same graphs with fp16 tensors, which the Adreno's OpenCL can run about twice as
      * fast when the driver takes them.
      */
-    private static final int[][] SIZES = {{224, 126}, {280, 154}};
+    private static final int[][] SIZES = {{196, 112}, {224, 126}, {280, 154}};
 
     public static boolean has(int w, int h) {
         for (int[] s : SIZES) {

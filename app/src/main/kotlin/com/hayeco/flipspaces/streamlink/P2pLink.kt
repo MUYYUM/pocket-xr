@@ -9,6 +9,7 @@ import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
+import android.os.Build
 import android.util.Log
 
 /**
@@ -62,19 +63,41 @@ class P2pLink(private val context: Context) {
         listener = l
     }
 
-    /** 显示端（Edge S Pro）：创建组成为 GO。 [WifiP2pManager.createGroup]. */
+    /** 显示端（Edge S Pro）：创建组成为 GO，优先协商 5GHz 频段以降低抖动。 */
     fun startGroup() {
         val m = manager ?: return fail("no WifiP2pManager")
         val ch = channel ?: return fail("no channel")
         register()
-        m.createGroup(ch, object : WifiP2pManager.ActionListener {
+        val actionListener = object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 listener?.onState("group created; wait for the peer to join")
             }
             override fun onFailure(reason: Int) {
                 fail("createGroup($reason)")
             }
-        })
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val cfg = runCatching {
+                WifiP2pConfig.Builder()
+                    .setNetworkName("DIRECT-PX-Stream")
+                    .setPassphrase("PXRLINK1")
+                    .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
+                    .build()
+            }.getOrNull()
+            if (cfg != null) {
+                m.createGroup(ch, cfg, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        listener?.onState("5GHz group created; wait for the peer to join")
+                    }
+                    override fun onFailure(reason: Int) {
+                        Log.w(TAG, "5GHz createGroup failed ($reason), falling back to default band")
+                        m.createGroup(ch, actionListener)
+                    }
+                })
+                return
+            }
+        }
+        m.createGroup(ch, actionListener)
     }
 
     /** 计算端（一加 11）：发现并连接到 GO。 */
@@ -126,11 +149,15 @@ class P2pLink(private val context: Context) {
     }
 
     fun close() {
+        handler.removeCallbacksAndMessages(null)
         if (registered) {
             runCatching { context.unregisterReceiver(receiver) }
             registered = false
         }
         runCatching { manager?.removeGroup(channel, null) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            runCatching { channel?.close() }
+        }
     }
 
     private fun register() {
@@ -140,7 +167,17 @@ class P2pLink(private val context: Context) {
             addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
             addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
         }
-        runCatching { context.registerReceiver(receiver, f) }.onSuccess { registered = true }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)
+            } else {
+                context.registerReceiver(receiver, f)
+            }
+        }.onSuccess {
+            registered = true
+        }.onFailure {
+            Log.w(TAG, "registerReceiver failed: ${it.message}")
+        }
     }
 
     companion object {

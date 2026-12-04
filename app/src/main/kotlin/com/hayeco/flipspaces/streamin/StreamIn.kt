@@ -1,8 +1,8 @@
 package com.hayeco.flipspaces.streamin
 
-import android.util.Log
 import android.view.Surface
 import com.hayeco.flipspaces.core.spatial.ImuReport
+import com.hayeco.flipspaces.streamlink.FrameAssembler
 import com.hayeco.flipspaces.streamlink.LinkSession
 import com.hayeco.flipspaces.streamlink.Wire
 import com.hayeco.flipspaces.streamout.WirelessImu
@@ -25,20 +25,14 @@ class StreamIn(
     private var server: ServerSocket? = null
     private var socket: DatagramSocket? = null
     private var decoder: DecoderIn? = null
-    private var peer: InetAddress? = null
+    @Volatile private var peer: InetAddress? = null
+    @Volatile private var peerPort: Int = Wire.PORT_STREAM
     @Volatile private var closed = false
 
-    /** 按 frameId 重组中的分片。 */
-    private var curFrameId = -1
-    private var curFrags = 0
-    private var curGot = 0
-    private var curData = ByteArray(0)
-    private var curKey = false
-    private var curPts = 0L
-    private var lostFragments = 0
-    private var lastFrameId = -1
+    private val assembler = FrameAssembler()
+    private var seenKey = false
     private var feedbackMs = 0L
-    private var lastSeq = -1
+    private var lastIdrMs = 0L
 
     interface Listener {
         fun onText(text: String)
@@ -69,7 +63,7 @@ class StreamIn(
 
                 receiveLoop()
             }.onFailure { t ->
-                listener?.onError("${t.javaClass.simpleName}: ${t.message}")
+                if (!closed) listener?.onError("${t.javaClass.simpleName}: ${t.message}")
                 close()
             }
         }.start()
@@ -89,11 +83,25 @@ class StreamIn(
             val p = Wire.parse(buf, packet.length) ?: continue
             when (p.type) {
                 Wire.TYPE_VIDEO -> {
-                    if (peer == null) peer = packet.address
-                    assemble(p)
+                    peer = packet.address
+                    peerPort = packet.port
+                    val frame = assembler.push(p)
+                    val lost = assembler.takeLost()
+                    if (lost > 0) {
+                        seenKey = false
+                        requestIdr()
+                        feedback(0, lost)
+                    }
+                    if (frame != null) {
+                        if (frame.keyframe) seenKey = true
+                        if (seenKey) {
+                            decoder?.feed(frame.data, frame.ptsMs, frame.keyframe)
+                        } else {
+                            requestIdr()
+                        }
+                    }
                 }
                 Wire.TYPE_CLOCK -> {
-                    // 时钟应答：回发 {t1} + 本机接收时刻（走 UDP）
                     val t1 = if (p.payload.size >= 8) longAt(p.payload, 0) else 0L
                     val resp = ByteArray(16)
                     putLong(resp, 0, t1)
@@ -105,56 +113,33 @@ class StreamIn(
         }
     }
 
-    private fun assemble(p: Wire.Packet) {
-        val payload = p.payload
-        if (payload.size < Wire.VIDEO_TAIL) return
-        val bb = java.nio.ByteBuffer.wrap(payload).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        val id = bb.int
-        val frag = bb.short.toInt() and 0xFFFF
-        val frags = bb.short.toInt() and 0xFFFF
-        val pts = bb.int.toLong()
-        val data = payload.copyOfRange(Wire.VIDEO_TAIL, payload.size)
-
-        if (id != curFrameId) {
-            if (curGot > 0 && curGot < curFrags) lostFragments += curFrags - curGot
-            curFrameId = id
-            curFrags = frags
-            curGot = 0
-            curData = ByteArray(frags * Wire.MAX_FRAGMENT)
-            curKey = p.keyframe
-            curPts = pts
-        }
-        if (frag < frags) {
-            System.arraycopy(data, 0, curData, frag * Wire.MAX_FRAGMENT, data.size)
-            curGot++
-        }
-        if (curGot >= curFrags && curFrags > 0) {
-            val frame = if (curGot == curFrags) curData.copyOf(curFrags * Wire.MAX_FRAGMENT) else curData
-            // 关键帧后或完整帧送入解码
-            decoder?.feed(frame, curPts, curKey)
-            curFrameId = -1
-            curGot = 0
-        }
-        // 丢包检测（帧号跳变）
-        if (lastFrameId >= 0 && id > lastFrameId + 1) lostFragments += (id - lastFrameId - 1)
-        lastFrameId = id
+    private fun requestIdr() {
+        val sock = socket ?: return
+        val addr = peer ?: return
+        val port = peerPort
+        val now = System.currentTimeMillis()
+        if (now - lastIdrMs < 500L) return
+        lastIdrMs = now
+        val pkt = Wire.packet(Wire.TYPE_IDR, 0, false, ByteArray(0))
+        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, port)) }
     }
 
     private fun feedback(queue: Int, lost: Int) {
         val sock = socket ?: return
         val addr = peer ?: return
+        val port = peerPort
         val now = System.currentTimeMillis()
-        if (now - feedbackMs < 100) return
+        if (lost <= 0 && now - feedbackMs < 100L) return
         feedbackMs = now
-        val payload = Wire.feedbackPayload(queue.coerceIn(0, 255), (lostFragments + lost).coerceIn(0, 255))
-        lostFragments = 0
+        val payload = Wire.feedbackPayload(queue.coerceIn(0, 255), lost.coerceIn(0, 255))
         val pkt = Wire.packet(Wire.TYPE_FEEDBACK, 0, false, payload)
-        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, Wire.PORT_STREAM)) }
+        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, port)) }
     }
 
     private fun sendImu(reports: List<ImuReport>) {
         val sock = socket ?: return
         val addr = peer ?: return
+        val port = peerPort
         for (r in reports) {
             if (r.type != com.hayeco.flipspaces.core.spatial.ImuReportType.IMU) continue
             val payload = Wire.imuPayload(
@@ -163,7 +148,7 @@ class StreamIn(
                 r.accel.x, r.accel.y, r.accel.z,
             )
             val pkt = Wire.packet(Wire.TYPE_IMU, 0, false, payload)
-            runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, Wire.PORT_STREAM)) }
+            runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, port)) }
         }
     }
 

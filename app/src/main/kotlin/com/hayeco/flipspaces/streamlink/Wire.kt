@@ -84,15 +84,27 @@ object Wire {
         return b.array()
     }
 
-    fun parseImu(payload: ByteArray, size: Int): FloatArray? {
+    /** 解码后的 IMU 样本（[tsMs] 保持无符号 32 位毫秒精度，不经 Float 截断）。 */
+    data class ImuSample(
+        val tsMs: Long,
+        val gx: Float,
+        val gy: Float,
+        val gz: Float,
+        val ax: Float,
+        val ay: Float,
+        val az: Float,
+    )
+
+    fun parseImuSample(payload: ByteArray, size: Int): ImuSample? {
         if (size < 28) return null
         val b = ByteBuffer.wrap(payload, 0, size).order(ByteOrder.LITTLE_ENDIAN)
-        val ts = b.int.toLong()
-        val g = FloatArray(3)
-        g[0] = b.float; g[1] = b.float; g[2] = b.float
-        val a = FloatArray(3)
-        a[0] = b.float; a[1] = b.float; a[2] = b.float
-        return floatArrayOf(ts.toFloat(), g[0], g[1], g[2], a[0], a[1], a[2])
+        val ts = b.int.toLong() and 0xFFFF_FFFFL
+        return ImuSample(ts, b.float, b.float, b.float, b.float, b.float, b.float)
+    }
+
+    fun parseImu(payload: ByteArray, size: Int): FloatArray? {
+        val s = parseImuSample(payload, size) ?: return null
+        return floatArrayOf(s.tsMs.toFloat(), s.gx, s.gy, s.gz, s.ax, s.ay, s.az)
     }
 
     /** FEEDBACK 载荷：dec_queue(2) + lost(2)。 */

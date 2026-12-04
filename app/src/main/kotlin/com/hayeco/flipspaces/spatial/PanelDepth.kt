@@ -66,8 +66,8 @@ internal class PanelDepth(private val context: Context) {
          * 322x182 input gives that face about 100 pixels and the same photo a visibly sharper map at 72 ms a frame here
          * (measured on a desktop CPU; the phone runs this one at about 2.7x that).
          */
-        const val MODEL_W = 322
-        const val MODEL_H = 182
+        const val MODEL_W = 280
+        const val MODEL_H = 154
 
         /** 1.6.20: a map this different from the last is a scene cut, and fades in [CUT_FADE] of the usual time. */
         private const val CUT = 0.18f
@@ -108,6 +108,17 @@ internal class PanelDepth(private val context: Context) {
          * else running): 140x84 24 ms, 196x112 47 ms, 224x126 62 ms, 280x154 95 ms, 322x182 128 ms a map.
          */
         private fun asset(w: Int, h: Int) = "dav2s_${w}x${h}_int8.onnx"
+
+        /** Mean absolute difference of two 8-bit maps, normalized to [0, 1]. */
+        internal fun meanDiff(a: ByteArray, b: ByteArray): Float {
+            if (a.isEmpty() || a.size != b.size) return 0f
+            var sum = 0L
+            for (i in a.indices) sum += kotlin.math.abs((a[i].toInt() and 0xFF) - (b[i].toInt() and 0xFF))
+            return sum.toFloat() / (a.size * 255f)
+        }
+
+        internal fun isSceneCut(a: ByteArray, b: ByteArray): Boolean =
+            a.isNotEmpty() && a.size == b.size && meanDiff(a, b) > CUT
     }
 
     /**
@@ -138,12 +149,29 @@ internal class PanelDepth(private val context: Context) {
     /** GL thread: a window's two depth textures and how far the newer one has faded in, 0 to 1 (1.6.34: and the motion field). */
     class DepthMap(val cur: Int, val prev: Int, val mix: Float, val disp: Int)
 
-    private class Request(val panelId: Int, val w: Int, val h: Int, val rgb: IntArray, val seq: Int)
+    private class Request(
+        val panelId: Int,
+        val w: Int,
+        val h: Int,
+        val rgb: IntArray,
+        val crop: FloatArray,
+        val baseX: FloatArray,
+        val baseY: FloatArray,
+    )
 
-    private class Result(val panelId: Int, val w: Int, val h: Int, val data: ByteArray, val cut: Boolean, val seq: Int)
+    private class Result(
+        val panelId: Int,
+        val w: Int,
+        val h: Int,
+        val data: ByteArray,
+        val cut: Boolean,
+        val crop: FloatArray,
+        val baseX: FloatArray,
+        val baseY: FloatArray,
+    )
 
     private val queue = ArrayBlockingQueue<Request>(1)
-    private var closed = false
+    @Volatile private var closed = false
 
     @Volatile private var latest: Result? = null
 
@@ -213,13 +241,14 @@ internal class PanelDepth(private val context: Context) {
     private var lastMotionAtMs = 0L
     private var motionTex = 0
 
-    /** The shift of each block since the shown map's picture, in grid pixels; and the same when the request went out. */
+    /** Accumulated motion since stream start and the base captured for the currently shown map. */
+    private val totalX = FloatArray(COLS * ROWS)
+    private val totalY = FloatArray(COLS * ROWS)
+    private val shownBaseX = FloatArray(COLS * ROWS)
+    private val shownBaseY = FloatArray(COLS * ROWS)
     private val shiftX = FloatArray(COLS * ROWS)
     private val shiftY = FloatArray(COLS * ROWS)
-    private val baseX = FloatArray(COLS * ROWS)
-    private val baseY = FloatArray(COLS * ROWS)
-    private var baseSeq = -1
-    private var seq = 0
+    private val smoothTmp = FloatArray(COLS * ROWS)
 
     /** The motion field as the shader reads it: RGBA8, 16 bits per axis ([SHIFT_SCALE]). */
     private var dispTex = 0
@@ -267,22 +296,18 @@ internal class PanelDepth(private val context: Context) {
         var u1 = 1f
         var v0 = 0f
         var v1 = 1f
-        val w: Int
-        val h: Int
+        // Landscape model aspect (ar > 1): width is always `side`, height scales proportionally.
+        val w = side
+        val h = (side.toLong() * p.modelH / p.modelW).toInt().coerceAtLeast(1)
         if (war > ar) {
             val cropW = texH * ar
             u0 = (texW - cropW) / (2f * texW)
             u1 = 1f - u0
-            w = side
-            h = (side.toLong() * p.modelH / p.modelW).toInt().coerceAtLeast(1)
         } else {
             val cropH = texW / ar
             v0 = (texH - cropH) / (2f * texH)
             v1 = 1f - v0
-            h = side
-            w = (side.toLong() * p.modelW / p.modelH).toInt().coerceAtLeast(1)
         }
-        crop = floatArrayOf(u0, v0, u1, v1)
         ensureTarget(w, h)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         GLES30.glViewport(0, 0, w, h)
@@ -323,15 +348,15 @@ internal class PanelDepth(private val context: Context) {
             }
         }
         queue.poll()
-        // 1.6.34: the map this picture makes is published with the shift the picture already had, so the warp is
-        // unchanged at the handover ([upload] takes these out of the accumulated field again).
-        seq++
-        shiftX.copyInto(baseX)
-        shiftY.copyInto(baseY)
-        baseSeq = seq
-        // 1.6.41: with the busy check gone, the poll below replaces any request the worker has not taken yet, so the
-        // queue's single slot always holds the newest picture.
-        queue.offer(Request(panelId, w, h, px, seq))
+        // 1.6.34: carry both crop and accumulated motion base with the request so upload aligns them atomically.
+        queue.offer(
+            Request(
+                panelId, w, h, px,
+                floatArrayOf(u0, v0, u1, v1),
+                totalX.copyOf(),
+                totalY.copyOf(),
+            )
+        )
     }
 
     /**
@@ -373,7 +398,10 @@ internal class PanelDepth(private val context: Context) {
             // 1.6.34: another window (or a new texture): nothing accumulated here means anything for it.
             motionTex = texId
             haveLuma = false
-            baseSeq = -1
+            totalX.fill(0f)
+            totalY.fill(0f)
+            shownBaseX.fill(0f)
+            shownBaseY.fill(0f)
             shiftX.fill(0f)
             shiftY.fill(0f)
             encodeDisp()
@@ -452,18 +480,18 @@ internal class PanelDepth(private val context: Context) {
                 if (sad <= SAD_OK * 9) {
                     // 1.6.34: the block was found at (x0 + bdx) in the sample before, so the content has moved back by
                     // (bdx, bdy) since: the shift the shader samples the map at.
-                    shiftX[i] = (shiftX[i] - bdx).coerceIn(-MAX_SHIFT, MAX_SHIFT)
-                    shiftY[i] = (shiftY[i] - bdy).coerceIn(-MAX_SHIFT, MAX_SHIFT)
+                    totalX[i] = shownBaseX[i] + (totalX[i] - shownBaseX[i] - bdx).coerceIn(-MAX_SHIFT, MAX_SHIFT)
+                    totalY[i] = shownBaseY[i] + (totalY[i] - shownBaseY[i] - bdy).coerceIn(-MAX_SHIFT, MAX_SHIFT)
                     matched++
                 } else {
-                    // New content (a cut, an occluded edge): ease the shift out rather than jump, so the depth slides
-                    // over to the new content in a few frames. 1.6.42: 0.6 decayed too fast — a block that lost its
-                    // match for a frame or two pulled its depth back, then re-matched and jumped forward again; 0.85
-                    // holds the shift through the misses.
-                    shiftX[i] *= 0.85f
-                    shiftY[i] *= 0.85f
+                    totalX[i] = shownBaseX[i] + (totalX[i] - shownBaseX[i]) * 0.85f
+                    totalY[i] = shownBaseY[i] + (totalY[i] - shownBaseY[i]) * 0.85f
                 }
-                sum += kotlin.math.abs(shiftX[i])
+                val rx = (totalX[i] - shownBaseX[i]).coerceIn(-MAX_SHIFT, MAX_SHIFT)
+                val ry = (totalY[i] - shownBaseY[i]).coerceIn(-MAX_SHIFT, MAX_SHIFT)
+                shiftX[i] = rx
+                shiftY[i] = ry
+                sum += kotlin.math.abs(rx)
             }
         }
         lastMotionUs = (System.nanoTime() - t0) / 1000L
@@ -484,7 +512,7 @@ internal class PanelDepth(private val context: Context) {
 
     /** 1.6.51: a 3x3 box over the field, reflect at the borders (the field is COLS x ROWS blocks). */
     private fun smoothField(f: FloatArray) {
-        val tmp = FloatArray(f.size)
+        val tmp = smoothTmp
         for (y in 0 until ROWS) {
             for (x in 0 until COLS) {
                 var s = 0f
@@ -583,6 +611,7 @@ internal class PanelDepth(private val context: Context) {
     }
 
     private fun ensureTarget(w: Int, h: Int) {
+        if (fbo != 0 && rw == w && rh == h) return
         releaseTarget()
         rw = w
         rh = h
@@ -615,17 +644,17 @@ internal class PanelDepth(private val context: Context) {
             shownSlot = -1
             prevSlot = -1
         }
-        if (r.seq == baseSeq) {
-            // 1.6.34: the map is the picture as it was when its request went out. Take that much off the accumulated
-            // field: the shift then runs from the map's own picture, so the warp does not step when the map is replaced.
-            for (i in shiftX.indices) {
-                shiftX[i] = (shiftX[i] - baseX[i]).coerceIn(-MAX_SHIFT, MAX_SHIFT)
-                shiftY[i] = (shiftY[i] - baseY[i]).coerceIn(-MAX_SHIFT, MAX_SHIFT)
-            }
-            baseSeq = -1
-            encodeDisp()
-            dispDirty = true
+        crop = r.crop
+        r.baseX.copyInto(shownBaseX)
+        r.baseY.copyInto(shownBaseY)
+        for (i in shiftX.indices) {
+            shiftX[i] = (totalX[i] - shownBaseX[i]).coerceIn(-MAX_SHIFT, MAX_SHIFT)
+            shiftY[i] = (totalY[i] - shownBaseY[i]).coerceIn(-MAX_SHIFT, MAX_SHIFT)
         }
+        smoothField(shiftX)
+        smoothField(shiftY)
+        encodeDisp()
+        dispDirty = true
         val target = if (shownSlot == 0) 1 else 0
         val from = shownSlot
         // The old map becomes the fade's source before `target` is rewritten (with two textures target is not `from`).
@@ -704,7 +733,11 @@ internal class PanelDepth(private val context: Context) {
         motionTex = 0
         haveLuma = false
         lastMotionAtMs = 0L
-        baseSeq = -1
+        crop = floatArrayOf(0f, 0f, 1f, 1f)
+        totalX.fill(0f)
+        totalY.fill(0f)
+        shownBaseX.fill(0f)
+        shownBaseY.fill(0f)
         shiftX.fill(0f)
         shiftY.fill(0f)
     }
@@ -734,7 +767,6 @@ internal class PanelDepth(private val context: Context) {
         if (colorTex != 0) GLES30.glDeleteTextures(1, intArrayOf(colorTex), 0)
         fbo = 0
         colorTex = 0
-        releaseDepthTextures()
         readBuf = null
     }
 
@@ -753,8 +785,8 @@ internal class PanelDepth(private val context: Context) {
         var modelH = 0
         /** 1.6.36: the GPU session, when the phone's driver takes it; [gpuFailed] so a refused size is not asked again. */
         var lite: DepthLite? = null
-        var gpuFailed: Pair<Int, Int>? = null
-        var loadFailed = false
+        val gpuFailed = HashSet<Pair<Int, Int>>()
+        val cpuFailed = HashSet<Pair<Int, Int>>()
         val scratch = DepthRefine.Scratch()
         // 1.6.22: the ARGB bitmap the model reads is reused between maps (it used to be a new ~450 KB one every time).
         var bmp: Bitmap? = null
@@ -770,29 +802,21 @@ internal class PanelDepth(private val context: Context) {
                 break
             }
             if (closed) break
-            if (loadFailed) continue
             busy = true
             try {
                 val p = params
-                // 1.6.36: the GPU first. LiteRT's GPU delegate (OpenCL on this phone's Adreno) has a kernel for every op
-                // this export uses, so it can run the graph whole and leave the CPU to draw; a refusal (no OpenCL driver,
-                // a program that will not build) costs one attempt and the ONNX session below takes over.
-                // 1.6.37: the GPU session follows the detail step: sizes that have a GPU export in the assets (Fast
-                // 224x126, Balanced 280x154) run on the Adreno, Fine (322x182) stays on the ORT CPU session.
+                val wantSize = p.modelW to p.modelH
                 if (DepthLite.has(p.modelW, p.modelH)) {
                     if (lite == null || lite.inW != p.modelW || lite.inH != p.modelH) {
                         if (lite != null) runCatching { lite.close() }
                         lite = null
-                        if (gpuFailed != p.modelW to p.modelH) {
+                        if (wantSize !in gpuFailed) {
                             try {
-                                // 1.6.40: the fp32 export only. The weights-fp16 ones were tried (1.6.38) and their graphs
-                                // carry a dequantise op per weight — 984 ops against 724 — so on this phone they ran slower
-                                // than the fp32 models, not faster; the fp32 graph is the one the GPU runs fastest.
                                 val g = DepthLite(context.assets, DepthLite.asset(p.modelW, p.modelH), p.modelW, p.modelH)
                                 lite = g
                                 Log.i(TAG, "model: litert ${g.accelerator} ${g.inW} x ${g.inH}, loaded in ${g.loadMs} ms")
                             } catch (t: Throwable) {
-                                gpuFailed = p.modelW to p.modelH
+                                gpuFailed += wantSize
                                 Log.w(TAG, "litert gpu unavailable for ${p.modelW}x${p.modelH} (${t.javaClass.simpleName}: ${t.message}); onnxruntime cpu runs")
                             }
                         }
@@ -801,22 +825,43 @@ internal class PanelDepth(private val context: Context) {
                     runCatching { lite.close() }
                     lite = null
                 }
-                if (lite == null && (model == null || modelW != p.modelW || modelH != p.modelH)) {
-                    // 1.6.35: the detail step moved, so this is a different export. The map's own scale differs too, so the
-                    // eased 2 %/98 % points start over rather than stretching the new size's range through the old one.
-                    val loadW = p.modelW
-                    val loadH = p.modelH
-                    if (modelW != 0 && (modelW != loadW || modelH != loadH)) scratch.resetBounds()
-                    model?.close()
-                    model = null
-                    val bytes = DepthModel.readAsset(context.assets, asset(loadW, loadH))
-                    // Measured on the test phone (bench-20261124, SM8250/Android 13): CPU 224x126 p50 62 ms, NNAPI
-                    // 1.95 s, and XNNPACK rejects this quantized model outright, so CPU is the one to use.
-                    model = DepthModel(bytes, loadW, loadH, DepthModel.PROVIDER_CPU)
-                    modelW = loadW
-                    modelH = loadH
-                    Log.i(TAG, "model: ${model.provider} ${loadW} x ${loadH}, loaded in ${model.loadMs} ms")
+                if (lite == null) {
+                    // Fallback to 224x126 ONNX when the requested size has no ONNX asset (e.g. Fast 196x112).
+                    val targetCpu = if (wantSize !in cpuFailed) wantSize else (224 to 126)
+                    if (model == null || modelW != targetCpu.first || modelH != targetCpu.second) {
+                        var loadW = targetCpu.first
+                        var loadH = targetCpu.second
+                        if ((loadW to loadH) !in cpuFailed) {
+                            try {
+                                val bytes = DepthModel.readAsset(context.assets, asset(loadW, loadH))
+                                if (modelW != 0 && (modelW != loadW || modelH != loadH)) scratch.resetBounds()
+                                model?.close()
+                                model = null
+                                model = DepthModel(bytes, loadW, loadH, DepthModel.PROVIDER_CPU)
+                                modelW = loadW
+                                modelH = loadH
+                                Log.i(TAG, "model: ${model.provider} ${loadW} x ${loadH}, loaded in ${model.loadMs} ms")
+                            } catch (t: Throwable) {
+                                cpuFailed += loadW to loadH
+                                Log.w(TAG, "onnx load failed for ${loadW}x${loadH}: ${t.message}")
+                                val fb = 224 to 126
+                                if ((loadW to loadH) != fb && fb !in cpuFailed && (model == null || modelW != fb.first || modelH != fb.second)) {
+                                    loadW = fb.first
+                                    loadH = fb.second
+                                    val bytes = DepthModel.readAsset(context.assets, asset(loadW, loadH))
+                                    if (modelW != 0 && (modelW != loadW || modelH != loadH)) scratch.resetBounds()
+                                    model?.close()
+                                    model = null
+                                    model = DepthModel(bytes, loadW, loadH, DepthModel.PROVIDER_CPU)
+                                    modelW = loadW
+                                    modelH = loadH
+                                    Log.i(TAG, "model: ${model.provider} ${loadW} x ${loadH} (fallback), loaded in ${model.loadMs} ms")
+                                }
+                            }
+                        }
+                    }
                 }
+                if (lite == null && model == null) continue
                 val g = lite
                 val mw = g?.inW ?: modelW
                 val mh = g?.inH ?: modelH
@@ -865,10 +910,9 @@ internal class PanelDepth(private val context: Context) {
                     flipRows(map, mapW, mapH)
                     // 1.6.20: a map that differs from the last one this much is a cut: the shader then eases it in faster.
                     val prev = latest
-                    val cut = prev != null && prev.panelId == req.panelId && prev.data.size == map.size &&
-                        meanDiff(map, prev.data) > CUT
+                    val cut = prev != null && prev.panelId == req.panelId && isSceneCut(map, prev.data)
                     lastWasCut = cut
-                    latest = Result(req.panelId, mapW, mapH, map, cut, req.seq)
+                    latest = Result(req.panelId, mapW, mapH, map, cut, req.crop, req.baseX, req.baseY)
                     captureIfAsked(req, map, tEnd, disp, mapW, mapH)
                 }
                 lastMs = (tEnd - t0).toFloat()
@@ -893,10 +937,8 @@ internal class PanelDepth(private val context: Context) {
                     Log.w(TAG, "litert gpu failed mid-run; falling back to onnxruntime cpu")
                     runCatching { g.close() }
                     lite = null
-                    gpuFailed = g.inW to g.inH
+                    gpuFailed += g.inW to g.inH
                     scratch.resetBounds()
-                } else if (model == null) {
-                    loadFailed = true
                 }
             } finally {
                 busy = false
@@ -991,13 +1033,6 @@ internal class PanelDepth(private val context: Context) {
                     "shift ${"%.2f".format(lastShiftPx)} px, peak ${"%.2f".format(peakShiftPx)} px\n",
             )
         }.onFailure { Log.w(TAG, "capture not written", it) }
-    }
-
-    /** Mean absolute difference of two 8-bit maps, 0 to 255. */
-    private fun meanDiff(a: ByteArray, b: ByteArray): Float {
-        var sum = 0L
-        for (i in a.indices) sum += kotlin.math.abs((a[i].toInt() and 0xFF) - (b[i].toInt() and 0xFF))
-        return sum.toFloat() / a.size
     }
 
     /** 1.6.23: the row scratch, so a map's byte flip allocates nothing. Worker thread only. */

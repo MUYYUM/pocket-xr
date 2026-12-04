@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 
@@ -43,7 +44,10 @@ class LinkSession(
     /** 客户端一侧：连到 [host] 并完成握手。返回 null 表示成功，否则返回错误。 */
     fun connect(host: String): String? {
         val s = try {
-            Socket(host, Wire.PORT_CONTROL).apply { soTimeout = 10_000 }
+            Socket().apply {
+                connect(InetSocketAddress(host, Wire.PORT_CONTROL), 5_000)
+                soTimeout = 10_000
+            }
         } catch (e: Exception) {
             return "connect: ${e.message}"
         }
@@ -80,13 +84,11 @@ class LinkSession(
                 send(out, JSONObject().put("clock", t1).toString())
                 val line = inp.readLine() ?: return "no clock line"
                 val c = JSONObject(line)
-                if (c.optLong("clock", -1L) == t1) {
-                    val t2 = c.optLong("clock2", -1L)
+                if (c.optLong("clock", 0L) == t1 && c.has("clock2")) {
+                    val t2 = c.getLong("clock2")
                     val t3 = System.nanoTime()
-                    if (t2 >= 0L) {
-                        rttNs = t3 - t1
-                        clockOffsetNs = ((t2 - t1) - (t3 - t2)) / 2L
-                    }
+                    rttNs = t3 - t1
+                    clockOffsetNs = ((t2 - t1) - (t3 - t2)) / 2L
                 }
             } else {
                 if (j.optInt("v", 0) != 1) {
@@ -100,9 +102,10 @@ class LinkSession(
                 }
                 send(out, JSONObject()
                     .put("ok", true).put("name", name).put("w", width).put("h", height).put("fps", fps).toString())
-                val clock = inp.readLine()?.let { JSONObject(it).optLong("clock", -1L) } ?: -1L
-                if (clock >= 0L) {
-                    send(out, JSONObject().put("clock", clock).put("clock2", System.nanoTime()).toString())
+                val clockJson = inp.readLine()?.let { runCatching { JSONObject(it) }.getOrNull() }
+                if (clockJson != null && clockJson.has("clock")) {
+                    val t1 = clockJson.getLong("clock")
+                    send(out, JSONObject().put("clock", t1).put("clock2", System.nanoTime()).toString())
                 }
             }
             Log.i(TAG, "link: $peerName (${peerWidth}x${peerHeight}@${peerFps}), rtt ${rttNs / 1e6} ms")

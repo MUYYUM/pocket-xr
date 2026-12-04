@@ -62,23 +62,26 @@ class DebugReceiver : BroadcastReceiver() {
                 }
                 // 1.6.52: AI 3D tuning from adb (the Control Center's steps): --es what on|off, --ei strength/smooth/detail/rate <level>.
                 ACTION_DEPTH -> {
-                    val d3d = com.hayeco.flipspaces.core.spatial.Depth3d
-                    val store = com.hayeco.flipspaces.spatial.SpaceStore(context)
+                    val on = when (intent.getStringExtra("what")) {
+                        "on" -> true
+                        "off" -> false
+                        else -> null
+                    }
+                    val strength = number(intent, "strength")?.toInt() ?: -1
+                    val smoothing = number(intent, "smooth")?.toInt() ?: -1
+                    val detail = number(intent, "detail")?.toInt() ?: -1
+                    val rate = number(intent, "rate")?.toInt() ?: -1
                     // The steps go through the Space's command queue, so the renderer's own store takes them at once.
                     com.hayeco.flipspaces.spatial.SpaceSession.send(
                         com.hayeco.flipspaces.spatial.SpaceCommand.DepthTune(
-                            on = when (intent.getStringExtra("what")) {
-                                "on" -> true
-                                "off" -> false
-                                else -> null
-                            },
-                            strength = number(intent, "strength")?.toInt() ?: -1,
-                            smoothing = number(intent, "smooth")?.toInt() ?: -1,
-                            detail = number(intent, "detail")?.toInt() ?: -1,
-                            rate = number(intent, "rate")?.toInt() ?: -1,
+                            on = on,
+                            strength = strength,
+                            smoothing = smoothing,
+                            detail = detail,
+                            rate = rate,
                         )
                     )
-                    Log.i(TAG, "AI 3D: ${if (store.depth3dOn) "on" else "off"}, strength level ${store.depthStrengthLevel} (${d3d.strengthText(store.depthStrengthLevel)}), smoothing ${store.depthSmoothingLevel}, detail ${d3d.detailText(store.depthDetailLevel)}, rate ${d3d.rateText(store.depthRateLevel)}")
+                    Log.i(TAG, "AI 3D tune queued: what=$on, strength=$strength, smooth=$smoothing, detail=$detail, rate=$rate")
                 }
                 ACTION_POSITION_STOP -> PositionReplayPlayer.stop()
                 ACTION_STALL -> com.hayeco.flipspaces.spatial.SpaceSession.debugStallMs = (number(intent, "ms")?.toLong() ?: 6_000L).coerceIn(0L, 60_000L)

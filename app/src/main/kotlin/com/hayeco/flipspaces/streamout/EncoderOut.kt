@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * 1.6.52: 一加 11 端的 HEVC 编码器。渲染侧直接渲染到 [inputSurface]（零拷贝），
@@ -29,11 +31,15 @@ class EncoderOut(
             if (closed) return
             val bi = MediaCodec.BufferInfo()
             var drained = false
-            while (true) {
-                val idx = codec.dequeueOutputBuffer(bi, 0)
+            while (!closed) {
+                val idx = runCatching { codec.dequeueOutputBuffer(bi, 0) }.getOrElse { break }
                 when {
                     idx >= 0 -> {
-                        val buf = codec.getOutputBuffer(idx) ?: continue
+                        val buf = codec.getOutputBuffer(idx)
+                        if (buf == null) {
+                            runCatching { codec.releaseOutputBuffer(idx, false) }
+                            continue
+                        }
                         if (bi.size > 0) {
                             val copy = ByteBuffer.allocate(bi.size)
                             buf.position(bi.offset)
@@ -60,16 +66,18 @@ class EncoderOut(
                                 }
                             }
                         }
-                        codec.releaseOutputBuffer(idx, false)
+                        runCatching { codec.releaseOutputBuffer(idx, false) }
                         drained = true
                     }
                     idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        readCsd(codec.outputFormat, "event")
+                        runCatching { readCsd(codec.outputFormat, "event") }
                     }
                     else -> break
                 }
             }
-            if (drained) handler.postDelayed(this, 2L) else handler.postDelayed(this, 5L)
+            if (!closed) {
+                if (drained) handler.postDelayed(this, 2L) else handler.postDelayed(this, 5L)
+            }
         }
     }
 
@@ -89,14 +97,17 @@ class EncoderOut(
         handler.post(drain)
     }
 
-    /** 从输出格式读参数集（csd-0/1/2，Annex-B）。 */
+    /** 从输出格式读参数集（csd-0/1/2，Annex-B），兼容 direct ByteBuffer。 */
     private fun readCsd(fmt: MediaFormat, why: String) {
         val nals = java.io.ByteArrayOutputStream()
         for (k in listOf("csd-0", "csd-1", "csd-2")) {
             val b = fmt.getByteBuffer(k)
             if (b != null) {
-                b.position(0)
-                nals.write(b.array(), 0, b.remaining())
+                val dup = b.duplicate()
+                dup.clear()
+                val arr = ByteArray(dup.remaining())
+                dup.get(arr)
+                nals.write(arr)
             }
         }
         if (nals.size() > 0) {
@@ -109,12 +120,18 @@ class EncoderOut(
 
     /** 请求一个关键帧（对端丢包/刚连接时）。 */
     fun requestIdr() {
-        codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        if (closed) return
+        runCatching {
+            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        }
     }
 
     /** 调整码率（对端反馈驱动）。 */
     fun setBitrate(bps: Int) {
-        codec.setParameters(Bundle().apply { putInt(MediaFormat.KEY_BIT_RATE, bps) })
+        if (closed) return
+        runCatching {
+            codec.setParameters(Bundle().apply { putInt(MediaFormat.KEY_BIT_RATE, bps) })
+        }
     }
 
     @Volatile private var closed = false
@@ -134,9 +151,19 @@ class EncoderOut(
     }
 
     fun close() {
+        if (closed) return
         closed = true
-        runCatching { codec.stop() }
-        runCatching { codec.release() }
+        val latch = CountDownLatch(1)
+        handler.removeCallbacksAndMessages(null)
+        val posted = handler.post {
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
+            runCatching { inputSurface.release() }
+            latch.countDown()
+        }
+        if (posted) {
+            runCatching { latch.await(1, TimeUnit.SECONDS) }
+        }
         thread.quitSafely()
     }
 }

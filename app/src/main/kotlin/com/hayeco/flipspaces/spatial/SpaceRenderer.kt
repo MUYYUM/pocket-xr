@@ -6322,8 +6322,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     GLES30.glUniform1i(prog.depthDisp, 3)
                     GLES30.glUniform2f(
                         prog.dispTexel,
-                        1f / PanelDepth.COLS,
-                        1f / PanelDepth.ROWS,
+                        1f / PanelDepth.MOTION_W,
+                        1f / PanelDepth.MOTION_H,
                     )
                 } else {
                     GLES30.glUniform2f(prog.dispTexel, 0f, 0f)
