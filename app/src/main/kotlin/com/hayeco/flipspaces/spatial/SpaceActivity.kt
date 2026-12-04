@@ -92,6 +92,9 @@ class SpaceActivity : Activity() {
     /** The display the Space opened on; when it is not the phone's and the Space lands there, the glasses went away. */
     private var openedOn = Display.INVALID_DISPLAY
 
+    /** 1.6.52: the stream host's virtual display the Space presents on (streamDisplayId extra), or -1. */
+    private var streamDisplayId = -1
+
     /** Opened on the glasses (any display but the phone's), so an unplug closes it. */
     val openedOffPhone: Boolean get() = SpaceUnplug.openedOffPhone(openedOn)
 
@@ -158,16 +161,31 @@ class SpaceActivity : Activity() {
         opaqueWindow(window)
         renderer = SpaceRenderer(this)
         view = newGlView(this)
-        setContentView(view)
-        hideBars()
+        // 1.6.52: the stream host (the OnePlus 11) has no glasses display; Android refuses launching this
+        // activity onto its own VirtualDisplay (ColorOS checks the launchDisplayId permission even for the
+        // display's owner), so the host starts the Space on the phone and moves its view into a
+        // Presentation on the virtual display instead. ColorOS starts a plain Space on the phone
+        // whenever the virtual display appears, so the host's virtual display id is also shared in
+        // the process (StreamOut sets it); whichever way this activity is created, it presents.
+        val streamId = intent.getIntExtra("streamDisplayId", -1)
+            .takeIf { it >= 0 } ?: streamVirtualDisplayId.takeIf { it >= 0 } ?: -1
+        streamDisplayId = streamId
+        if (streamId >= 0) {
+            // The window on the phone stays blank; the Space's GL view is shown by the Presentation below.
+        } else {
+            setContentView(view)
+            hideBars()
+        }
         // 1.6.3 (Mike's Play fold test: Recent apps brought the Space's task to the phone, and Android re-created it there
         // because the glasses' colour mode differs; the new one took the phone for where it was opened and stayed): a
         // re-created Space keeps the display it was opened on, so closeIfMovedToPhone below still sees the move.
-        openedOn = savedInstanceState?.getInt(KEY_OPENED_ON, Display.INVALID_DISPLAY)?.takeIf { it != Display.INVALID_DISPLAY }
+        openedOn = streamId.takeIf { it >= 0 }
+            ?: savedInstanceState?.getInt(KEY_OPENED_ON, Display.INVALID_DISPLAY)?.takeIf { it != Display.INVALID_DISPLAY }
             ?: display?.displayId ?: Display.INVALID_DISPLAY
         // 0.5.9: started by the plain display session: its checks report to the session.
         sessionToken = PlainDisplaySession.claim(openedOn)
         getSystemService(DisplayManager::class.java)?.registerDisplayListener(displays, Handler(Looper.getMainLooper()))
+        if (streamId >= 0) presentOnStreamDisplay(streamId)
         reportDisplaySize()
         loadApps()
         // 0.5.60: the test card's window and display line, each time it shows; the intent's test_card extra.
@@ -184,6 +202,28 @@ class SpaceActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(KEY_OPENED_ON, openedOn)
+    }
+
+    /**
+     * 1.6.52: shows the Space's GL view in a Presentation on the stream host's virtual display
+     * [streamId]. When the Space was started on the phone first (singleTask routes the host's
+     * later start here), the GL view leaves the window and the window shows a blank instead.
+     */
+    private fun presentOnStreamDisplay(streamId: Int) {
+        val target = getSystemService(DisplayManager::class.java)?.getDisplay(streamId)
+        if (target == null) {
+            Log.w(MODE_TAG, "stream display $streamId went away")
+            return
+        }
+        if (presentation == null) {
+            // The GL view may already be the window's content (a plain start before the host's
+            // start reached this singleTask activity): detach it, then move it into the Presentation.
+            if (::view.isInitialized) setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
+            presentation = SpacePresentation(this, target, View(this).apply { setBackgroundColor(Color.BLACK) })
+            presentation!!.show()
+            main.post { presentation?.showSpace(view) }
+        }
+        Log.i(MODE_TAG, "Space presented on the stream display $streamId")
     }
 
     private fun newGlView(context: android.content.Context): GLSurfaceView = GLSurfaceView(context).apply {
@@ -610,6 +650,9 @@ class SpaceActivity : Activity() {
      * (0.4.3). A Space opened on the phone's own display stays.
      */
     private fun closeIfMovedToPhone(): Boolean {
+        // 1.6.52: the stream host's Space presents on its own virtual display while its window
+        // stays on the phone by design; that is not an unplug.
+        if (streamDisplayId >= 0) return false
         val now = display?.displayId ?: return false
         if (isFinishing || !SpaceUnplug.closeOnMove(openedOn, now)) return false
         closeForUnplug("moved from display $openedOn to the phone's screen")
@@ -650,6 +693,15 @@ class SpaceActivity : Activity() {
         takeTestCardExtra(intent)
         takeEdgeFadeExtra(intent)
         if (forcePresentation) main.post { checkSurface("asked for by a debug command") }
+        // 1.6.52: the stream host's start reached this singleTask activity (a plain Space was
+        // already open): move it onto the host's virtual display.
+        val streamId = intent.getIntExtra("streamDisplayId", -1)
+            .takeIf { it >= 0 } ?: streamVirtualDisplayId.takeIf { it >= 0 } ?: -1
+        if (streamId >= 0) {
+            streamDisplayId = streamId
+            openedOn = streamId
+            main.post { presentOnStreamDisplay(streamId) }
+        }
     }
 
     override fun onStart() {
@@ -1501,7 +1553,14 @@ class SpaceActivity : Activity() {
 
         private const val MODE_TAG = "FlipSpaces/Mode"
 
-        /** 0.5.24: when DeX's chrome is read again after the hold. */
+        /**
+         * 1.6.52: the stream host's virtual display id, shared in-process. ColorOS starts a
+         * plain Space on the phone whenever the virtual display appears, so the host's intent
+         * extra often does not reach a fresh activity; whichever way the Space is created it
+         * presents on this display instead. Set by StreamOut, cleared when it closes.
+         */
+        @Volatile
+        internal var streamVirtualDisplayId = -1        /** 0.5.24: when DeX's chrome is read again after the hold. */
         private const val CHROME_RECHECK_MS = 1_000L
 
         /** 0.5.26: how often the composition is read while the glasses warp. */

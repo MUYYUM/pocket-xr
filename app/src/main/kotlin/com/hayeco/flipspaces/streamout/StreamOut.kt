@@ -45,6 +45,7 @@ class StreamOut(
     var listener: Listener? = null
 
     fun start() {
+        EncoderOut.debugFile = java.io.File(activity.filesDir, "encoder_cfg.txt")
         Thread {
             runCatching {
                 val enc = EncoderOut(width, height, fps, bitrate) { buf, pts, key ->
@@ -61,6 +62,9 @@ class StreamOut(
                 )
                 display = d
                 val id = d.display.displayId
+                // 1.6.52: shared in-process: ColorOS starts a plain Space on the phone when the
+                // virtual display appears, and the Space presents on this id either way.
+                com.hayeco.flipspaces.spatial.SpaceActivity.streamVirtualDisplayId = id
                 listener?.onText("virtual glasses: display $id ${width}x$height")
 
                 val s = LinkSession("OnePlus 11 (Pocket XR)", pairCode, width, height, fps)
@@ -75,10 +79,39 @@ class StreamOut(
                     it.setClockOffset(s.clockOffsetNs)
                 }
                 WirelessImu.source = imuSource
-                listener?.onText("linked: ${s.peerName} (${s.peerWidth}x${s.peerHeight}@${s.peerFps}); rtt ${s.rttNs / 1e6} ms")
+                listener?.onText("linked: ${s.peerName} (${s.peerWidth}x${s.peerHeight}@${s.peerFps}); rtt ${s.rttNs / 1e6} ms; ${enc.configInfo}")
 
                 val failure = AppLauncher.openSpace(activity, id)
-                listener?.onText(if (failure == null) "Space opened on display $id" else "Space: ${failure.message}")
+                if (failure == null) {
+                    listener?.onText("Space opened on display $id")
+                } else {
+                    // 1.6.52: ColorOS refuses launching the Space onto the app's own VirtualDisplay
+                    // (launchDisplayId permission, even for the owner). Fall back to starting it on the
+                    // phone with the streamDisplayId extra; the Space then presents its view on the
+                    // virtual display itself.
+                    listener?.onText("Space via display id refused (${failure.message}); trying the presentation path")
+                    val i = android.content.Intent(activity, com.hayeco.flipspaces.spatial.SpaceActivity::class.java)
+                    i.putExtra("streamDisplayId", id)
+                    // 1.6.52: CLEAR_TASK beats the singleTask reuse (ColorOS starts a plain Space
+                    // on the phone when the virtual display appears), so the Space is created
+                    // with the streamDisplayId extra and opens straight into the Presentation.
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    runCatching { activity.startActivity(i) }
+                        .onSuccess { listener?.onText("Space starting with streamDisplayId=$id") }
+                        .onFailure { listener?.onError("Space start failed: ${it.message}") }
+                }
+
+                // 1.6.52: 调试：Space 起来后，在正前方放一个设置面板，电脑端即可直接看到画面内容。
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    com.hayeco.flipspaces.spatial.SpaceSession.send(
+                        com.hayeco.flipspaces.spatial.SpaceCommand.AddApp(
+                            com.hayeco.flipspaces.core.AppEntry(
+                                "Settings", "com.android.settings", "com.android.settings.Settings",
+                            ),
+                            inFrontOfGaze = true,
+                        )
+                    )
+                }, 8_000L)
 
                 receiveLoop(s)
             }.onFailure { t ->
@@ -111,6 +144,8 @@ class StreamOut(
                     }
                 }
                 Wire.TYPE_IDR -> encoder?.requestIdr()
+                // 1.6.52: this loop owns the socket, so IMU packets it sees go to the source's queue.
+                Wire.TYPE_IMU -> imuSource?.feed(p.payload)
             }
         }
     }
@@ -159,6 +194,7 @@ class StreamOut(
         encoder = null
         display = null
         socket = null
+        com.hayeco.flipspaces.spatial.SpaceActivity.streamVirtualDisplayId = -1
     }
 
     companion object {

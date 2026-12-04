@@ -28,10 +28,10 @@ class DecoderIn(
         if (old != null && old.inputFormat?.getInteger(MediaFormat.KEY_WIDTH) == w) return
         runCatching { old?.stop() }
         runCatching { old?.release() }
-        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, w, h)
+        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h)
         f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
         f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1 shl 20)
-        codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC).apply {
+        codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
             configure(f, output, null, 0)
             start()
         }

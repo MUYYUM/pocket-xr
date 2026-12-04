@@ -9,7 +9,7 @@ import java.nio.ByteOrder
  *
  * 控制面走 TCP（JSON 行：握手/配对/参数/时钟同步）；画面、IMU 和反馈走 UDP。
  *
- * UDP 包头（16 字节，小端）：
+ * UDP 包头（11 字节，小端）：
  *   magic  2B  0x5847 ("GX")
  *   type   1B  1=VIDEO 分片 2=IMU 3=FEEDBACK 4=IDR 请求 5=CLOCK
  *   seq    4B  包序号（丢包统计）
@@ -25,7 +25,7 @@ object Wire {
     const val TYPE_IDR = 4
     const val TYPE_CLOCK = 5
 
-    const val HEADER = 16
+    const val HEADER = 11
     const val MAX_FRAGMENT = 1200          // 一个 UDP 分片的载荷上限（留头空间）
     const val MAX_FRAME = 1 shl 20         // 一帧最大 1MB（HEVC 关键帧 3840x1080 约 300-600KB）
 

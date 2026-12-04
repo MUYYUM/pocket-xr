@@ -34,10 +34,20 @@ class OutHostActivity : Activity(), StreamOut.Listener {
                 status.text = "请输入 IP"
                 return@setOnClickListener
             }
-            out?.close()
-            out = StreamOut(this, h, PAIR_CODE).also { it.listener = this }
-            out!!.start()
+            startStream(h)
         }
+        // 调试：adb 启动自动开流（am start -e host 192.168.x.x）
+        intent.getStringExtra("host")?.let { h ->
+            host.setText(h)
+            status.text = "auto start with $h"
+            startStream(h)
+        }
+    }
+
+    private fun startStream(h: String) {
+        out?.close()
+        out = StreamOut(this, h, PAIR_CODE).also { it.listener = this }
+        out!!.start()
     }
 
     override fun onDestroy() {
@@ -47,11 +57,11 @@ class OutHostActivity : Activity(), StreamOut.Listener {
     }
 
     override fun onText(text: String) {
-        runOnUiThread { status.text = text }
+        runOnUiThread { status.append("\n$text") }
     }
 
     override fun onError(text: String) {
-        runOnUiThread { status.text = "失败：$text" }
+        runOnUiThread { status.append("\n失败：$text") }
     }
 
     companion object {

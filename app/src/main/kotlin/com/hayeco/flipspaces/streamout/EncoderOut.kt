@@ -21,8 +21,8 @@ class EncoderOut(
 ) {
     private val thread = HandlerThread("stream-encoder").apply { start() }
     private val handler = Handler(thread.looper)
-    private val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
-    val inputSurface: android.view.Surface = codec.createInputSurface()
+    private val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+    lateinit var inputSurface: android.view.Surface
 
     private val drain = object : Runnable {
         override fun run() {
@@ -34,19 +34,38 @@ class EncoderOut(
                 when {
                     idx >= 0 -> {
                         val buf = codec.getOutputBuffer(idx) ?: continue
-                        if (bi.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && bi.size > 0) {
+                        if (bi.size > 0) {
                             val copy = ByteBuffer.allocate(bi.size)
                             buf.position(bi.offset)
                             buf.limit(bi.offset + bi.size)
                             copy.put(buf)
                             copy.flip()
-                            val key = bi.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                            runCatching { onFrame(copy, bi.presentationTimeUs / 1000L, key) }
+                            if (bi.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                // 编码器的 CSD 包（部分编码器是长度前缀格式）；标准参数集从
+                                // outputFormat 的 csd-0/1/2（Annex-B）取，见 INFO_OUTPUT_FORMAT_CHANGED。
+                                if (config == null) config = ByteArray(copy.remaining()).also { copy.get(it) }
+                                configInfo = "config: packet ${config!!.size} bytes"
+                            } else {
+                                val key = bi.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                                val cfg = config
+                                if (key && cfg != null) {
+                                    // 关键帧前拼 Annex-B 参数集（本机编码器的 IDR 不带 VPS/SPS/PPS）
+                                    val merged = ByteBuffer.allocate(cfg.size + copy.remaining())
+                                    merged.put(cfg)
+                                    merged.put(copy)
+                                    merged.flip()
+                                    runCatching { onFrame(merged, bi.presentationTimeUs / 1000L, true) }
+                                } else {
+                                    runCatching { onFrame(copy, bi.presentationTimeUs / 1000L, key) }
+                                }
+                            }
                         }
                         codec.releaseOutputBuffer(idx, false)
                         drained = true
                     }
-                    idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                    idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        readCsd(codec.outputFormat, "event")
+                    }
                     else -> break
                 }
             }
@@ -55,19 +74,37 @@ class EncoderOut(
     }
 
     init {
-        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height)
+        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
         f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
         f.setInteger(MediaFormat.KEY_BITRATE_MODE, 2) // BITRATE_MODE_CBR
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-        // 实时编码：无 B 帧、低延迟（KEY_LATENCY 是 API 31+，低版本忽略）。
-        f.setInteger("max-bframes", 0)
-        f.setInteger(MediaFormat.KEY_LATENCY, 1)
-        f.setInteger(MediaFormat.KEY_PROFILE, 1) // HEVC Main
+        // 实时编码：无 B 帧（H.264 的关键帧自带 SPS/PPS，HEVC 不带，见 1.6.52 调试记录）
+        f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
         codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        inputSurface = codec.createInputSurface() // 必须在 configure 之后
         codec.start()
+        readCsd(codec.outputFormat, "after start")
         handler.post(drain)
+    }
+
+    /** 从输出格式读参数集（csd-0/1/2，Annex-B）。 */
+    private fun readCsd(fmt: MediaFormat, why: String) {
+        val nals = java.io.ByteArrayOutputStream()
+        for (k in listOf("csd-0", "csd-1", "csd-2")) {
+            val b = fmt.getByteBuffer(k)
+            if (b != null) {
+                b.position(0)
+                nals.write(b.array(), 0, b.remaining())
+            }
+        }
+        if (nals.size() > 0) {
+            config = nals.toByteArray()
+            configInfo = "config: csd $why ${config!!.size} bytes"
+        } else {
+            configInfo = "config: NO csd ($why); fmt ${fmt.toString()}"
+        }
     }
 
     /** 请求一个关键帧（对端丢包/刚连接时）。 */
@@ -81,15 +118,25 @@ class EncoderOut(
     }
 
     @Volatile private var closed = false
+    @Volatile private var config: ByteArray? = null
+
+    /** 调试：编码器参数集的获取状态（写入文件供 adb 读取；ColorOS 会过滤 logcat/UI 会被覆盖）。 */
+    @Volatile
+    var configInfo: String = "config: not seen"
+        private set(value) {
+            field = value
+            debugFile?.let { runCatching { it.writeText("$value\n") } }
+        }
+
+    companion object {
+        @Volatile var debugFile: java.io.File? = null
+        private const val TAG = "StreamEncoder"
+    }
 
     fun close() {
         closed = true
         runCatching { codec.stop() }
         runCatching { codec.release() }
         thread.quitSafely()
-    }
-
-    companion object {
-        private const val TAG = "StreamEncoder"
     }
 }

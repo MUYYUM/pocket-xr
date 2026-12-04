@@ -220,7 +220,6 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
             android:showWhenLocked="true"

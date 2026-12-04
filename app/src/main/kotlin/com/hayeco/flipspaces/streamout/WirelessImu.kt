@@ -33,32 +33,26 @@ class ImuSocketSource(private val socket: DatagramSocket, private val host: Stri
     private var lastHostNs = 0L
     private var clock = 0L // 与服务端的时钟偏移校正（ns），由会话层设置
 
+    /**
+     * 1.6.52: the video receive loop owns the datagram socket (it must not be received on from
+     * two threads), so IMU packets it sees are handed to this queue instead.
+     */
+    private val queue = java.util.concurrent.LinkedBlockingQueue<ImuReport>()
+
     /** 服务端时钟 - 本机时钟 的偏移（ns）。 */
     fun setClockOffset(offsetNs: Long) {
         clock = offsetNs
     }
 
-    override fun read(out: ArrayList<ImuReport>): Int {
-        out.clear()
-        var n = 0
-        for (i in 0 until 8) { // 一帧最多收几个包，避免积压
-            packet.length = buf.size
-            val got = try {
-                socket.soTimeout = 4
-                socket.receive(packet)
-            } catch (e: Exception) {
-                break
-            }
-            if (got == null) break
-            val size = packet.length
-            bytes += size
-            val p = Wire.parse(buf, size) ?: continue
-            if (p.type != Wire.TYPE_IMU) continue
-            val v = Wire.parseImu(p.payload, p.payload.size) ?: continue
-            val tsMs = v[0].toLong()
-            // 时间戳换算到本机时钟（服务端时钟 + 偏移）
-            val hostNs = tsMs * 1_000_000L + clock
-            out += ImuReport(
+    /** 视频接收循环把 IMU 包喂进来。 */
+    fun feed(payload: ByteArray) {
+        val v = Wire.parseImu(payload, payload.size) ?: return
+        bytes += payload.size
+        val tsMs = v[0].toLong()
+        // 时间戳换算到本机时钟（服务端时钟 + 偏移）
+        val hostNs = tsMs * 1_000_000L + clock
+        queue.offer(
+            ImuReport(
                 deviceId = 1L,
                 timestampNs = hostNs,
                 type = ImuReportType.IMU,
@@ -67,7 +61,16 @@ class ImuSocketSource(private val socket: DatagramSocket, private val host: Stri
                 mag = Vec3.ZERO,
                 temperatureC = 0f,
             )
-            reports++
+        )
+        reports++
+    }
+
+    override fun read(out: ArrayList<ImuReport>): Int {
+        out.clear()
+        var n = 0
+        while (n < 8) {
+            val r = queue.poll() ?: break
+            out += r
             n++
         }
         return n
