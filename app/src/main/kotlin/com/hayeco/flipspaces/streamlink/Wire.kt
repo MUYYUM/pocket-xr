@@ -27,6 +27,7 @@ object Wire {
     const val TYPE_AUDIO = 6
     const val TYPE_VIDEO_FEC = 7
     const val TYPE_CTRL = 8
+    const val TYPE_POSE = 9
 
     const val CTRL_RECENTER = 1
     const val CTRL_RENEGOTIATE = 2
@@ -35,6 +36,12 @@ object Wire {
     const val MAX_FRAGMENT = 1200          // 一个 UDP 分片的载荷上限（留头空间）
     const val MAX_FRAME = 2 shl 20         // 一帧最大 2MB（兼容高码率 HEVC/AVC 关键帧）
     const val FEC_GROUP = 8                // 每 8 个视频分片生成 1 个 XOR 校验包
+    const val FEC_INTERLEAVE_STRIDE = 4    // 交错 XOR 步长（可抗连续 4 包突发丢包）
+
+    const val AUDIO_FLAG_OPUS = 1
+    const val AUDIO_OPUS_FRAME_SAMPLES = 480
+    const val AUDIO_OPUS_PCM_BYTES = 1920  // 48kHz * 10ms * 2ch * 2B
+    const val POSE_PAYLOAD_BYTES = 36      // tsUs(8) + qw,qx,qy,qz(16) + gx,gy,gz(12)
 
     const val PORT_CONTROL = 9943          // 控制面 TCP（与 ALVR 默认同端口，便于记忆）
     const val PORT_STREAM = 9944           // 流面 UDP
@@ -85,17 +92,71 @@ object Wire {
         return b.array()
     }
 
+    /** 原位写入 11 字节 UDP 包头，用于零拷贝发包复用缓冲区。 */
+    fun writePacketHeader(dst: ByteArray, type: Int, seq: Int, keyframe: Boolean, payloadLen: Int, rsv: Int = 0) {
+        dst[0] = (MAGIC.toInt() and 0xFF).toByte()
+        dst[1] = ((MAGIC.toInt() ushr 8) and 0xFF).toByte()
+        dst[2] = type.toByte()
+        dst[3] = (seq and 0xFF).toByte()
+        dst[4] = ((seq ushr 8) and 0xFF).toByte()
+        dst[5] = ((seq ushr 16) and 0xFF).toByte()
+        dst[6] = ((seq ushr 24) and 0xFF).toByte()
+        dst[7] = (payloadLen and 0xFF).toByte()
+        dst[8] = ((payloadLen ushr 8) and 0xFF).toByte()
+        dst[9] = if (keyframe) 1 else 0
+        dst[10] = rsv.toByte()
+    }
+
+    /** 原位写入 12 字节视频分片头。 */
+    fun writeVideoHeader(dst: ByteArray, offset: Int, frameId: Int, frag: Int, frags: Int, ptsMs: Long) {
+        putIntLE(dst, offset, frameId)
+        putShortLE(dst, offset + 4, frag)
+        putShortLE(dst, offset + 6, frags)
+        putIntLE(dst, offset + 8, ptsMs.toInt())
+    }
+
+    /** 原位写入 16 字节 XOR FEC 校验头。 */
+    fun writeFecHeader(
+        dst: ByteArray,
+        offset: Int,
+        frameId: Int,
+        groupStart: Int,
+        groupCount: Int,
+        frags: Int,
+        ptsMs: Long,
+        lenXor: Int,
+    ) {
+        putIntLE(dst, offset, frameId)
+        putShortLE(dst, offset + 4, groupStart)
+        putShortLE(dst, offset + 6, groupCount)
+        putShortLE(dst, offset + 8, frags)
+        putIntLE(dst, offset + 10, ptsMs.toInt())
+        putShortLE(dst, offset + 14, lenXor)
+    }
+
+    /** 原位写入 4 字节音频时间戳头。 */
+    fun writeAudioHeader(dst: ByteArray, offset: Int, ptsMs: Long) {
+        putIntLE(dst, offset, ptsMs.toInt())
+    }
+
+    private fun putShortLE(b: ByteArray, o: Int, v: Int) {
+        b[o] = (v and 0xFF).toByte()
+        b[o + 1] = ((v ushr 8) and 0xFF).toByte()
+    }
+
+    private fun putIntLE(b: ByteArray, o: Int, v: Int) {
+        b[o] = (v and 0xFF).toByte()
+        b[o + 1] = ((v ushr 8) and 0xFF).toByte()
+        b[o + 2] = ((v ushr 16) and 0xFF).toByte()
+        b[o + 3] = ((v ushr 24) and 0xFF).toByte()
+    }
+
     /** 打包一个 UDP 包；[payload] 会被复制进新缓冲区。 */
-    fun packet(type: Int, seq: Int, keyframe: Boolean, payload: ByteArray): ByteArray {
-        val b = ByteBuffer.allocate(HEADER + payload.size).order(ByteOrder.LITTLE_ENDIAN)
-        b.putShort(MAGIC)
-        b.put(type.toByte())
-        b.putInt(seq)
-        b.putShort(payload.size.toShort())
-        b.put(if (keyframe) 1 else 0)
-        b.put(0)
-        b.put(payload)
-        return b.array()
+    fun packet(type: Int, seq: Int, keyframe: Boolean, payload: ByteArray, rsv: Int = 0): ByteArray {
+        val out = ByteArray(HEADER + payload.size)
+        writePacketHeader(out, type, seq, keyframe, payload.size, rsv)
+        System.arraycopy(payload, 0, out, HEADER, payload.size)
+        return out
     }
 
     /** 解析一个 UDP 包；格式不对返回 null。 */
@@ -107,25 +168,36 @@ object Wire {
         val seq = b.int
         val len = b.short.toInt() and 0xFFFF
         val key = b.get().toInt() != 0
-        b.get() // rsv
+        val rsv = b.get().toInt() and 0xFF
         if (len < 0 || HEADER + len > size) return null
         val payload = ByteArray(len)
         b.get(payload)
-        return Packet(type, seq, key, payload)
+        return Packet(type, seq, key, payload, rsv)
     }
 
-    class Packet(val type: Int, val seq: Int, val keyframe: Boolean, val payload: ByteArray)
+    class Packet(val type: Int, val seq: Int, val keyframe: Boolean, val payload: ByteArray, val rsv: Int = 0)
 
-    /** IMU 载荷：ts(4 毫秒) + gyro 3x4 + accel 3x4，共 28 字节。 */
-    fun imuPayload(tsMs: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float): ByteArray {
-        val b = ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN)
+    /** IMU 载荷：28 字节（兼容旧端）或 32 字节（末尾附加 4B 亚毫秒微秒偏移 0..999）。 */
+    fun imuPayload(
+        tsMs: Long,
+        gx: Float,
+        gy: Float,
+        gz: Float,
+        ax: Float,
+        ay: Float,
+        az: Float,
+        subMsUs: Int = -1,
+    ): ByteArray {
+        val len = if (subMsUs in 0..999) 32 else 28
+        val b = ByteBuffer.allocate(len).order(ByteOrder.LITTLE_ENDIAN)
         b.putInt(tsMs.toInt())
         b.putFloat(gx).putFloat(gy).putFloat(gz)
         b.putFloat(ax).putFloat(ay).putFloat(az)
+        if (len == 32) b.putInt(subMsUs)
         return b.array()
     }
 
-    /** 解码后的 IMU 样本（[tsMs] 保持无符号 32 位毫秒精度，不经 Float 截断）。 */
+    /** 解码后的 IMU 样本（兼容 28B 旧包与 32B 微秒增强包）。 */
     data class ImuSample(
         val tsMs: Long,
         val gx: Float,
@@ -134,13 +206,67 @@ object Wire {
         val ax: Float,
         val ay: Float,
         val az: Float,
-    )
+        val subMsUs: Int = 0,
+    ) {
+        val tsUs: Long get() = tsMs * 1_000L + subMsUs
+    }
 
     fun parseImuSample(payload: ByteArray, size: Int): ImuSample? {
         if (size < 28) return null
         val b = ByteBuffer.wrap(payload, 0, size).order(ByteOrder.LITTLE_ENDIAN)
         val ts = b.int.toLong() and 0xFFFF_FFFFL
-        return ImuSample(ts, b.float, b.float, b.float, b.float, b.float, b.float)
+        val gx = b.float
+        val gy = b.float
+        val gz = b.float
+        val ax = b.float
+        val ay = b.float
+        val az = b.float
+        val subUs = if (size >= 32) b.int.coerceIn(0, 999) else 0
+        return ImuSample(ts, gx, gy, gz, ax, ay, az, subUs)
+    }
+
+    /** 直接融合姿态载荷（36 字节）：tsUs(8) + qw,qx,qy,qz(16) + gx,gy,gz(12)。 */
+    fun posePayload(
+        tsUs: Long,
+        qw: Float,
+        qx: Float,
+        qy: Float,
+        qz: Float,
+        gx: Float,
+        gy: Float,
+        gz: Float,
+    ): ByteArray {
+        val b = ByteBuffer.allocate(POSE_PAYLOAD_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        b.putLong(tsUs)
+        b.putFloat(qw).putFloat(qx).putFloat(qy).putFloat(qz)
+        b.putFloat(gx).putFloat(gy).putFloat(gz)
+        return b.array()
+    }
+
+    data class PoseSample(
+        val tsUs: Long,
+        val qw: Float,
+        val qx: Float,
+        val qy: Float,
+        val qz: Float,
+        val gx: Float,
+        val gy: Float,
+        val gz: Float,
+    )
+
+    fun parsePoseSample(payload: ByteArray, size: Int): PoseSample? {
+        if (size < POSE_PAYLOAD_BYTES) return null
+        val b = ByteBuffer.wrap(payload, 0, size).order(ByteOrder.LITTLE_ENDIAN)
+        return PoseSample(
+            tsUs = b.long,
+            qw = b.float,
+            qx = b.float,
+            qy = b.float,
+            qz = b.float,
+            gx = b.float,
+            gy = b.float,
+            gz = b.float,
+        )
     }
 
     fun parseImu(payload: ByteArray, size: Int): FloatArray? {

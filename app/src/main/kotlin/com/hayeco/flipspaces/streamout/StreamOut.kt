@@ -1,17 +1,14 @@
 package com.hayeco.flipspaces.streamout
 
 import android.content.Context
-import android.content.Intent
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
-import com.hayeco.flipspaces.platform.AppLauncher
 import com.hayeco.flipspaces.spatial.HeadTracker
 import com.hayeco.flipspaces.spatial.SpaceActivity
 import com.hayeco.flipspaces.spatial.SpaceCommand
 import com.hayeco.flipspaces.spatial.SpaceSession
 import com.hayeco.flipspaces.streamlink.LinkSession
+import com.hayeco.flipspaces.streamlink.StreamOpus
 import com.hayeco.flipspaces.streamlink.Wire
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -22,10 +19,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 
 /**
- * 1.6.52 / 1.6.66: 一加 11 端的串流主机会话。
- * - 自动或手动匹配眼镜端 3D SBS (3840×1080) / 2D 平屏 (1920×1080) 分辨率并创建虚拟显示；
- * - 零拷贝编码发送（HEVC/AVC + 可选 XOR FEC 抗丢包 + 大包微步控），大缓冲 UDP Socket；
- * - 接入无线眼镜 IMU 后立即 `HeadTracker.kick()` 秒级切换，并支持低延迟无线音频与断线自动重连。
+ * 1.6.52 / 1.7.0: 一加 11 端的串流主机会话（终极低延迟直出架构）。
+ * - 使用 [StreamSpaceEngine] 无头 EGL3 线程直接渲染进 [EncoderOut.inputSurface]，跳过 `VirtualDisplay` 与 SurfaceFlinger，
+ *   真正解锁 60 / 90 / 120 fps；
+ * - 异步 `MediaCodec.Callback` 零轮询编码 + 零拷贝发送缓冲复用 + 交错步长抗突发 FEC（`stride=4`）；
+ * - 优先协商 Opus 96kbps + In-Band FEC 音频，并支持直收 **VITURE Pro Gen1** 四元数姿态（`TYPE_POSE`）。
  */
 class StreamOut(
     context: Context,
@@ -87,7 +85,11 @@ class StreamOut(
         val peerBatteryPct: Int = -1,
         val targetFps: Int = 60,
         val audioOn: Boolean = false,
+        val audioCodec: String = "pcm",
         val fecOn: Boolean = false,
+        val fecStride: Int = Wire.FEC_INTERLEAVE_STRIDE,
+        val renderPath: String = "EGL直出",
+        val poseDirect: Boolean = false,
     )
 
     interface Listener {
@@ -97,7 +99,7 @@ class StreamOut(
     }
 
     private val appContext = context.applicationContext
-    @Volatile private var display: VirtualDisplay? = null
+    @Volatile private var spaceEngine: StreamSpaceEngine? = null
     @Volatile private var encoder: EncoderOut? = null
     @Volatile private var audioOut: AudioOut? = null
     @Volatile private var socket: DatagramSocket? = null
@@ -107,10 +109,12 @@ class StreamOut(
     @Volatile private var closed = false
 
     private val seq = AtomicInteger(0)
+    private val audioSeq = AtomicInteger(0)
     private val frameId = AtomicInteger(0)
     private val encodedFrames = AtomicInteger(0)
+    private val bitrateLock = Any()
     @Volatile private var bitrate = qualityPreset.initHevcBps
-    private var lostSince = 0
+    @Volatile private var lostSince = 0
     @Volatile private var lastBitrateDownMs = 0L
     @Volatile private var lastBitrateUpMs = 0L
     @Volatile private var lastLossMs = 0L
@@ -119,8 +123,18 @@ class StreamOut(
     @Volatile private var minRttMs = Float.MAX_VALUE
     @Volatile private var maxRttMs = 0f
     @Volatile private var peerBatteryPct = -1
+    @Volatile private var negotiatedAudioCodec = LinkSession.CODEC_AUDIO_PCM
     private var lastReportedStatsMs = 0L
     private var prevImuCount = 0L
+
+    // 零拷贝复用发送缓冲区（仅由 stream-encoder 回调线程串行访问，音频与时钟使用独立缓冲区）
+    private var txFrameBuf = ByteArray(128 * 1024)
+    private val txVideoPkt = ByteArray(Wire.HEADER + Wire.VIDEO_TAIL + Wire.MAX_FRAGMENT)
+    private val txVideoDg = DatagramPacket(txVideoPkt, txVideoPkt.size)
+    private val txFecPkt = ByteArray(Wire.HEADER + Wire.FEC_TAIL + Wire.MAX_FRAGMENT)
+    private val txFecDg = DatagramPacket(txFecPkt, txFecPkt.size)
+    private val txAudioPkt = ByteArray(Wire.HEADER + Wire.AUDIO_TAIL + Wire.AUDIO_OPUS_PCM_BYTES)
+    private val txAudioDg = DatagramPacket(txAudioPkt, txAudioPkt.size)
 
     var listener: Listener? = null
 
@@ -160,6 +174,7 @@ class StreamOut(
         maxRttMs = 0f
         prevImuCount = 0L
         val wantAudio = mediaProjection != null
+        val wantAudioCodec = if (wantAudio && StreamOpus.available) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
         val (reqW, reqH) = requestedSize()
         val probeW = if (reqW > 0) reqW else width
         val probeH = if (reqH > 0) reqH else height
@@ -177,6 +192,7 @@ class StreamOut(
             fps = fps,
             preferredCodec = wantCodec,
             preferAudio = wantAudio,
+            preferredAudioCodec = wantAudioCodec,
         )
         session = s
         listener?.onText("connecting to $host (${wantCodec.uppercase()})...")
@@ -185,25 +201,15 @@ class StreamOut(
         if (closed) return
 
         val (outW, outH) = resolveTargetSize(s)
+        val outFps = s.peerFps.coerceIn(30, 120)
         val mime = LinkSession.mimeOf(s.negotiatedCodec)
-        bitrate = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) qualityPreset.initHevcBps else qualityPreset.initAvcBps
-        val enc = EncoderOut(outW, outH, fps, bitrate, mime) { buf, pts, key ->
-            sendFrame(buf, pts, key)
+        synchronized(bitrateLock) {
+            bitrate = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) qualityPreset.initHevcBps else qualityPreset.initAvcBps
+        }
+        val enc = EncoderOut(outW, outH, outFps, bitrate, mime) { buf, offset, size, csd, pts, key ->
+            sendFrame(buf, offset, size, csd, pts, key)
         }
         encoder = enc
-
-        val manager = appContext.getSystemService(DisplayManager::class.java)
-        val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-        val d = manager.createVirtualDisplay(
-            com.hayeco.flipspaces.core.spatial.PanelDisplays.RIG_NAME,
-            outW, outH, 320, enc.inputSurface, flags,
-        )
-        display = d
-        val id = d.display.displayId
-        SpaceActivity.streamVirtualDisplayId = id
-        listener?.onText("virtual glasses: display $id ${outW}x$outH (${enc.activeMime})")
 
         peer = InetAddress.getByName(host)
         socket = DatagramSocket().apply {
@@ -212,6 +218,19 @@ class StreamOut(
             receiveBufferSize = UDP_BUF_BYTES
         }
 
+        val engine = StreamSpaceEngine(
+            appContext = appContext,
+            outputSurface = enc.inputSurface,
+            width = outW,
+            height = outH,
+            targetFps = outFps,
+        ) { msg -> listener?.onText(msg) }
+        if (!engine.start()) {
+            engine.close()
+            throw RuntimeException("EGL direct space engine start failed")
+        }
+        spaceEngine = engine
+
         imuSource = ImuSocketSource().also {
             it.setClockOffset(s.clockOffsetNs)
         }
@@ -219,20 +238,25 @@ class StreamOut(
         HeadTracker.kick("wireless stream linked")
 
         var audioActive = false
+        negotiatedAudioCodec = s.negotiatedAudioCodec
         if (mediaProjection != null && s.negotiatedAudio) {
+            val useOpus = s.negotiatedAudioCodec == LinkSession.CODEC_AUDIO_OPUS
             val existingAudio = audioOut
             if (existingAudio != null) {
                 existingAudio.sendingEnabled = true
                 audioActive = true
+                negotiatedAudioCodec = if (existingAudio.activeOpus) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
             } else {
                 val aOut = AudioOut(
                     projection = mediaProjection,
-                    onAudio = { pcm, len, ptsMs -> sendAudio(pcm, len, ptsMs) },
+                    useOpus = useOpus,
+                    onAudio = { data, len, ptsMs, isOpus -> sendAudio(data, len, ptsMs, isOpus) },
                     onError = { msg -> listener?.onText("音频跳过：$msg") },
                 )
                 if (aOut.start()) {
                     audioOut = aOut
                     audioActive = true
+                    negotiatedAudioCodec = if (aOut.activeOpus) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
                 }
             }
         } else {
@@ -240,8 +264,8 @@ class StreamOut(
         }
 
         listener?.onText(
-            "linked: ${s.peerName} (${outW}x${outH}@${s.peerFps}, ${s.negotiatedCodec}, " +
-                "FEC=${if (enableFec) "ON" else "OFF"}, Audio=${if (audioActive) "ON" else "OFF"}); " +
+            "linked: ${s.peerName} (${outW}x${outH}@$outFps, ${s.negotiatedCodec}, EGL直出, " +
+                "FEC=${if (enableFec) "交错×4" else "OFF"}, Audio=${if (audioActive) negotiatedAudioCodec.uppercase() else "OFF"}); " +
                 "rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
         )
         listener?.onStats(
@@ -254,26 +278,17 @@ class StreamOut(
                 fps = 0,
                 bitrateMbps = bitrate / 1_000_000f,
                 imuPackets = 0L,
+                targetFps = outFps,
                 audioOn = audioActive,
+                audioCodec = negotiatedAudioCodec,
                 fecOn = enableFec,
+                fecStride = Wire.FEC_INTERLEAVE_STRIDE,
+                renderPath = "EGL直出",
+                poseDirect = false,
             ),
         )
 
-        val failure = AppLauncher.openSpace(appContext, id)
-        if (failure == null) {
-            listener?.onText("Space opened on display $id")
-        } else {
-            listener?.onText("Space via display id refused (${failure.message}); trying presentation path")
-            val i = Intent(appContext, SpaceActivity::class.java).apply {
-                putExtra("streamDisplayId", id)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            }
-            runCatching { appContext.startActivity(i) }
-                .onSuccess { listener?.onText("Space starting with streamDisplayId=$id") }
-                .onFailure { listener?.onError("Space start failed: ${it.message}") }
-        }
-
-        receiveLoop(s, outW, outH, audioActive)
+        receiveLoop(s, outW, outH, outFps, audioActive)
     }
 
     private fun requestedSize(): Pair<Int, Int> = when (resolutionMode) {
@@ -294,7 +309,7 @@ class StreamOut(
         }
     }
 
-    private fun receiveLoop(s: LinkSession, outW: Int, outH: Int, audioActive: Boolean) {
+    private fun receiveLoop(s: LinkSession, outW: Int, outH: Int, outFps: Int, audioActive: Boolean) {
         val sock = socket ?: return
         val buf = ByteArray(4096)
         val packet = DatagramPacket(buf, buf.size)
@@ -316,7 +331,7 @@ class StreamOut(
             } catch (_: Exception) {
                 if (closed) break
                 val now = System.currentTimeMillis()
-                maybeReportStats(s, outW, outH, audioActive, now)
+                maybeReportStats(s, outW, outH, outFps, audioActive, now)
                 if (now - lastPacketMs > PEER_IDLE_TIMEOUT_MS) {
                     throw RuntimeException("peer idle timeout")
                 }
@@ -340,6 +355,7 @@ class StreamOut(
                     }
                     Wire.TYPE_IDR -> encoder?.requestIdr()
                     Wire.TYPE_IMU -> imuSource?.feed(p.payload)
+                    Wire.TYPE_POSE -> imuSource?.feedPose(p.payload)
                     Wire.TYPE_CLOCK -> {
                         if (p.payload.size >= 8) {
                             val t1 = ByteBuffer.wrap(p.payload, 0, 8).order(ByteOrder.LITTLE_ENDIAN).long
@@ -366,7 +382,7 @@ class StreamOut(
                     }
                 }
             }
-            maybeReportStats(s, outW, outH, audioActive, now)
+            maybeReportStats(s, outW, outH, outFps, audioActive, now)
         }
     }
 
@@ -378,13 +394,14 @@ class StreamOut(
         runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, Wire.PORT_STREAM)) }
     }
 
-    private fun maybeReportStats(s: LinkSession, outW: Int, outH: Int, audioActive: Boolean, now: Long) {
+    private fun maybeReportStats(s: LinkSession, outW: Int, outH: Int, outFps: Int, audioActive: Boolean, now: Long) {
         val elapsed = now - lastReportedStatsMs
         if (elapsed < 1000L) return
         val frames = encodedFrames.getAndSet(0)
         val curFps = ((frames * 1000L) / elapsed).toInt()
         lastReportedStatsMs = now
-        val imuCount = imuSource?.counts?.reports ?: 0L
+        val src = imuSource
+        val imuCount = src?.counts?.reports ?: 0L
         val imuDelta = (imuCount - prevImuCount).coerceAtLeast(0L)
         prevImuCount = imuCount
         val imuHz = ((imuDelta * 1000L) / elapsed).toInt()
@@ -404,9 +421,13 @@ class StreamOut(
                 rttMaxMs = maxRttMs,
                 lostPackets = lostSince,
                 peerBatteryPct = peerBatteryPct,
-                targetFps = fps,
+                targetFps = outFps,
                 audioOn = audioActive,
+                audioCodec = negotiatedAudioCodec,
                 fecOn = enableFec,
+                fecStride = Wire.FEC_INTERLEAVE_STRIDE,
+                renderPath = "EGL直出",
+                poseDirect = src?.usingDirectPose == true,
             ),
         )
     }
@@ -414,112 +435,186 @@ class StreamOut(
     private fun adaptBitrate(queue: Int, lost: Int) {
         val enc = encoder ?: return
         val now = System.currentTimeMillis()
-        if (lost > 0) {
-            enc.requestIdr()
-            lastLossMs = now
-        }
-        if (queue >= 4) {
-            if (now - lastBitrateDownMs >= BITRATE_DOWN_COOLDOWN_MS) {
-                bitrate = (bitrate * 0.85f).toInt().coerceAtLeast(qualityPreset.minBps)
-                enc.setBitrate(bitrate)
-                lastBitrateDownMs = now
-                listener?.onText("decode queue $queue; bitrate -> ${bitrate / 1_000_000} Mbps")
+        synchronized(bitrateLock) {
+            if (lost > 0) {
+                enc.requestIdr()
+                lastLossMs = now
             }
-        } else if (queue <= 1 && lost == 0) {
-            if (now - lastBitrateDownMs >= BITRATE_UP_COOLDOWN_MS &&
-                now - lastLossMs >= BITRATE_UP_COOLDOWN_MS &&
-                now - lastBitrateUpMs >= BITRATE_UP_COOLDOWN_MS
-            ) {
-                bitrate = (bitrate * 1.05f).toInt().coerceAtMost(qualityPreset.maxBps)
-                enc.setBitrate(bitrate)
-                lastBitrateUpMs = now
+            if (queue >= 4) {
+                if (now - lastBitrateDownMs >= BITRATE_DOWN_COOLDOWN_MS) {
+                    bitrate = (bitrate * 0.85f).toInt().coerceAtLeast(qualityPreset.minBps)
+                    enc.setBitrate(bitrate)
+                    lastBitrateDownMs = now
+                    listener?.onText("decode queue $queue; bitrate -> ${bitrate / 1_000_000} Mbps")
+                }
+            } else if (queue <= 1 && lost == 0) {
+                if (now - lastBitrateDownMs >= BITRATE_UP_COOLDOWN_MS &&
+                    now - lastLossMs >= BITRATE_UP_COOLDOWN_MS &&
+                    now - lastBitrateUpMs >= BITRATE_UP_COOLDOWN_MS
+                ) {
+                    bitrate = (bitrate * 1.05f).toInt().coerceAtMost(qualityPreset.maxBps)
+                    enc.setBitrate(bitrate)
+                    lastBitrateUpMs = now
+                }
             }
         }
     }
 
-    private fun sendFrame(buf: ByteBuffer, ptsMs: Long, keyframe: Boolean) {
+    private fun sendFrame(
+        buf: ByteBuffer,
+        offset: Int,
+        size: Int,
+        csdPrefix: ByteArray?,
+        ptsMs: Long,
+        keyframe: Boolean,
+    ) {
         val sock = socket ?: return
         val addr = peer ?: return
-        if (closed) return
-        val data = ByteArray(buf.remaining())
-        buf.get(data)
-        if (data.size > Wire.MAX_FRAME) {
-            listener?.onText("帧过大(${data.size / 1024}KB > ${Wire.MAX_FRAME / 1024}KB)，已丢弃并下调码率")
+        if (closed || size <= 0) return
+
+        val csdLen = csdPrefix?.size ?: 0
+        val totalLen = csdLen + size
+        if (totalLen > Wire.MAX_FRAME) {
+            listener?.onText("帧过大(${totalLen / 1024}KB > ${Wire.MAX_FRAME / 1024}KB)，已丢弃并下调码率")
             adaptBitrate(4, 1)
             return
         }
+        if (txFrameBuf.size < totalLen) {
+            txFrameBuf = ByteArray(maxOf(totalLen, txFrameBuf.size * 2))
+        }
+        val frame = txFrameBuf
+        if (csdPrefix != null && csdLen > 0) {
+            System.arraycopy(csdPrefix, 0, frame, 0, csdLen)
+        }
+        val dup = buf.duplicate()
+        dup.position(offset)
+        dup.limit(offset + size)
+        dup.get(frame, csdLen, size)
+
         encodedFrames.incrementAndGet()
 
-        val frags = (data.size + Wire.MAX_FRAGMENT - 1) / Wire.MAX_FRAGMENT
+        val frags = (totalLen + Wire.MAX_FRAGMENT - 1) / Wire.MAX_FRAGMENT
         if (frags <= 0) return
         val id = frameId.getAndIncrement()
 
-        var groupStart = 0
-        while (groupStart < frags && !closed) {
-            val groupCount = minOf(Wire.FEC_GROUP, frags - groupStart)
-            var maxLen = 0
-            var lenXor = 0
+        val stride = when {
+            frags >= 16 -> Wire.FEC_INTERLEAVE_STRIDE
+            frags >= 6 -> 2
+            else -> 1
+        }
+        val superBlockSize = Wire.FEC_GROUP * stride
+        var superBase = 0
+        var paceCounter = 0
 
-            for (k in 0 until groupCount) {
-                val f = groupStart + k
-                val offset = f * Wire.MAX_FRAGMENT
-                val n = minOf(Wire.MAX_FRAGMENT, data.size - offset)
-                if (n > maxLen) maxLen = n
-                lenXor = lenXor xor n
+        while (superBase < frags && !closed) {
+            val rem = frags - superBase
+            val superCount = minOf(superBlockSize, rem)
 
-                val payload = ByteArray(Wire.VIDEO_TAIL + n)
-                val head = Wire.videoHeader(id, f, frags, ptsMs)
-                System.arraycopy(head, 0, payload, 0, head.size)
-                System.arraycopy(data, offset, payload, head.size, n)
-                val pkt = Wire.packet(Wire.TYPE_VIDEO, seq.getAndIncrement(), keyframe, payload)
-                runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, Wire.PORT_STREAM)) }
+            // 1. 按序发出本超级块内的所有视频分片（原位零拷贝写入 txVideoPkt）
+            for (i in 0 until superCount) {
+                if (closed) break
+                val f = superBase + i
+                val fragOffset = f * Wire.MAX_FRAGMENT
+                val n = minOf(Wire.MAX_FRAGMENT, totalLen - fragOffset)
+                val payloadLen = Wire.VIDEO_TAIL + n
+                Wire.writePacketHeader(txVideoPkt, Wire.TYPE_VIDEO, seq.getAndIncrement(), keyframe, payloadLen)
+                Wire.writeVideoHeader(txVideoPkt, Wire.HEADER, id, f, frags, ptsMs)
+                System.arraycopy(frame, fragOffset, txVideoPkt, Wire.HEADER + Wire.VIDEO_TAIL, n)
+                txVideoDg.setData(txVideoPkt, 0, Wire.HEADER + payloadLen)
+                txVideoDg.address = addr
+                txVideoDg.port = Wire.PORT_STREAM
+                runCatching { sock.send(txVideoDg) }
+                paceCounter++
+                if (frags > 24 && paceCounter % Wire.FEC_GROUP == 0) {
+                    LockSupport.parkNanos(PACE_NANOS)
+                }
             }
 
-            if (enableFec && groupCount >= 2 && maxLen > 0) {
-                val fecPayload = ByteArray(Wire.FEC_TAIL + maxLen)
-                val fecHead = Wire.fecHeader(id, groupStart, groupCount, frags, ptsMs, lenXor)
-                System.arraycopy(fecHead, 0, fecPayload, 0, fecHead.size)
-                for (k in 0 until groupCount) {
-                    val f = groupStart + k
-                    val offset = f * Wire.MAX_FRAGMENT
-                    val n = minOf(Wire.MAX_FRAGMENT, data.size - offset)
-                    for (i in 0 until n) {
-                        val pos = fecHead.size + i
-                        fecPayload[pos] = ((fecPayload[pos].toInt() and 0xFF) xor (data[offset + i].toInt() and 0xFF)).toByte()
+            // 2. 交错步长 stride 生成最多 stride 个 XOR 校验包（抗连续 4 包突发丢包）
+            if (enableFec && !closed) {
+                for (phase in 0 until stride) {
+                    val gStart = superBase + phase
+                    if (gStart >= frags) break
+                    var gCount = 0
+                    var maxLen = 0
+                    var lenXor = 0
+                    var idx = gStart
+                    while (idx < superBase + superCount) {
+                        val n = minOf(Wire.MAX_FRAGMENT, totalLen - idx * Wire.MAX_FRAGMENT)
+                        if (n > maxLen) maxLen = n
+                        lenXor = lenXor xor n
+                        gCount++
+                        idx += stride
+                    }
+                    if (gCount >= 2 && maxLen > 0) {
+                        val fecPayloadLen = Wire.FEC_TAIL + maxLen
+                        Wire.writePacketHeader(
+                            txFecPkt,
+                            Wire.TYPE_VIDEO_FEC,
+                            seq.getAndIncrement(),
+                            keyframe,
+                            fecPayloadLen,
+                            rsv = stride,
+                        )
+                        Wire.writeFecHeader(
+                            txFecPkt,
+                            Wire.HEADER,
+                            id,
+                            gStart,
+                            gCount,
+                            frags,
+                            ptsMs,
+                            lenXor,
+                        )
+                        val parityBase = Wire.HEADER + Wire.FEC_TAIL
+                        java.util.Arrays.fill(txFecPkt, parityBase, parityBase + maxLen, 0.toByte())
+                        var kIdx = gStart
+                        while (kIdx < superBase + superCount) {
+                            val srcOff = kIdx * Wire.MAX_FRAGMENT
+                            val n = minOf(Wire.MAX_FRAGMENT, totalLen - srcOff)
+                            for (b in 0 until n) {
+                                txFecPkt[parityBase + b] =
+                                    ((txFecPkt[parityBase + b].toInt() and 0xFF) xor (frame[srcOff + b].toInt() and 0xFF)).toByte()
+                            }
+                            kIdx += stride
+                        }
+                        txFecDg.setData(txFecPkt, 0, Wire.HEADER + fecPayloadLen)
+                        txFecDg.address = addr
+                        txFecDg.port = Wire.PORT_STREAM
+                        runCatching { sock.send(txFecDg) }
                     }
                 }
-                val fecPkt = Wire.packet(Wire.TYPE_VIDEO_FEC, seq.getAndIncrement(), keyframe, fecPayload)
-                runCatching { sock.send(DatagramPacket(fecPkt, fecPkt.size, addr, Wire.PORT_STREAM)) }
             }
 
-            groupStart += groupCount
-            if (frags > 24 && groupStart < frags) {
-                LockSupport.parkNanos(PACE_NANOS)
-            }
+            superBase += superCount
         }
     }
 
-    private fun sendAudio(pcm: ByteArray, length: Int, ptsMs: Long) {
+    private fun sendAudio(data: ByteArray, length: Int, ptsMs: Long, isOpus: Boolean) {
         val sock = socket ?: return
         val addr = peer ?: return
-        if (closed || length <= 0) return
-        val payload = ByteArray(Wire.AUDIO_TAIL + length)
-        val head = Wire.audioHeader(ptsMs)
-        System.arraycopy(head, 0, payload, 0, head.size)
-        System.arraycopy(pcm, 0, payload, head.size, length)
-        val pkt = Wire.packet(Wire.TYPE_AUDIO, seq.getAndIncrement(), false, payload)
-        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, Wire.PORT_STREAM)) }
+        if (closed || length <= 0 || Wire.HEADER + Wire.AUDIO_TAIL + length > txAudioPkt.size) return
+        val payloadLen = Wire.AUDIO_TAIL + length
+        val rsv = if (isOpus) Wire.AUDIO_FLAG_OPUS else 0
+        Wire.writePacketHeader(txAudioPkt, Wire.TYPE_AUDIO, audioSeq.getAndIncrement(), false, payloadLen, rsv = rsv)
+        Wire.writeAudioHeader(txAudioPkt, Wire.HEADER, ptsMs)
+        System.arraycopy(data, 0, txAudioPkt, Wire.HEADER + Wire.AUDIO_TAIL, length)
+        txAudioDg.setData(txAudioPkt, 0, Wire.HEADER + payloadLen)
+        txAudioDg.address = addr
+        txAudioDg.port = Wire.PORT_STREAM
+        runCatching { sock.send(txAudioDg) }
     }
 
     private fun cleanupSessionResources() {
         runCatching { imuSource?.close() }
         WirelessImu.source = null
         audioOut?.sendingEnabled = false
+        // 先关闭 EGL 直出引擎再销毁编码器（避免 GL 向已销毁 inputSurface swapBuffers）
+        runCatching { spaceEngine?.close() }
+        spaceEngine = null
         runCatching { encoder?.close() }
-        runCatching { socket?.close() }
-        runCatching { display?.release() }
         encoder = null
-        display = null
+        runCatching { socket?.close() }
         socket = null
         imuSource = null
         session = null
@@ -528,13 +623,10 @@ class StreamOut(
     fun close(finishSpace: Boolean = true) {
         if (closed) return
         closed = true
-        val hadVirtualSpace = SpaceActivity.streamVirtualDisplayId >= 0
         cleanupSessionResources()
         if (finishSpace) {
             SpaceActivity.streamVirtualDisplayId = -1
-            if (hadVirtualSpace) {
-                runCatching { SpaceActivity.alive()?.finish() }
-            }
+            runCatching { SpaceActivity.alive()?.finish() }
         }
         runCatching { audioOut?.close() }
         audioOut = null
@@ -543,11 +635,6 @@ class StreamOut(
 
     companion object {
         private const val TAG = "StreamOut"
-        private const val BITRATE_INIT_HEVC = 30_000_000
-        private const val BITRATE_INIT_AVC = 45_000_000
-        private const val BITRATE_INIT = BITRATE_INIT_HEVC
-        private const val BITRATE_MIN = 10_000_000
-        private const val BITRATE_MAX = 80_000_000
         private const val UDP_BUF_BYTES = 2 * 1024 * 1024
         private const val PACE_NANOS = 120_000L
         private const val BITRATE_DOWN_COOLDOWN_MS = 600L

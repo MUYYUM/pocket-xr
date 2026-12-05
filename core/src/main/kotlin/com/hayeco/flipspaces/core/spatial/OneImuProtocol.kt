@@ -38,7 +38,7 @@ object OneImuProtocol {
     const val TYPE_MAGNETOMETER = 0x04
 }
 
-enum class ImuReportType { IMU, MAGNETOMETER }
+enum class ImuReportType { IMU, MAGNETOMETER, POSE }
 
 data class ImuReport(
     val deviceId: Long,
@@ -50,6 +50,8 @@ data class ImuReport(
     val accel: Vec3,
     val mag: Vec3,
     val temperatureC: Float,
+    /** Optional pre-fused orientation in Pocket XR head axes (used for VITURE Gen1 direct pose). */
+    val orientation: Quat? = null,
 )
 
 /** Totals since the framer was created, for the diagnostics screen. */

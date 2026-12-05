@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 1.6.69: OutHost scroll & async codec probe, auto resolution sync on plug-in, finishSpace gate, 2MB MAX_FRAME, 60/90/120fps, battery feedback, auto stream display on plug-in.
-        versionCode = 256
-        versionName = "1.6.69"
+        // 1.7.0: StreamSpaceEngine direct EGL (60/90/120fps), Opus FEC+PLC audio, async MediaCodec.Callback, interleaved FECx4, VITURE Gen1 direct POSE, PBO async AI 3D readback.
+        versionCode = 257
+        versionName = "1.7.0"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB

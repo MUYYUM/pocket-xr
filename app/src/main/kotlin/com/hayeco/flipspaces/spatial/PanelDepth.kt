@@ -245,7 +245,15 @@ internal class PanelDepth(private val context: Context) {
     private var colorTex = 0
     private var rw = 0
     private var rh = 0
-    private var readBuf: ByteBuffer? = null
+    private val depthPbo = IntArray(2)
+    private var depthPboSlot = 0
+    private var depthPboPending = false
+    private var pendingPanelId = -1
+    private var pendingW = 0
+    private var pendingH = 0
+    private var pendingCrop = floatArrayOf(0f, 0f, 1f, 1f)
+    private val pendingBaseX = FloatArray(COLS * ROWS)
+    private val pendingBaseY = FloatArray(COLS * ROWS)
     private var lastSubmitMs = 0L
 
     /**
@@ -276,7 +284,9 @@ internal class PanelDepth(private val context: Context) {
     // ---- 1.6.34: the motion field (GL thread only) ----
     private var mFbo = 0
     private var mTex = 0
-    private var mBuf: ByteBuffer? = null
+    private val motionPbo = IntArray(2)
+    private var motionPboSlot = 0
+    private var motionPboPending = false
     /** The luma of the last two motion samples, rows bottom first (the map's own rows, so y needs no flip). */
     private var luma = ByteArray(0)
     private var lumaPrev = ByteArray(0)
@@ -316,16 +326,9 @@ internal class PanelDepth(private val context: Context) {
     fun refresh(panelId: Int, texId: Int, texW: Int, texH: Int, surfaceW: Int, surfaceH: Int, nowMs: Long) {
         if (closed || texId == 0 || texW <= 0 || texH <= 0) return
         val p = params
-        // 1.6.34: the motion field follows the picture every frame, inference or not: it is what carries the map between
-        // the ~2.5 maps a second, so it must not wait for the worker.
+        // 1.6.34 / 1.7.0: 双缓冲 PBO 异步回读运动场与深度图，消除 GL 线程同步等待 GPU 冲刷造成的卡顿。
         sampleMotion(texId, surfaceW, surfaceH, nowMs)
-        // 1.6.22: the worker is asked first, so a busy one no longer also spends the next period waiting: the readback
-        // goes out as soon as it is free.
-        // 1.6.41: a busy worker no longer stops the readback — the picture is read back and replaces the request in the
-        // queue (the worker's own take() drops the old one), so when the worker finishes there is already a fresh
-        // picture to start on instead of waiting for the next render frame. Measured on the Edge S30: that wait was a
-        // whole frame (16.7 ms) on top of every 33 ms map, which capped the real rate at about 20 Hz no matter how fast
-        // the model got. The extra readback costs the GL thread a millisecond or so per period.
+        if (depthPboPending) drainDepthPbo()
         if (nowMs - lastSubmitMs < p.periodMs) return
         lastSubmitMs = nowMs
         // 1.6.47: the readback is the window's centre cropped to the model's own proportion, so the model never sees a
@@ -368,17 +371,43 @@ internal class PanelDepth(private val context: Context) {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
         GLES30.glUniform1i(prog.sampler, 0)
         GlKit.drawQuad()
-        val buf = readBuf!!
-        buf.clear()
-        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        // 1.7.0: 异步回读到空闲 PBO，下一帧渲染开始时零阻塞取出像素，保持 crop 与运动基准原子对齐
+        val writeSlot = depthPboSlot
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, depthPbo[writeSlot])
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 0)
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, surfaceW, surfaceH)
         GLES30.glEnable(GLES30.GL_BLEND)
 
+        pendingPanelId = panelId
+        pendingW = w
+        pendingH = h
+        pendingCrop = floatArrayOf(u0, v0, u1, v1)
+        totalX.copyInto(pendingBaseX)
+        totalY.copyInto(pendingBaseY)
+        depthPboPending = true
+        depthPboSlot = 1 - writeSlot
+    }
+
+    private fun drainDepthPbo() {
+        depthPboPending = false
+        val readIdx = 1 - depthPboSlot
+        val pboId = depthPbo[readIdx]
+        val w = pendingW
+        val h = pendingH
+        if (pboId == 0 || w <= 0 || h <= 0) return
+        val byteSize = w * h * 4
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pboId)
+        val buf = runCatching {
+            GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, byteSize, GLES30.GL_MAP_READ_BIT) as? ByteBuffer
+        }.getOrNull()
+        if (buf == null) {
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+            return
+        }
         val px = readPx[readSlot].takeIf { it.size == w * h } ?: IntArray(w * h).also { readPx[readSlot] = it }
         readSlot = 1 - readSlot
-        // 1.6.23: the readback's first row is the texture's v = 0, the picture's bottom, so the rows are written back to
-        // front here: the worker then needs no flip of its own (it used to flip a second copy of every picture).
         for (y in 0 until h) {
             val src = (h - 1 - y) * w * 4
             val dst = y * w
@@ -390,15 +419,19 @@ internal class PanelDepth(private val context: Context) {
                 px[dst + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
         }
+        GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
         queue.poll()
-        // 1.6.34: carry both crop and accumulated motion base with the request so upload aligns them atomically.
         queue.offer(
             Request(
-                panelId, w, h, px,
-                floatArrayOf(u0, v0, u1, v1),
-                totalX.copyOf(),
-                totalY.copyOf(),
-            )
+                pendingPanelId,
+                w,
+                h,
+                px,
+                pendingCrop.copyOf(),
+                pendingBaseX.copyOf(),
+                pendingBaseY.copyOf(),
+            ),
         )
     }
 
@@ -441,6 +474,7 @@ internal class PanelDepth(private val context: Context) {
             // 1.6.34: another window (or a new texture): nothing accumulated here means anything for it.
             motionTex = texId
             haveLuma = false
+            motionPboPending = false
             totalX.fill(0f)
             totalY.fill(0f)
             shownBaseX.fill(0f)
@@ -449,6 +483,9 @@ internal class PanelDepth(private val context: Context) {
             shiftY.fill(0f)
             encodeDisp()
             dispDirty = true
+        }
+        if (motionPboPending) {
+            drainMotionPbo()
         }
         if (nowMs - lastMotionAtMs < MOTION_MS) return
         lastMotionAtMs = nowMs
@@ -466,14 +503,32 @@ internal class PanelDepth(private val context: Context) {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
         GLES30.glUniform1i(prog.sampler, 0)
         GlKit.drawQuad()
-        val buf = mBuf!!
-        buf.clear()
-        GLES30.glReadPixels(0, 0, MOTION_W, MOTION_H, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        val writeSlot = motionPboSlot
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, motionPbo[writeSlot])
+        GLES30.glReadPixels(0, 0, MOTION_W, MOTION_H, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 0)
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, surfaceW, surfaceH)
         GLES30.glEnable(GLES30.GL_BLEND)
+        motionPboPending = true
+        motionPboSlot = 1 - writeSlot
+    }
 
+    private fun drainMotionPbo() {
+        motionPboPending = false
+        val readIdx = 1 - motionPboSlot
+        val pboId = motionPbo[readIdx]
+        if (pboId == 0) return
         val n = MOTION_W * MOTION_H
+        val byteSize = n * 4
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pboId)
+        val buf = runCatching {
+            GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, byteSize, GLES30.GL_MAP_READ_BIT) as? ByteBuffer
+        }.getOrNull()
+        if (buf == null) {
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+            return
+        }
         if (luma.size != n) {
             luma = ByteArray(n)
             lumaPrev = ByteArray(n)
@@ -487,6 +542,8 @@ internal class PanelDepth(private val context: Context) {
             val b = buf.get(o + 2).toInt() and 0xFF
             luma[i] = ((r * 77 + g * 151 + b * 28) shr 8).toByte()
         }
+        GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
         if (!haveLuma) {
             haveLuma = true
             luma.copyInto(lumaPrev)
@@ -650,7 +707,13 @@ internal class PanelDepth(private val context: Context) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, mFbo)
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, mTex, 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        mBuf = ByteBuffer.allocateDirect(MOTION_W * MOTION_H * 4).order(ByteOrder.nativeOrder())
+        GLES30.glGenBuffers(2, motionPbo, 0)
+        val mBytes = MOTION_W * MOTION_H * 4
+        for (id in motionPbo) {
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, id)
+            GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER, mBytes, null, GLES30.GL_STREAM_READ)
+        }
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
     }
 
     private fun ensureTarget(w: Int, h: Int) {
@@ -672,7 +735,13 @@ internal class PanelDepth(private val context: Context) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, colorTex, 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        readBuf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+        GLES30.glGenBuffers(2, depthPbo, 0)
+        val pboBytes = w * h * 4
+        for (id in depthPbo) {
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, id)
+            GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER, pboBytes, null, GLES30.GL_STREAM_READ)
+        }
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
     }
 
     /** 1.6.20: puts [r] in the texture the last map is not in, and starts its fade from the one that is drawn. */
@@ -756,7 +825,13 @@ internal class PanelDepth(private val context: Context) {
         colorTex = 0
         rw = 0
         rh = 0
-        readBuf = null
+        depthPbo[0] = 0
+        depthPbo[1] = 0
+        depthPboSlot = 0
+        depthPboPending = false
+        pendingPanelId = -1
+        pendingW = 0
+        pendingH = 0
         depthTex[0] = 0
         depthTex[1] = 0
         depthW = 0
@@ -772,7 +847,10 @@ internal class PanelDepth(private val context: Context) {
         // 1.6.34: the motion field's GL names are gone with the context too.
         mFbo = 0
         mTex = 0
-        mBuf = null
+        motionPbo[0] = 0
+        motionPbo[1] = 0
+        motionPboSlot = 0
+        motionPboPending = false
         dispTex = 0
         dispDirty = false
         motionTex = 0
@@ -810,9 +888,15 @@ internal class PanelDepth(private val context: Context) {
     private fun releaseTarget() {
         if (fbo != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0)
         if (colorTex != 0) GLES30.glDeleteTextures(1, intArrayOf(colorTex), 0)
+        if (depthPbo[0] != 0 || depthPbo[1] != 0) {
+            GLES30.glDeleteBuffers(2, depthPbo, 0)
+            depthPbo[0] = 0
+            depthPbo[1] = 0
+        }
         fbo = 0
         colorTex = 0
-        readBuf = null
+        depthPboPending = false
+        depthPboSlot = 0
     }
 
     // ---- the worker ----

@@ -204,6 +204,7 @@ class VitureGen1Framer(axes: VitureAxes = VitureAxes(), nominalHz: Float = 60f) 
             accel = sw.apply(accel),
             mag = Vec3.ZERO,
             temperatureC = 0f,
+            orientation = if (sw == VitureAxes()) q else null,
         )
         nImu++
         return true

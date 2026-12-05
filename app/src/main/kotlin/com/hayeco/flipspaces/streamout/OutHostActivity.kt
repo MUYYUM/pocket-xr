@@ -182,13 +182,13 @@ class OutHostActivity : Activity() {
             setPadding(0, px(2), 0, px(6))
         }
         fecSwitch = Switch(this).apply {
-            text = "轻量 XOR FEC 抗无线丢包"
+            text = "交错 XOR FEC×4 抗无线突发丢包"
             isChecked = savedFec
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(6))
         }
         audioSwitch = Switch(this).apply {
-            text = "同步无线音频到眼镜（48kHz 低延迟）"
+            text = "同步无线音频到眼镜（48kHz Opus FEC / PCM）"
             isChecked = savedAudio
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(2))
@@ -540,9 +540,11 @@ class OutHostActivity : Activity() {
         }
         val s = st.stats
         val batText = if (s.peerBatteryPct in 0..100) " | 显示端 ${s.peerBatteryPct}%" else ""
+        val imuTag = if (s.poseDirect) "POSE直传" else "IMU"
+        val audioTag = if (s.audioOn) " | 音频:${s.audioCodec.uppercase()}" else ""
         liveStatsView.text = if (s.connected) {
-            "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()} ${s.fps}/${s.targetFps}fps | " +
-                "${"%.1f".format(s.bitrateMbps)}Mbps | RTT ${"%.1f".format(s.rttMs)}ms | IMU ${s.imuHz}Hz | 丢包 ${s.lostPackets}$batText"
+            "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()} ${s.fps}/${s.targetFps}fps (${s.renderPath}) | " +
+                "${"%.1f".format(s.bitrateMbps)}Mbps | RTT ${"%.1f".format(s.rttMs)}ms | $imuTag ${s.imuHz}Hz | 丢包 ${s.lostPackets}$audioTag$batText"
         } else if (st.running) {
             "正在连接 ${st.host}…（后台重连中）"
         } else if (st.p2pState.isNotEmpty()) {
@@ -557,11 +559,11 @@ class OutHostActivity : Activity() {
                 null -> "检测中…"
             }
             diagView.text = buildString {
-                append("HEVC 3D(3840×1080)：${capText(st.hevc3dSupported)}\n")
-                append("HEVC 2D(1920×1080)：${capText(st.hevc2dSupported)}\n")
-                append("WiFi 低延迟锁：${if (st.wifiLockHeld) "已锁定" else "未锁定（串流后开启）"}\n")
+                append("渲染通路：${s.renderPath}（跳过虚拟屏与 SurfaceFlinger，异步 MediaCodec）\n")
+                append("HEVC 3D(3840×1080)：${capText(st.hevc3dSupported)} | 2D：${capText(st.hevc2dSupported)}\n")
+                append("WiFi 低延迟锁：${if (st.wifiLockHeld) "已锁定" else "未锁定（串流后开启）"} | 姿态通道：${if (s.poseDirect) "VITURE 四元数直传(TYPE_POSE)" else "IMU(TYPE_IMU)"}\n")
                 append("RTT 最小/当前/峰值：${"%.1f".format(s.rttMinMs)} / ${"%.1f".format(s.rttMs)} / ${"%.1f".format(s.rttMaxMs)} ms\n")
-                append("无线音频内录：${if (s.audioOn) "已开启" else "未开启"} | FEC 抗丢包：${if (s.fecOn) "开" else "关"}")
+                append("音频编码：${if (s.audioOn) s.audioCodec.uppercase() else "关"} | 抗丢包：${if (s.fecOn) "交错 XOR FEC×${s.fecStride}" else "关"}")
                 if (s.peerBatteryPct in 0..100) append(" | 显示端电量：${s.peerBatteryPct}%")
             }
         }

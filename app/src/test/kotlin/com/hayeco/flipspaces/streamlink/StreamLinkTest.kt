@@ -3,6 +3,7 @@ package com.hayeco.flipspaces.streamlink
 import android.app.Application
 import com.hayeco.flipspaces.GlassesAutoOpen
 import com.hayeco.flipspaces.core.spatial.ImuReport
+import com.hayeco.flipspaces.core.spatial.ImuReportType
 import com.hayeco.flipspaces.streamout.ImuSocketSource
 import com.hayeco.flipspaces.streamout.StreamOut
 import org.junit.Assert.assertArrayEquals
@@ -399,5 +400,109 @@ class StreamLinkTest {
         }
         assertNotNull(out)
         assertArrayEquals(full, out!!.data)
+    }
+
+    @Test
+    fun wirePoseSubMsImuAndOpusNegotiationAndInterleavedFecBurstRecovery() {
+        // 1. Sub-ms IMU 32B & legacy 28B backward compatibility
+        val imu32 = Wire.imuPayload(1_234L, 0.1f, -0.2f, 0.3f, 0f, 9.8f, 0f, subMsUs = 678)
+        assertEquals(32, imu32.size)
+        val parsedImu32 = Wire.parseImuSample(imu32, imu32.size)!!
+        assertEquals(1_234_678L, parsedImu32.tsUs)
+        val imu28 = Wire.imuPayload(1_234L, 0.1f, -0.2f, 0.3f, 0f, 9.8f, 0f)
+        assertEquals(28, imu28.size)
+        assertEquals(1_234_000L, Wire.parseImuSample(imu28, imu28.size)!!.tsUs)
+
+        // 2. Wire TYPE_POSE 36B round-trip & ImuSocketSource.feedPose clock subtraction
+        val posePayload = Wire.posePayload(2_500_000L, 0.7071f, 0f, 0.7071f, 0f, 0.1f, -0.2f, 0.3f)
+        assertEquals(Wire.POSE_PAYLOAD_BYTES, posePayload.size)
+        val src = ImuSocketSource()
+        src.setClockOffset(4_000_000L) // +4 ms
+        src.feedPose(posePayload)
+        val outReports = ArrayList<ImuReport>(4)
+        assertEquals(1, src.read(outReports))
+        assertEquals(ImuReportType.POSE, outReports[0].type)
+        assertEquals(2_500_000L * 1_000L - 4_000_000L, outReports[0].timestampNs)
+        assertEquals(0.7071f, outReports[0].orientation!!.y, 1e-4f)
+        assertTrue(src.usingDirectPose)
+        src.close()
+
+        // 3. LinkSession Opus audio negotiation & legacy PCM fallback
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srv = LinkSession(
+                name = "Edge",
+                pairCode = "PXRLINK",
+                width = 3840,
+                height = 1080,
+                fps = 60,
+                preferredCodec = LinkSession.CODEC_HEVC,
+                controlPort = port,
+                preferAudio = true,
+                preferredAudioCodec = LinkSession.CODEC_AUDIO_OPUS,
+            )
+            val srvFut = pool.submit<String?> { srv.accept(ss) }
+            val cli = LinkSession(
+                name = "OnePlus",
+                pairCode = "PXRLINK",
+                width = 0,
+                height = 0,
+                fps = 120,
+                preferredCodec = LinkSession.CODEC_HEVC,
+                controlPort = port,
+                preferAudio = true,
+                preferredAudioCodec = LinkSession.CODEC_AUDIO_OPUS,
+            )
+            assertEquals(null, cli.connect("127.0.0.1"))
+            assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals(LinkSession.CODEC_AUDIO_OPUS, cli.negotiatedAudioCodec)
+            assertEquals(LinkSession.CODEC_AUDIO_OPUS, srv.negotiatedAudioCodec)
+            pool.shutdownNow()
+        }
+
+        // 4. Interleaved FEC (stride=4) recovers 4 consecutive burst lost packets (frags 4,5,6,7) including uneven tail
+        val frags = 16
+        val totalLen = 15 * Wire.MAX_FRAGMENT + 321
+        val full = ByteArray(totalLen) { (it * 7 + 3).toByte() }
+        val asm = FrameAssembler()
+        val burstDrop = setOf(4, 5, 6, 7)
+        for (f in 0 until frags) {
+            if (f in burstDrop) continue
+            val off = f * Wire.MAX_FRAGMENT
+            val n = minOf(Wire.MAX_FRAGMENT, totalLen - off)
+            assertNull(asm.push(makeVideoPacket(900, f, frags, 42L, true, full.copyOfRange(off, off + n))))
+        }
+        val stride = 4
+        var finalFrame: FrameAssembler.Frame? = null
+        for (phase in 0 until stride) {
+            val gCount = 4
+            var maxLen = 0
+            var lenXor = 0
+            for (j in 0 until gCount) {
+                val idx = phase + j * stride
+                val n = minOf(Wire.MAX_FRAGMENT, totalLen - idx * Wire.MAX_FRAGMENT)
+                if (n > maxLen) maxLen = n
+                lenXor = lenXor xor n
+            }
+            val parity = ByteArray(maxLen)
+            for (j in 0 until gCount) {
+                val idx = phase + j * stride
+                val off = idx * Wire.MAX_FRAGMENT
+                val n = minOf(Wire.MAX_FRAGMENT, totalLen - off)
+                for (b in 0 until n) {
+                    parity[b] = ((parity[b].toInt() and 0xFF) xor (full[off + b].toInt() and 0xFF)).toByte()
+                }
+            }
+            val head = Wire.fecHeader(900, phase, gCount, frags, 42L, lenXor)
+            val fecPayload = head + parity
+            val pktBytes = Wire.packet(Wire.TYPE_VIDEO_FEC, 100 + phase, true, fecPayload, rsv = stride)
+            val parsed = Wire.parse(pktBytes, pktBytes.size)!!
+            finalFrame = asm.push(parsed)
+        }
+        assertNotNull(finalFrame)
+        assertArrayEquals(full, finalFrame!!.data)
+        assertEquals(4, asm.takeRecovered())
+        assertEquals(0, asm.takeLost())
     }
 }

@@ -764,10 +764,32 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
     var samples: Long = 0
         private set
 
-    /** Feeds one IMU report. Magnetometer reports are ignored. Returns the new pose or null. */
+    /** Feeds one IMU or pre-fused POSE report. Magnetometer reports are ignored. Returns the new pose or null. */
     fun update(report: ImuReport): HeadPose? {
+        if (report.type == ImuReportType.POSE && report.orientation != null) {
+            return updatePose(report.orientation, report.gyro, report.timestampNs)
+        }
         if (report.type != ImuReportType.IMU) return null
         return update(report.gyro, report.accel, report.timestampNs)
+    }
+
+    /**
+     * Direct pre-fused head pose input (for glasses like VITURE Pro Gen1 sending orientation quaternions
+     * over wireless link): skips double-integration drift while still feeding recentre, mount, and velocity prediction.
+     */
+    fun updatePose(rawOrientation: Quat, rawGyro: Vec3, timestampNs: Long): HeadPose {
+        samples++
+        val nq = rawOrientation.normalized()
+        if (!nq.w.isFinite() || !nq.x.isFinite() || !nq.y.isFinite() || !nq.z.isFinite()) {
+            return pose(timestampNs)
+        }
+        q = nq
+        lastOmega = settings.axes.apply(rawGyro)
+        initialised = true
+        lastNs = timestampNs
+        val gReact = q.conjugate().rotate(Vec3(0f, AirImuProtocol.G, 0f))
+        lastRawAccel = gReact
+        return pose(timestampNs)
     }
 
     fun update(rawGyro: Vec3, rawAccel: Vec3, timestampNs: Long): HeadPose {

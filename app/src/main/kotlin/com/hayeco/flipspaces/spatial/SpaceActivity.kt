@@ -331,7 +331,7 @@ class SpaceActivity : Activity() {
 
     /** 0.5.10: [surface] at the glasses' current refresh rate, every frame shown ([FrameRateVote]). */
     private fun voteFrameRate(surface: android.view.Surface, why: String) {
-        val d = display ?: return
+        val d = getSystemService(DisplayManager::class.java)?.getDisplay(openedOn) ?: display ?: return
         val hz = com.hayeco.flipspaces.core.spatial.FrameRateVote.rateFor(d.mode.refreshRate)
         renderer.setRefreshRate(d.mode.refreshRate)
         glassesPeriodNs = (1e9 / hz).toLong()

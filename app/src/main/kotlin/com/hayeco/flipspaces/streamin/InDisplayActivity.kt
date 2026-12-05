@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.Presentation
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -318,8 +319,17 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         rootWrap.addView(pocketOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(rootWrap)
 
+        // 启动 StreamIn 前先探测当前已接入眼镜的初始分辨率，消除手机预览与眼镜 3840x1080 启动竞态
+        val initialGlasses = displayMonitor.snapshot()
+            .filter(DisplaySelector::isEligible)
+            .maxByOrNull { it.widthPx.toLong() * it.heightPx }
+        val initW = initialGlasses?.widthPx ?: 1920
+        val initH = initialGlasses?.heightPx ?: 1080
+
         session = StreamIn(
             pairCode = PAIR_CODE,
+            initialWidth = initW,
+            initialHeight = initH,
             preferHevc = true,
             preferAudio = true,
             batteryProvider = { readBatteryPct() },
@@ -336,6 +346,15 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
         displayManager.registerDisplayListener(displayListener, mainHandler)
         refreshDisplayTarget()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("autoFromPlug", false)) {
+            autoOpenedApplied = false
+            refreshDisplayTarget()
+        }
     }
 
     private fun setPocketShield(on: Boolean) {
@@ -562,9 +581,11 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     override fun onStats(stats: StreamIn.Stats) {
         runOnUiThread {
             val ht = imuTag()
+            val imuMode = if (stats.poseDirect) "POSE直传" else "IMU"
+            val audioMode = if (stats.audioOn) stats.audioCodec.uppercase() else "OFF"
             liveStatsView.text = if (stats.linked) {
                 "已连接 ${stats.peerName} | ${stats.width}×${stats.height} ${stats.codec.uppercase()} ${stats.fps}fps | " +
-                    "FEC恢复 ${stats.fecRecovered} | 丢帧 ${stats.lostFrames} | IMU ${stats.imuHz}Hz ($ht)"
+                    "FEC恢复 ${stats.fecRecovered} | 丢帧 ${stats.lostFrames} | 音频 $audioMode | $imuMode ${stats.imuHz}Hz ($ht)"
             } else {
                 "等待一加 11 连接… | 本机 IP：${localIpv4()} | IMU 已发 ${stats.imuSent} ($ht)"
             }

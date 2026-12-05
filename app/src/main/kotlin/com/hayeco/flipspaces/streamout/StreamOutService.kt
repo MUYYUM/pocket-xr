@@ -260,7 +260,10 @@ class StreamOutService : Service(), StreamOut.Listener {
         _state.update { it.copy(stats = stats) }
         if (stats.connected) {
             val batSuffix = if (stats.peerBatteryPct in 0..100) " | 显示端 ${stats.peerBatteryPct}%" else ""
-            val summary = "${stats.width}x${stats.height} ${stats.codec.uppercase()} ${stats.fps}/${stats.targetFps}fps | ${"%.1f".format(stats.bitrateMbps)}Mbps | IMU ${stats.imuPackets}$batSuffix"
+            val imuLabel = if (stats.poseDirect) "POSE" else "IMU"
+            val audioLabel = if (stats.audioOn) " | ${stats.audioCodec.uppercase()}" else ""
+            val summary = "${stats.width}x${stats.height} ${stats.codec.uppercase()} ${stats.fps}/${stats.targetFps}fps (${stats.renderPath}) | " +
+                "${"%.1f".format(stats.bitrateMbps)}M$audioLabel | $imuLabel ${stats.imuPackets}$batSuffix"
             val nm = getSystemService(NotificationManager::class.java)
             nm.notify(NOTIFICATION_ID, buildNotification(summary))
         }

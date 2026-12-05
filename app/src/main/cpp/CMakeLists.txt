@@ -52,3 +52,9 @@ target_include_directories(moonlight-core PRIVATE ${MLC}/enet/include ${MLC}/nan
 target_compile_definitions(moonlight-core PRIVATE HAS_SOCKLEN_T=1 LC_ANDROID HAVE_CLOCK_GETTIME=1)
 target_link_libraries(moonlight-core ml_opus ml_crypto ml_cpufeatures log)
 target_link_options(moonlight-core PRIVATE -Wl,--exclude-libs,ALL)
+
+# 1.7.0: Low-latency Opus audio (96 kbps + In-Band FEC + PLC) for phone-to-phone streaming, reusing bundled libopus.a.
+add_library(pocketxr_stream_opus SHARED pocketxr_stream_opus.c)
+target_include_directories(pocketxr_stream_opus PRIVATE ${ML}/opus/include)
+target_link_libraries(pocketxr_stream_opus ml_opus log)
+target_link_options(pocketxr_stream_opus PRIVATE -Wl,--exclude-libs,ALL)

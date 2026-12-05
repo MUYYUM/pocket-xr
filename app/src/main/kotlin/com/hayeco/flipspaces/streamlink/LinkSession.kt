@@ -28,6 +28,7 @@ class LinkSession(
     private val preferredCodec: String = CODEC_HEVC,
     private val controlPort: Int = Wire.PORT_CONTROL,
     private val preferAudio: Boolean = false,
+    private val preferredAudioCodec: String = CODEC_AUDIO_PCM,
 ) {
     var peerName: String = ""
         private set
@@ -40,6 +41,8 @@ class LinkSession(
     var negotiatedCodec: String = CODEC_AVC
         private set
     var negotiatedAudio: Boolean = false
+        private set
+    var negotiatedAudioCodec: String = CODEC_AUDIO_PCM
         private set
 
     /** 时钟同步结果（客户端）：与服务端时钟的偏移 ns（服务端 - 客户端），以及 RTT ns。服务端侧为 0。 */
@@ -84,6 +87,7 @@ class LinkSession(
                         .put("code", pairCode)
                         .put("codec", preferredCodec)
                         .put("audio", preferAudio)
+                        .put("audioCodec", preferredAudioCodec)
                         .put("w", width)
                         .put("h", height)
                         .put("fps", fps)
@@ -100,6 +104,7 @@ class LinkSession(
                 peerFps = j.optInt("fps", fps)
                 negotiatedCodec = j.optString("codec", CODEC_AVC)
                 negotiatedAudio = j.optBoolean("audio", false)
+                negotiatedAudioCodec = if (negotiatedAudio) j.optString("audioCodec", CODEC_AUDIO_PCM) else CODEC_AUDIO_PCM
                 // 客户端先发时钟探测，等应答计算偏移
                 val t1 = System.nanoTime()
                 send(out, JSONObject().put("clock", t1).toString())
@@ -125,6 +130,12 @@ class LinkSession(
                 negotiatedCodec = if (preferredCodec == CODEC_HEVC && peerCodec == CODEC_HEVC) CODEC_HEVC else CODEC_AVC
                 val peerAudio = j.optBoolean("audio", false)
                 negotiatedAudio = preferAudio && peerAudio
+                val peerAudioCodec = j.optString("audioCodec", CODEC_AUDIO_PCM)
+                negotiatedAudioCodec = if (negotiatedAudio && preferredAudioCodec == CODEC_AUDIO_OPUS && peerAudioCodec == CODEC_AUDIO_OPUS) {
+                    CODEC_AUDIO_OPUS
+                } else {
+                    CODEC_AUDIO_PCM
+                }
                 val reqW = j.optInt("w", 0)
                 val reqH = j.optInt("h", 0)
                 val finalW = if (reqW in 640..7680 && reqH in 360..4320) reqW else width
@@ -144,6 +155,7 @@ class LinkSession(
                         .put("fps", finalFps)
                         .put("codec", negotiatedCodec)
                         .put("audio", negotiatedAudio)
+                        .put("audioCodec", negotiatedAudioCodec)
                         .toString(),
                 )
                 val clockJson = inp.readLine()?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -171,6 +183,8 @@ class LinkSession(
         private const val TAG = "StreamLink"
         const val CODEC_HEVC = "hevc"
         const val CODEC_AVC = "avc"
+        const val CODEC_AUDIO_PCM = "pcm"
+        const val CODEC_AUDIO_OPUS = "opus"
 
         fun mimeOf(codec: String): String =
             if (codec == CODEC_HEVC) android.media.MediaFormat.MIMETYPE_VIDEO_HEVC

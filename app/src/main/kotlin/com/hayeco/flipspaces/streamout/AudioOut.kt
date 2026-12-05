@@ -11,21 +11,27 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
+import com.hayeco.flipspaces.streamlink.StreamOpus
 import com.hayeco.flipspaces.streamlink.Wire
 
 /**
- * 1.6.66 / 1.6.68: 一加 11（计算端）的低延迟系统音频采集器。
- * - 跟随整个 [StreamOut] 会话保活，断线重连/切分辨率期间不断开内录（仅暂停 [sendingEnabled]），符合 Android 14+ MediaProjection 限制；
+ * 1.6.66 / 1.7.0: 一加 11（计算端）的低延迟系统音频采集器。
+ * - 优先使用 48kHz 10ms 立体声 Opus 96kbps + In-Band FEC（节省 94% 带宽），不可用或对端不兼容时回退 5ms 裸 PCM；
+ * - 跟随整个 [StreamOut] 会话保活，断线重连/切分辨率期间不断开内录（仅暂停 [sendingEnabled]），符合 Android 14+ 限制；
  * - 注册 [MediaProjection.Callback]，当系统收回授权时安全停止采集。
  */
 class AudioOut(
     private val projection: MediaProjection,
-    private val onAudio: (pcm: ByteArray, length: Int, ptsMs: Long) -> Unit,
+    private val useOpus: Boolean = false,
+    private val onAudio: (data: ByteArray, length: Int, ptsMs: Long, isOpus: Boolean) -> Unit,
     private val onError: (String) -> Unit = {},
 ) {
     @Volatile private var closed = false
     @Volatile var sendingEnabled: Boolean = true
+    var activeOpus: Boolean = false
+        private set
     private var recorder: AudioRecord? = null
+    private var opusEncoder: StreamOpus.Encoder? = null
     private var worker: Thread? = null
     private var callbackRegistered = false
 
@@ -48,6 +54,15 @@ class AudioOut(
             callbackRegistered = true
         }
 
+        val enc = if (useOpus && StreamOpus.available) {
+            StreamOpus.Encoder(Wire.AUDIO_SAMPLE_RATE, Wire.AUDIO_CHANNELS, bitrateBps = 96_000).takeIf { it.isReady }
+        } else {
+            null
+        }
+        opusEncoder = enc
+        activeOpus = enc != null
+        val chunkBytes = if (enc != null) Wire.AUDIO_OPUS_PCM_BYTES else Wire.AUDIO_FRAME_BYTES
+
         val rec = runCatching {
             val captureCfg = AudioPlaybackCaptureConfiguration.Builder(projection)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
@@ -63,7 +78,7 @@ class AudioOut(
                 Wire.AUDIO_SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT,
-            ).coerceAtLeast(Wire.AUDIO_FRAME_BYTES * 4)
+            ).coerceAtLeast(chunkBytes * 4)
             AudioRecord.Builder()
                 .setAudioFormat(fmt)
                 .setBufferSizeInBytes(minBuf * 2)
@@ -72,10 +87,19 @@ class AudioOut(
         }.onFailure {
             Log.w(TAG, "AudioRecord init failed: ${it.message}")
             onError("音频采集初始化失败：${it.message}")
-        }.getOrNull() ?: return false
+        }.getOrNull()
+        if (rec == null) {
+            enc?.close()
+            opusEncoder = null
+            activeOpus = false
+            return false
+        }
 
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             runCatching { rec.release() }
+            enc?.close()
+            opusEncoder = null
+            activeOpus = false
             onError("音频采集器未就绪（需录音权限或应用允许内录）")
             return false
         }
@@ -83,20 +107,31 @@ class AudioOut(
         runCatching { rec.startRecording() }.onFailure {
             runCatching { rec.release() }
             recorder = null
+            enc?.close()
+            opusEncoder = null
+            activeOpus = false
             onError("音频启动失败：${it.message}")
             return false
         }
 
         worker = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            val buf = ByteArray(Wire.AUDIO_FRAME_BYTES)
+            val buf = ByteArray(chunkBytes)
+            val opusOut = if (enc != null) ByteArray(MAX_OPUS_BYTES) else ByteArray(0)
             while (!closed) {
-                val n = runCatching { rec.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING) }.getOrElse { -1 }
+                val n = readFullyBlocking(rec, buf, chunkBytes)
                 if (closed) break
                 if (n > 0) {
                     if (sendingEnabled) {
-                        val copy = buf.copyOf(n)
-                        runCatching { onAudio(copy, n, System.nanoTime() / 1_000_000L) }
+                        val pts = System.nanoTime() / 1_000_000L
+                        if (enc != null && n == chunkBytes) {
+                            val encodedLen = enc.encode(buf, 0, Wire.AUDIO_OPUS_FRAME_SAMPLES, opusOut)
+                            if (encodedLen > 0) {
+                                runCatching { onAudio(opusOut, encodedLen, pts, true) }
+                            }
+                        } else if (enc == null) {
+                            runCatching { onAudio(buf, n, pts, false) }
+                        }
                     }
                 } else if (n < 0) {
                     Log.w(TAG, "AudioRecord read error: $n")
@@ -105,8 +140,18 @@ class AudioOut(
             }
         }, "stream-audio-out").apply { start() }
 
-        Log.i(TAG, "AudioOut started (${Wire.AUDIO_SAMPLE_RATE}Hz stereo, ${Wire.AUDIO_FRAME_BYTES}B chunks)")
+        Log.i(TAG, "AudioOut started (${Wire.AUDIO_SAMPLE_RATE}Hz stereo, ${if (activeOpus) "Opus 96k FEC" else "PCM ${chunkBytes}B"})")
         return true
+    }
+
+    private fun readFullyBlocking(rec: AudioRecord, dst: ByteArray, targetBytes: Int): Int {
+        var total = 0
+        while (total < targetBytes && !closed) {
+            val n = runCatching { rec.read(dst, total, targetBytes - total, AudioRecord.READ_BLOCKING) }.getOrElse { -1 }
+            if (n <= 0) return if (total > 0) total else n
+            total += n
+        }
+        return total
     }
 
     fun close() {
@@ -122,9 +167,13 @@ class AudioOut(
         recorder = null
         runCatching { worker?.join(300) }
         worker = null
+        runCatching { opusEncoder?.close() }
+        opusEncoder = null
+        activeOpus = false
     }
 
     companion object {
         private const val TAG = "StreamAudioOut"
+        private const val MAX_OPUS_BYTES = 1276
     }
 }

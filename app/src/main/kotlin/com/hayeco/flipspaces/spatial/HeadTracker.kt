@@ -1452,9 +1452,9 @@ object HeadTracker {
                 val tapsOn = glassesTaps
                 for (ri in 0 until reports.size) {
                     val r = reports[ri]
-                    if (r.type != ImuReportType.IMU) continue
+                    if (r.type != ImuReportType.IMU && r.type != ImuReportType.POSE) continue
                     fusion.update(r)?.let { fused += it }
-                    if (tapsOn) {
+                    if (tapsOn && r.type == ImuReportType.IMU) {
                         val n = taps.feed(r.timestampNs / 1e9, r.gyro, r.accel)
                         if (n != 0) tapped(n)
                     }

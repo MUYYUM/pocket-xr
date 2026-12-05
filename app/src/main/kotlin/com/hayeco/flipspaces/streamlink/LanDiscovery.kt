@@ -183,6 +183,8 @@ object LanDiscovery {
                 val buf = ByteArray(1024)
                 val pkt = DatagramPacket(buf, buf.size)
                 var lastSnapshot = emptyList<Peer>()
+                var cachedLocalIps = localIpv4Set()
+                var localIpsUpdatedMs = System.currentTimeMillis()
 
                 while (!closed) {
                     val got = try {
@@ -194,9 +196,13 @@ object LanDiscovery {
                     if (closed) break
 
                     val now = System.currentTimeMillis()
+                    if (now - localIpsUpdatedMs >= 5_000L) {
+                        cachedLocalIps = localIpv4Set()
+                        localIpsUpdatedMs = now
+                    }
                     if (got) {
                         val ip = pkt.address?.hostAddress.orEmpty()
-                        if (ip.isNotEmpty() && ip !in localIpv4Set()) {
+                        if (ip.isNotEmpty() && ip !in cachedLocalIps) {
                             parseBeacon(buf, pkt.length, ip, now)?.let { peer ->
                                 peers[ip] = peer
                             }

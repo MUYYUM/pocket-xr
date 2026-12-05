@@ -5,6 +5,7 @@ import com.hayeco.flipspaces.core.spatial.ImuReport
 import com.hayeco.flipspaces.core.spatial.ImuReportType
 import com.hayeco.flipspaces.streamlink.FrameAssembler
 import com.hayeco.flipspaces.streamlink.LinkSession
+import com.hayeco.flipspaces.streamlink.StreamOpus
 import com.hayeco.flipspaces.streamlink.Wire
 import com.hayeco.flipspaces.streamout.WirelessImu
 import java.net.DatagramPacket
@@ -43,6 +44,8 @@ class StreamIn(
         val imuSent: Long = 0L,
         val imuHz: Int = 0,
         val audioOn: Boolean = false,
+        val audioCodec: String = "pcm",
+        val poseDirect: Boolean = false,
     )
 
     interface Listener {
@@ -80,6 +83,8 @@ class StreamIn(
     private val fecRecoveredTotal = AtomicInteger(0)
     private val lostTotal = AtomicInteger(0)
     private val imuSentTotal = AtomicLong(0L)
+    @Volatile private var poseDirectActive = false
+    @Volatile private var negotiatedAudioCodecName = LinkSession.CODEC_AUDIO_PCM
     private var prevImuSent = 0L
     @Volatile private var forceReconnect = false
 
@@ -156,6 +161,7 @@ class StreamIn(
                     listener?.onText("listening on ${Wire.PORT_CONTROL} (${advW}x${advH}, $wantCodec)...")
                     listener?.onStats(Stats(linked = false, imuSent = imuSentTotal.get()))
 
+                    val wantAudioCodec = if (preferAudio && StreamOpus.available) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
                     val s = LinkSession(
                         name = "Edge S Pro (Pocket XR)",
                         pairCode = pairCode,
@@ -164,6 +170,7 @@ class StreamIn(
                         fps = fps,
                         preferredCodec = wantCodec,
                         preferAudio = preferAudio,
+                        preferredAudioCodec = wantAudioCodec,
                     )
                     val err = s.accept(ss)
                     if (closed) break
@@ -198,8 +205,10 @@ class StreamIn(
                     linkedSession = true
 
                     var audioActive = false
+                    negotiatedAudioCodecName = s.negotiatedAudioCodec
                     if (s.negotiatedAudio) {
-                        val aIn = AudioIn()
+                        val useOpus = s.negotiatedAudioCodec == LinkSession.CODEC_AUDIO_OPUS
+                        val aIn = AudioIn(useOpus = useOpus)
                         if (aIn.start()) {
                             audioIn = aIn
                             audioActive = true
@@ -217,7 +226,7 @@ class StreamIn(
 
                     listener?.onText(
                         "linked: ${s.peerName} (${streamWidth}x${streamHeight}, ${s.negotiatedCodec}, " +
-                            "Audio=${if (audioActive) "ON" else "OFF"}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
+                            "Audio=${if (audioActive) negotiatedAudioCodecName.uppercase() else "OFF"}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
                     )
                     listener?.onStats(
                         Stats(
@@ -230,6 +239,8 @@ class StreamIn(
                             fecRecovered = 0,
                             imuSent = imuSentTotal.get(),
                             audioOn = audioActive,
+                            audioCodec = negotiatedAudioCodecName,
+                            poseDirect = poseDirectActive,
                         ),
                     )
 
@@ -316,7 +327,8 @@ class StreamIn(
                     }
                     Wire.TYPE_AUDIO -> {
                         if (audioActive && p.payload.size > Wire.AUDIO_TAIL) {
-                            audioIn?.feed(p.payload.copyOfRange(Wire.AUDIO_TAIL, p.payload.size))
+                            val isOpus = p.rsv == Wire.AUDIO_FLAG_OPUS
+                            audioIn?.feed(p.seq, p.payload.copyOfRange(Wire.AUDIO_TAIL, p.payload.size), isOpus)
                         }
                     }
                     Wire.TYPE_CLOCK -> {
@@ -358,6 +370,8 @@ class StreamIn(
                 imuSent = sentNow,
                 imuHz = imuHz,
                 audioOn = audioActive,
+                audioCodec = negotiatedAudioCodecName,
+                poseDirect = poseDirectActive,
             ),
         )
     }
@@ -402,12 +416,26 @@ class StreamIn(
         val port = peerPort
         for (r in reports) {
             if (r.type != ImuReportType.IMU) continue
-            val payload = Wire.imuPayload(
-                r.timestampNs / 1_000_000L,
-                r.gyro.x, r.gyro.y, r.gyro.z,
-                r.accel.x, r.accel.y, r.accel.z,
-            )
-            val pkt = Wire.packet(Wire.TYPE_IMU, 0, false, payload)
+            val q = r.orientation
+            val pkt = if (q != null) {
+                poseDirectActive = true
+                val payload = Wire.posePayload(
+                    tsUs = r.timestampNs / 1_000L,
+                    qw = q.w, qx = q.x, qy = q.y, qz = q.z,
+                    gx = r.gyro.x, gy = r.gyro.y, gz = r.gyro.z,
+                )
+                Wire.packet(Wire.TYPE_POSE, 0, false, payload)
+            } else {
+                val tsMs = r.timestampNs / 1_000_000L
+                val subUs = ((r.timestampNs / 1_000L) % 1_000L).toInt().coerceIn(0, 999)
+                val payload = Wire.imuPayload(
+                    tsMs,
+                    r.gyro.x, r.gyro.y, r.gyro.z,
+                    r.accel.x, r.accel.y, r.accel.z,
+                    subMsUs = subUs,
+                )
+                Wire.packet(Wire.TYPE_IMU, 0, false, payload)
+            }
             runCatching {
                 sock.send(DatagramPacket(pkt, pkt.size, addr, port))
                 imuSentTotal.incrementAndGet()

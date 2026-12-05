@@ -23,6 +23,7 @@ internal class FrameAssembler {
     private class FecParity(
         val groupStart: Int,
         val groupCount: Int,
+        val stride: Int,
         val lenXor: Int,
         val data: ByteArray,
     )
@@ -102,9 +103,10 @@ internal class FrameAssembler {
         val pts = bb.int.toLong() and 0xFFFF_FFFFL
         val lenXor = bb.short.toInt() and 0xFFFF
         val dataLen = payload.size - Wire.FEC_TAIL
+        val stride = if (packet.rsv in 1..8) packet.rsv else 1
 
         if (frags <= 0 || frags > MAX_FRAGS || groupCount < 2 || groupCount > Wire.FEC_GROUP ||
-            groupStart + groupCount > frags || dataLen <= 0 || dataLen > Wire.MAX_FRAGMENT
+            groupStart + (groupCount - 1) * stride >= frags || dataLen <= 0 || dataLen > Wire.MAX_FRAGMENT
         ) {
             return null
         }
@@ -113,10 +115,10 @@ internal class FrameAssembler {
             return null
         }
         if (frags != curFrags) return null
-        if (fecGroups.any { it.groupStart == groupStart }) return null
+        if (fecGroups.any { it.groupStart == groupStart && it.stride == stride }) return null
 
         val parity = payload.copyOfRange(Wire.FEC_TAIL, payload.size)
-        fecGroups += FecParity(groupStart, groupCount, lenXor, parity)
+        fecGroups += FecParity(groupStart, groupCount, stride, lenXor, parity)
         if (packet.keyframe) curKey = true
 
         tryRecoverFec()
@@ -178,12 +180,13 @@ internal class FrameAssembler {
         do {
             progressed = false
             for (g in fecGroups) {
-                val endIdx = g.groupStart + g.groupCount
-                if (endIdx > curSeen.size) continue
+                val lastIdx = g.groupStart + (g.groupCount - 1) * g.stride
+                if (lastIdx >= curSeen.size) continue
                 var missing = -1
                 var missingCount = 0
                 var presentLenXor = 0
-                for (k in g.groupStart until endIdx) {
+                for (j in 0 until g.groupCount) {
+                    val k = g.groupStart + j * g.stride
                     if (!curSeen[k]) {
                         missing = k
                         missingCount++
@@ -200,7 +203,8 @@ internal class FrameAssembler {
                     }
                     for (i in 0 until recLen) {
                         var v = g.data[i].toInt() and 0xFF
-                        for (k in g.groupStart until endIdx) {
+                        for (j in 0 until g.groupCount) {
+                            val k = g.groupStart + j * g.stride
                             if (k != missing && i < curLens[k]) {
                                 v = v xor (curData[k * Wire.MAX_FRAGMENT + i].toInt() and 0xFF)
                             }
