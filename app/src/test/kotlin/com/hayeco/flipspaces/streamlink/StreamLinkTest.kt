@@ -362,4 +362,42 @@ class StreamLinkTest {
         assertTrue(StreamOut.QualityPreset.CRISP.initHevcBps > StreamOut.QualityPreset.BALANCED.initHevcBps)
         assertTrue(StreamOut.QualityPreset.BALANCED.initHevcBps > StreamOut.QualityPreset.SMOOTH.initHevcBps)
     }
+
+    @Test
+    fun feedbackBatteryAnd120FpsAndTwoMegabyteFrameWorkCleanly() {
+        val fb5 = Wire.feedbackPayload(2, 1, 83)
+        assertEquals(5, fb5.size)
+        assertEquals(83, Wire.parseFeedbackBattery(fb5))
+        val fbLegacy = Wire.feedbackPayload(2, 1)
+        assertEquals(4, fbLegacy.size)
+        assertEquals(-1, Wire.parseFeedbackBattery(fbLegacy))
+
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srv = LinkSession("Edge", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port)
+            val srvFut = pool.submit<String?> { srv.accept(ss) }
+            val cli = LinkSession("OnePlus", "PXRLINK", 0, 0, 120, LinkSession.CODEC_HEVC, port)
+            assertEquals(null, cli.connect("127.0.0.1"))
+            assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals(120, cli.peerFps)
+            assertEquals(120, srv.peerFps)
+            pool.shutdownNow()
+        }
+
+        // > 1 MB frame (~1.2 MB) reassembles cleanly under 2 MB Wire.MAX_FRAME
+        assertEquals(2 shl 20, Wire.MAX_FRAME)
+        val totalBytes = (1 shl 20) + 200_000
+        val frags = (totalBytes + Wire.MAX_FRAGMENT - 1) / Wire.MAX_FRAGMENT
+        val full = ByteArray(totalBytes) { (it * 13).toByte() }
+        val asm = FrameAssembler()
+        var out: FrameAssembler.Frame? = null
+        for (f in 0 until frags) {
+            val off = f * Wire.MAX_FRAGMENT
+            val len = minOf(Wire.MAX_FRAGMENT, totalBytes - off)
+            out = asm.push(makeVideoPacket(500, f, frags, 9999L, true, full.copyOfRange(off, off + len)))
+        }
+        assertNotNull(out)
+        assertArrayEquals(full, out!!.data)
+    }
 }

@@ -38,6 +38,7 @@ class OutHostActivity : Activity() {
     private lateinit var discoveryContainer: LinearLayout
     private lateinit var resSpinner: Spinner
     private lateinit var qualitySpinner: Spinner
+    private lateinit var fpsSpinner: Spinner
     private lateinit var hevcSwitch: Switch
     private lateinit var audioSwitch: Switch
     private lateinit var fecSwitch: Switch
@@ -76,6 +77,8 @@ class OutHostActivity : Activity() {
         val savedFec = prefs.getBoolean(StreamOutService.KEY_FEC, true)
         val savedRes = StreamOut.ResolutionMode.fromKey(prefs.getString(StreamOutService.KEY_RES_MODE, null))
         val savedQuality = StreamOut.QualityPreset.fromKey(prefs.getString(StreamOutService.KEY_QUALITY, null))
+        val savedFps = prefs.getInt(StreamOutService.KEY_FPS, 60)
+        StreamOutService.probeCodecsAsync()
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -151,6 +154,23 @@ class OutHostActivity : Activity() {
             background = roundRect("#10141B", px(10))
         }
         val qualWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = px(4)
+            bottomMargin = px(10)
+        }
+
+        val fpsLabel = TextView(this).apply {
+            text = "目标编码帧率"
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#98A4B3"))
+        }
+        val fpsValues = listOf(60, 90, 120)
+        val fpsLabels = listOf("60 fps（省电稳帧）", "90 fps（高刷流畅）", "120 fps（极速高刷）")
+        fpsSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, fpsLabels)
+            setSelection(fpsValues.indexOf(savedFps).coerceAtLeast(0))
+            background = roundRect("#10141B", px(10))
+        }
+        val fpsWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(4)
             bottomMargin = px(10)
         }
@@ -245,6 +265,8 @@ class OutHostActivity : Activity() {
         card.addView(resSpinner, resWrapParams)
         card.addView(qualLabel)
         card.addView(qualitySpinner, qualWrapParams)
+        card.addView(fpsLabel)
+        card.addView(fpsSpinner, fpsWrapParams)
         card.addView(hevcSwitch)
         card.addView(fecSwitch)
         card.addView(audioSwitch)
@@ -277,8 +299,12 @@ class OutHostActivity : Activity() {
         scrollView = ScrollView(this).apply {
             background = roundRect("#141921", px(12))
             addView(statusView)
+            setOnTouchListener { v, _ ->
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+                false
+            }
         }
-        val logParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+        val logParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(160)).apply {
             topMargin = px(8)
         }
 
@@ -287,7 +313,12 @@ class OutHostActivity : Activity() {
         root.addView(card)
         root.addView(liveStatsView, statsParams)
         root.addView(scrollView, logParams)
-        setContentView(root)
+        val outerScroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.parseColor("#0F1319"))
+            addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        setContentView(outerScroll)
 
         handleHostExtra(intent)
     }
@@ -309,6 +340,7 @@ class OutHostActivity : Activity() {
                 enableFec = fecSwitch.isChecked,
                 resMode = selectedResMode(),
                 qualityPreset = selectedQuality(),
+                fps = selectedFps(),
                 wantAudio = false,
             )
         }
@@ -370,6 +402,8 @@ class OutHostActivity : Activity() {
         return presets.getOrElse(idx) { StreamOut.QualityPreset.BALANCED }
     }
 
+    private fun selectedFps(): Int = listOf(60, 90, 120).getOrElse(fpsSpinner.selectedItemPosition) { 60 }
+
     private fun savePrefs(host: String) {
         getSharedPreferences(StreamOutService.PREFS_NAME, MODE_PRIVATE).edit()
             .putString(StreamOutService.KEY_HOST, host)
@@ -378,6 +412,7 @@ class OutHostActivity : Activity() {
             .putBoolean(StreamOutService.KEY_FEC, fecSwitch.isChecked)
             .putString(StreamOutService.KEY_RES_MODE, selectedResMode().key)
             .putString(StreamOutService.KEY_QUALITY, selectedQuality().key)
+            .putInt(StreamOutService.KEY_FPS, selectedFps())
             .apply()
     }
 
@@ -405,6 +440,7 @@ class OutHostActivity : Activity() {
                 enableFec = fecSwitch.isChecked,
                 resMode = selectedResMode(),
                 qualityPreset = selectedQuality(),
+                fps = selectedFps(),
                 wantAudio = false,
             )
             return
@@ -442,6 +478,7 @@ class OutHostActivity : Activity() {
                 enableFec = fecSwitch.isChecked,
                 resMode = selectedResMode(),
                 qualityPreset = selectedQuality(),
+                fps = selectedFps(),
                 wantAudio = granted,
                 projResultCode = resultCode,
                 projData = data,
@@ -474,6 +511,7 @@ class OutHostActivity : Activity() {
                         enableFec = fecSwitch.isChecked,
                         resMode = selectedResMode(),
                         qualityPreset = selectedQuality(),
+                        fps = selectedFps(),
                         wantAudio = false,
                     )
                 }
@@ -501,9 +539,10 @@ class OutHostActivity : Activity() {
             beginStartFlow()
         }
         val s = st.stats
+        val batText = if (s.peerBatteryPct in 0..100) " | 显示端 ${s.peerBatteryPct}%" else ""
         liveStatsView.text = if (s.connected) {
-            "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()} ${s.fps}fps | " +
-                "${"%.1f".format(s.bitrateMbps)}Mbps | RTT ${"%.1f".format(s.rttMs)}ms | IMU ${s.imuHz}Hz | 丢包 ${s.lostPackets}"
+            "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()} ${s.fps}/${s.targetFps}fps | " +
+                "${"%.1f".format(s.bitrateMbps)}Mbps | RTT ${"%.1f".format(s.rttMs)}ms | IMU ${s.imuHz}Hz | 丢包 ${s.lostPackets}$batText"
         } else if (st.running) {
             "正在连接 ${st.host}…（后台重连中）"
         } else if (st.p2pState.isNotEmpty()) {
@@ -512,12 +551,18 @@ class OutHostActivity : Activity() {
             "实时状态：未连接"
         }
         if (diagExpanded) {
+            fun capText(v: Boolean?) = when (v) {
+                true -> "支持"
+                false -> "不支持（将退AVC）"
+                null -> "检测中…"
+            }
             diagView.text = buildString {
-                append("HEVC 3D(3840×1080)：${if (st.hevc3dSupported) "支持" else "不支持（将退AVC）"}\n")
-                append("HEVC 2D(1920×1080)：${if (st.hevc2dSupported) "支持" else "不支持（将退AVC）"}\n")
+                append("HEVC 3D(3840×1080)：${capText(st.hevc3dSupported)}\n")
+                append("HEVC 2D(1920×1080)：${capText(st.hevc2dSupported)}\n")
                 append("WiFi 低延迟锁：${if (st.wifiLockHeld) "已锁定" else "未锁定（串流后开启）"}\n")
                 append("RTT 最小/当前/峰值：${"%.1f".format(s.rttMinMs)} / ${"%.1f".format(s.rttMs)} / ${"%.1f".format(s.rttMaxMs)} ms\n")
                 append("无线音频内录：${if (s.audioOn) "已开启" else "未开启"} | FEC 抗丢包：${if (s.fecOn) "开" else "关"}")
+                if (s.peerBatteryPct in 0..100) append(" | 显示端电量：${s.peerBatteryPct}%")
             }
         }
         val textLogs = st.logs.joinToString("\n")

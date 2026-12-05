@@ -56,7 +56,7 @@ class DecoderIn(
             inFlight.set(0)
             val f = MediaFormat.createVideoFormat(mime, w, h)
             f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-            f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1 shl 20)
+            f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, com.hayeco.flipspaces.streamlink.Wire.MAX_FRAME)
             codec = MediaCodec.createDecoderByType(mime).apply {
                 configure(f, output, null, 0)
                 start()

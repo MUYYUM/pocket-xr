@@ -84,6 +84,8 @@ class StreamOut(
         val rttMinMs: Float = 0f,
         val rttMaxMs: Float = 0f,
         val lostPackets: Int = 0,
+        val peerBatteryPct: Int = -1,
+        val targetFps: Int = 60,
         val audioOn: Boolean = false,
         val fecOn: Boolean = false,
     )
@@ -116,6 +118,7 @@ class StreamOut(
     @Volatile private var liveRttMs = 0f
     @Volatile private var minRttMs = Float.MAX_VALUE
     @Volatile private var maxRttMs = 0f
+    @Volatile private var peerBatteryPct = -1
     private var lastReportedStatsMs = 0L
     private var prevImuCount = 0L
 
@@ -329,6 +332,8 @@ class StreamOut(
                         if (payload.size >= 4) {
                             val queue = (payload[0].toInt() and 0xFF) or ((payload[1].toInt() and 0xFF) shl 8)
                             val lost = (payload[2].toInt() and 0xFF) or ((payload[3].toInt() and 0xFF) shl 8)
+                            val bat = Wire.parseFeedbackBattery(payload)
+                            if (bat >= 0) peerBatteryPct = bat
                             lostSince += lost
                             adaptBitrate(queue, lost)
                         }
@@ -398,6 +403,8 @@ class StreamOut(
                 rttMinMs = if (minRttMs < Float.MAX_VALUE) minRttMs else 0f,
                 rttMaxMs = maxRttMs,
                 lostPackets = lostSince,
+                peerBatteryPct = peerBatteryPct,
+                targetFps = fps,
                 audioOn = audioActive,
                 fecOn = enableFec,
             ),
@@ -436,6 +443,11 @@ class StreamOut(
         if (closed) return
         val data = ByteArray(buf.remaining())
         buf.get(data)
+        if (data.size > Wire.MAX_FRAME) {
+            listener?.onText("帧过大(${data.size / 1024}KB > ${Wire.MAX_FRAME / 1024}KB)，已丢弃并下调码率")
+            adaptBitrate(4, 1)
+            return
+        }
         encodedFrames.incrementAndGet()
 
         val frags = (data.size + Wire.MAX_FRAGMENT - 1) / Wire.MAX_FRAGMENT
@@ -513,14 +525,16 @@ class StreamOut(
         session = null
     }
 
-    fun close() {
+    fun close(finishSpace: Boolean = true) {
         if (closed) return
         closed = true
         val hadVirtualSpace = SpaceActivity.streamVirtualDisplayId >= 0
         cleanupSessionResources()
-        SpaceActivity.streamVirtualDisplayId = -1
-        if (hadVirtualSpace) {
-            runCatching { SpaceActivity.alive()?.finish() }
+        if (finishSpace) {
+            SpaceActivity.streamVirtualDisplayId = -1
+            if (hadVirtualSpace) {
+                runCatching { SpaceActivity.alive()?.finish() }
+            }
         }
         runCatching { audioOut?.close() }
         audioOut = null

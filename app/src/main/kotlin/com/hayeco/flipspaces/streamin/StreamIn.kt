@@ -29,6 +29,7 @@ class StreamIn(
     private val fps: Int = 60,
     private val preferHevc: Boolean = true,
     private val preferAudio: Boolean = true,
+    private val batteryProvider: () -> Int = { -1 },
 ) {
     data class Stats(
         val linked: Boolean,
@@ -372,6 +373,17 @@ class StreamIn(
         runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, port)) }
     }
 
+    private var lastBatReadMs = 0L
+    private var cachedBatPct = -1
+
+    private fun readBatteryCached(now: Long): Int {
+        if (now - lastBatReadMs >= 15_000L || lastBatReadMs == 0L) {
+            lastBatReadMs = now
+            cachedBatPct = runCatching { batteryProvider() }.getOrElse { -1 }
+        }
+        return cachedBatPct
+    }
+
     private fun feedback(queue: Int, lost: Int) {
         val sock = socket ?: return
         val addr = peer ?: return
@@ -379,7 +391,7 @@ class StreamIn(
         val now = System.currentTimeMillis()
         if (lost <= 0 && now - feedbackMs < 100L) return
         feedbackMs = now
-        val payload = Wire.feedbackPayload(queue.coerceIn(0, 255), lost.coerceIn(0, 255))
+        val payload = Wire.feedbackPayload(queue.coerceIn(0, 255), lost.coerceIn(0, 255), readBatteryCached(now))
         val pkt = Wire.packet(Wire.TYPE_FEEDBACK, 0, false, payload)
         runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, port)) }
     }

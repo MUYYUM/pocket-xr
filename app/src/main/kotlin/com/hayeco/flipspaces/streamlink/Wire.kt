@@ -33,7 +33,7 @@ object Wire {
 
     const val HEADER = 11
     const val MAX_FRAGMENT = 1200          // 一个 UDP 分片的载荷上限（留头空间）
-    const val MAX_FRAME = 1 shl 20         // 一帧最大 1MB（HEVC 关键帧 3840x1080 约 300-600KB）
+    const val MAX_FRAME = 2 shl 20         // 一帧最大 2MB（兼容高码率 HEVC/AVC 关键帧）
     const val FEC_GROUP = 8                // 每 8 个视频分片生成 1 个 XOR 校验包
 
     const val PORT_CONTROL = 9943          // 控制面 TCP（与 ALVR 默认同端口，便于记忆）
@@ -148,12 +148,20 @@ object Wire {
         return floatArrayOf(s.tsMs.toFloat(), s.gx, s.gy, s.gz, s.ax, s.ay, s.az)
     }
 
-    /** FEEDBACK 载荷：dec_queue(2) + lost(2)。 */
-    fun feedbackPayload(decoderQueue: Int, lostFragments: Int): ByteArray {
-        val b = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+    /** FEEDBACK 载荷：dec_queue(2) + lost(2) + 可选对端电量(1, 0..100 或 0xFF)。 */
+    fun feedbackPayload(decoderQueue: Int, lostFragments: Int, batteryPct: Int = -1): ByteArray {
+        val len = if (batteryPct in 0..100) 5 else 4
+        val b = ByteBuffer.allocate(len).order(ByteOrder.LITTLE_ENDIAN)
         b.putShort(decoderQueue.toShort())
         b.putShort(lostFragments.toShort())
+        if (len == 5) b.put(batteryPct.toByte())
         return b.array()
+    }
+
+    fun parseFeedbackBattery(payload: ByteArray): Int {
+        if (payload.size < 5) return -1
+        val v = payload[4].toInt() and 0xFF
+        return if (v in 0..100) v else -1
     }
 
     /** CTRL 控制载荷：cmd(1)。 */

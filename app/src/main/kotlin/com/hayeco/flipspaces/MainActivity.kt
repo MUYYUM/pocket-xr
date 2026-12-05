@@ -75,9 +75,19 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        // 1.6.67: while Edge S Pro's stream display controller is active, USB plug-in only wakes HeadTracker and must not pop MainActivity over it.
-        if (GlassesAutoOpen.streamDisplayActive && intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) {
-            com.hayeco.flipspaces.spatial.HeadTracker.kick("glasses USB attached during stream display")
+        // 1.6.67 / 1.6.69: Edge S Pro 串流期或启用插镜自启时，USB 接入仅唤醒或直跳串流显示端，绝不弹出 MainActivity 抢屏幕。
+        if ((GlassesAutoOpen.streamDisplayActive || GlassesAutoOpen.autoStreamDisplayEnabled(this)) &&
+            intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED
+        ) {
+            if (!GlassesAutoOpen.streamDisplayActive) {
+                startActivity(
+                    Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java)
+                        .putExtra("autoFromPlug", true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            } else {
+                com.hayeco.flipspaces.spatial.HeadTracker.kick("glasses USB attached during stream display")
+            }
             finish()
             return
         }
@@ -150,7 +160,7 @@ class MainActivity : ComponentActivity() {
                     } else if (SpaceActivity.runningOn(connected.display.id) != null) {
                         // 0.4.3: a Space already up stays (with Shizuku down it shows placeholders), never swapped for the flat home.
                         Log.i("FlipSpaces/Mode", "main screen plug-in step, display ${connected.display.id}: the Space is already up; kept")
-                    } else if (!GlassesAutoOpen.streamDisplayActive && assessment?.mode != ContentMode.MIRROR && GlassesAutoOpen.claim(PlugIn.key(connected.display.id, surface))) {
+                    } else if (!GlassesAutoOpen.streamDisplayActive && !GlassesAutoOpen.autoStreamDisplayEnabled(this@MainActivity) && assessment?.mode != ContentMode.MIRROR && GlassesAutoOpen.claim(PlugIn.key(connected.display.id, surface))) {
                         // Shared with GlassesAutoOpen, which opens the glasses from any other
                         // Pocket XR screen or the background: each display and surface once.
                         message = openHome(connected, "plug-in")

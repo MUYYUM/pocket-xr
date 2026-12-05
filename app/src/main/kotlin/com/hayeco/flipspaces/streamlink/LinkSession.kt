@@ -86,6 +86,7 @@ class LinkSession(
                         .put("audio", preferAudio)
                         .put("w", width)
                         .put("h", height)
+                        .put("fps", fps)
                         .toString(),
                 )
             }
@@ -128,8 +129,11 @@ class LinkSession(
                 val reqH = j.optInt("h", 0)
                 val finalW = if (reqW in 640..7680 && reqH in 360..4320) reqW else width
                 val finalH = if (reqW in 640..7680 && reqH in 360..4320) reqH else height
+                val reqFps = j.optInt("fps", 0)
+                val finalFps = if (reqFps in 30..120) reqFps else fps
                 peerWidth = finalW
                 peerHeight = finalH
+                peerFps = finalFps
                 send(
                     out,
                     JSONObject()
@@ -137,7 +141,7 @@ class LinkSession(
                         .put("name", name)
                         .put("w", finalW)
                         .put("h", finalH)
-                        .put("fps", fps)
+                        .put("fps", finalFps)
                         .put("codec", negotiatedCodec)
                         .put("audio", negotiatedAudio)
                         .toString(),

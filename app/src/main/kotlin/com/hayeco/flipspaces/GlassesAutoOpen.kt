@@ -87,6 +87,11 @@ object GlassesAutoOpen {
     @Volatile
     var streamDisplayActive: Boolean = false
 
+    /** 1.6.69: when enabled on Edge S Pro, plugging glasses automatically opens [com.hayeco.flipspaces.streamin.InDisplayActivity]. */
+    fun autoStreamDisplayEnabled(context: Context): Boolean =
+        context.getSharedPreferences("stream_prefs", Context.MODE_PRIVATE)
+            .getBoolean("auto_open_stream_display", false)
+
     private val permissionResult = Shizuku.OnRequestPermissionResultListener { _, result ->
         main.post { shizukuAnswered(result == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     }
@@ -274,6 +279,21 @@ object GlassesAutoOpen {
         // 0.5.54: the glasses connected, came back or changed mode (or went): the frame clock switch acts on it.
         com.hayeco.flipspaces.spatial.GlassesPacesetter.displayCheck(context, display?.id)
         val inFront = front?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+        // 1.6.69: Edge S Pro 转接盒模式——插上眼镜自动拉起无线串流显示端，不打开本地 Space
+        if (display != null && autoStreamDisplayEnabled(context)) {
+            if (claim(PlugIn.key(display.id, GlassesSurface.SPACE))) {
+                Log.i(TAG, "plug-in on display ${display.id}: auto-launching wireless stream display")
+                val starter = inFront ?: host?.get() ?: context
+                val i = android.content.Intent(starter, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java).apply {
+                    putExtra("autoFromPlug", true)
+                    if (starter !is Activity) addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { starter.startActivity(i) }
+                    .onFailure { Log.w(TAG, "auto-launch stream display failed: ${it.message}") }
+            }
+            return
+        }
         val shizuku = ShizukuBridge.status(context)
         val opener = PlugIn.opener(
             mainInFront = inFront is MainActivity,

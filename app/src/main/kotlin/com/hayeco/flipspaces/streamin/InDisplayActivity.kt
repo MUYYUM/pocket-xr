@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -31,6 +32,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import com.hayeco.flipspaces.GlassesAutoOpen
 import com.hayeco.flipspaces.core.DisplaySelector
@@ -71,6 +73,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     @Volatile private var activeGlassesH: Int = 0
     private var previewSurface: Surface? = null
     private var pocketShieldOn: Boolean = false
+    private var autoOpenedApplied: Boolean = false
     private var backCallback: OnBackInvokedCallback? = null
     private val logLines = ArrayList<String>()
 
@@ -202,6 +205,28 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         card.addView(btnRow1)
         card.addView(btnRow2)
 
+        val streamPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val autoOpenSwitch = Switch(this).apply {
+            text = "插上眼镜自动进入串流显示模式"
+            isChecked = streamPrefs.getBoolean(KEY_AUTO_OPEN_DISPLAY, false)
+            setTextColor(Color.parseColor("#E8EEF5"))
+            setPadding(0, px(10), 0, px(4))
+            setOnCheckedChangeListener { _, checked ->
+                streamPrefs.edit().putBoolean(KEY_AUTO_OPEN_DISPLAY, checked).apply()
+            }
+        }
+        val autoPocketSwitch = Switch(this).apply {
+            text = "插镜自启时自动进黑屏口袋遮罩"
+            isChecked = streamPrefs.getBoolean(KEY_AUTO_POCKET_SHIELD, false)
+            setTextColor(Color.parseColor("#98A4B3"))
+            setPadding(0, px(2), 0, px(2))
+            setOnCheckedChangeListener { _, checked ->
+                streamPrefs.edit().putBoolean(KEY_AUTO_POCKET_SHIELD, checked).apply()
+            }
+        }
+        card.addView(autoOpenSwitch)
+        card.addView(autoPocketSwitch)
+
         previewHintView = TextView(this).apply {
             text = "手机预览窗口（未插眼镜时用于验证画面；插上眼镜后自动切为眼镜纯黑全屏）"
             textSize = 11.5f
@@ -243,8 +268,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         scrollView = ScrollView(this).apply {
             background = roundRect("#141921", px(12))
             addView(logView)
+            setOnTouchListener { v, _ ->
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+                false
+            }
         }
-        val logParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        val logParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(140))
 
         root.addView(title)
         root.addView(sub)
@@ -252,6 +281,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         root.addView(previewHintView)
         root.addView(previewHolderView, previewParams)
         root.addView(scrollView, logParams)
+
+        val contentScroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.parseColor("#0F1319"))
+            addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
 
         pocketOverlay = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -279,11 +314,16 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
         }
 
-        rootWrap.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootWrap.addView(contentScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rootWrap.addView(pocketOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(rootWrap)
 
-        session = StreamIn(PAIR_CODE, preferHevc = true, preferAudio = true).also {
+        session = StreamIn(
+            pairCode = PAIR_CODE,
+            preferHevc = true,
+            preferAudio = true,
+            batteryProvider = { readBatteryPct() },
+        ).also {
             it.listener = this
             it.start()
         }
@@ -386,9 +426,21 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 presentation = null
             }
         updateActiveOutputSurface()
-        if (prevW > 0 && (prevW != w || prevH != h)) {
-            session?.requestResolutionSync(w, h)
+        session?.requestResolutionSync(w, h)
+        if (!autoOpenedApplied && intent?.getBooleanExtra("autoFromPlug", false) == true) {
+            autoOpenedApplied = true
+            if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_AUTO_POCKET_SHIELD, false)) {
+                mainHandler.postDelayed({ if (!isFinishing && !isDestroyed && presentation != null) setPocketShield(true) }, 350L)
+            }
         }
+    }
+
+    private fun readBatteryPct(): Int {
+        return runCatching {
+            val bm = getSystemService(BatteryManager::class.java)
+            val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            if (pct in 0..100) pct else -1
+        }.getOrElse { -1 }
     }
 
     private fun updateActiveOutputSurface() {
@@ -410,7 +462,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     private fun restartStreamSession() {
         session?.close()
-        session = StreamIn(PAIR_CODE, preferHevc = true, preferAudio = true).also {
+        session = StreamIn(
+            pairCode = PAIR_CODE,
+            preferHevc = true,
+            preferAudio = true,
+            batteryProvider = { readBatteryPct() },
+        ).also {
             it.listener = this
             it.start()
         }
@@ -596,6 +653,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     companion object {
         private const val PAIR_CODE = "PXRLINK"
+        private const val PREFS_NAME = "stream_prefs"
+        private const val KEY_AUTO_OPEN_DISPLAY = "auto_open_stream_display"
+        private const val KEY_AUTO_POCKET_SHIELD = "auto_pocket_shield"
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L
