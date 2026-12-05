@@ -1389,6 +1389,21 @@ class TrackpadActivity : Activity(), PadHost {
         )
     }
 
+    override fun depth3dLevel(): Int {
+        val store = com.hayeco.flipspaces.spatial.SpaceStore(this)
+        return if (!store.depth3dOn) 0 else store.depthStrengthLevel
+    }
+
+    override fun depth3dPresetChosen(strength: Int) {
+        val store = com.hayeco.flipspaces.spatial.SpaceStore(this)
+        val on = strength > 0
+        store.depth3dOn = on
+        if (on) store.depthStrengthLevel = strength
+        SpaceSession.send(SpaceCommand.DepthTune(on = on, strength = if (on) strength else -1))
+        val tip = if (on) "AI 3D 已切换为 $strength 档" else "AI 3D 已关闭"
+        screen.showToast(tip)
+    }
+
     override fun recordingGlasses(): Boolean = com.hayeco.flipspaces.spatial.SpaceSession.recording || com.hayeco.flipspaces.spatial.SpaceSession.recordWanted
 
     override fun recordGlasses(on: Boolean) {

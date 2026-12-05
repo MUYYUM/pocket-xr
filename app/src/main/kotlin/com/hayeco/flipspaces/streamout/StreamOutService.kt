@@ -9,10 +9,13 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import com.hayeco.flipspaces.R
 import com.hayeco.flipspaces.TrackpadActivity
@@ -31,6 +34,38 @@ class StreamOutService : Service(), StreamOut.Listener {
 
     private var streamOut: StreamOut? = null
     private var p2pLink: P2pLink? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private fun acquireLocks() {
+        if (wifiLock == null) {
+            runCatching {
+                val wm = applicationContext.getSystemService(WifiManager::class.java)
+                val lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "PocketXR:StreamOut")
+                lock.setReferenceCounted(false)
+                lock.acquire()
+                wifiLock = lock
+            }.onFailure { Log.w(TAG, "WifiLock acquire skipped: ${it.message}") }
+        }
+        if (wakeLock == null) {
+            runCatching {
+                val pm = getSystemService(PowerManager::class.java)
+                val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PocketXR:StreamOutWake")
+                lock.setReferenceCounted(false)
+                lock.acquire(8 * 60 * 60 * 1000L)
+                wakeLock = lock
+            }.onFailure { Log.w(TAG, "WakeLock acquire skipped: ${it.message}") }
+        }
+        _state.update { it.copy(wifiLockHeld = wifiLock?.isHeld == true) }
+    }
+
+    private fun releaseLocks() {
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        wifiLock = null
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
+        _state.update { it.copy(wifiLockHeld = false) }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -59,6 +94,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                 val enableFec = intent.getBooleanExtra(EXTRA_FEC, true)
                 val wantAudio = intent.getBooleanExtra(EXTRA_AUDIO, false)
                 val resMode = StreamOut.ResolutionMode.fromKey(intent.getStringExtra(EXTRA_RES_MODE))
+                val qualityPreset = StreamOut.QualityPreset.fromKey(intent.getStringExtra(EXTRA_QUALITY))
                 val projCode = intent.getIntExtra(EXTRA_PROJ_CODE, Activity.RESULT_CANCELED)
                 val projData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(EXTRA_PROJ_DATA, Intent::class.java)
@@ -95,7 +131,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                     }.getOrNull()
                 }
 
-                startStreamInternal(host, preferHevc, resMode, enableFec, projection)
+                startStreamInternal(host, preferHevc, resMode, qualityPreset, enableFec, projection)
                 return START_NOT_STICKY
             }
         }
@@ -113,25 +149,32 @@ class StreamOutService : Service(), StreamOut.Listener {
         host: String,
         preferHevc: Boolean,
         resMode: StreamOut.ResolutionMode,
+        qualityPreset: StreamOut.QualityPreset,
         enableFec: Boolean,
         projection: MediaProjection?,
     ) {
         streamOut?.close()
+        acquireLocks()
+        val hevc3d = EncoderOut.supportsMime(MediaFormat.MIMETYPE_VIDEO_HEVC, 3840, 1080)
+        val hevc2d = EncoderOut.supportsMime(MediaFormat.MIMETYPE_VIDEO_HEVC, 1920, 1080)
         _state.update {
             it.copy(
                 running = true,
                 host = host,
                 p2pNeedsAudioConfirm = false,
+                hevc3dSupported = hevc3d,
+                hevc2dSupported = hevc2d,
                 stats = StreamOut.Stats(connected = false, fecOn = enableFec, audioOn = projection != null),
             )
         }
-        appendLog("connecting $host (${if (preferHevc) "HEVC" else "AVC"}, ${resMode.label}, FEC=$enableFec, Audio=${projection != null})...")
+        appendLog("connecting $host (${if (preferHevc) "HEVC" else "AVC"}, ${resMode.label}, ${qualityPreset.label}, FEC=$enableFec, Audio=${projection != null})...")
         val out = StreamOut(
             context = this,
             host = host,
             pairCode = PAIR_CODE,
             preferHevc = preferHevc,
             resolutionMode = resMode,
+            qualityPreset = qualityPreset,
             enableFec = enableFec,
             mediaProjection = projection,
             autoReconnect = true,
@@ -165,7 +208,8 @@ class StreamOutService : Service(), StreamOut.Listener {
                         val hevc = prefs.getBoolean(KEY_HEVC, true)
                         val fec = prefs.getBoolean(KEY_FEC, true)
                         val res = StreamOut.ResolutionMode.fromKey(prefs.getString(KEY_RES_MODE, null))
-                        startStreamInternal(host, hevc, res, fec, null)
+                        val qual = StreamOut.QualityPreset.fromKey(prefs.getString(KEY_QUALITY, null))
+                        startStreamInternal(host, hevc, res, qual, fec, null)
                     }
                 }
             }
@@ -188,6 +232,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         streamOut = null
         p2pLink?.close()
         p2pLink = null
+        releaseLocks()
         _state.update {
             it.copy(
                 running = false,
@@ -289,6 +334,9 @@ class StreamOutService : Service(), StreamOut.Listener {
         val p2pHost: String = "",
         val p2pNeedsAudioConfirm: Boolean = false,
         val p2pState: String = "",
+        val wifiLockHeld: Boolean = false,
+        val hevc3dSupported: Boolean = EncoderOut.supportsMime(MediaFormat.MIMETYPE_VIDEO_HEVC, 3840, 1080),
+        val hevc2dSupported: Boolean = EncoderOut.supportsMime(MediaFormat.MIMETYPE_VIDEO_HEVC, 1920, 1080),
         val stats: StreamOut.Stats = StreamOut.Stats(connected = false),
         val logs: List<String> = listOf("状态：未连接"),
     )
@@ -306,6 +354,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         const val KEY_AUDIO = "prefer_audio"
         const val KEY_FEC = "enable_fec"
         const val KEY_RES_MODE = "resolution_mode"
+        const val KEY_QUALITY = "quality_preset"
 
         private const val ACTION_START = "com.hayeco.flipspaces.streamout.START"
         private const val ACTION_STOP = "com.hayeco.flipspaces.streamout.STOP"
@@ -316,6 +365,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         private const val EXTRA_FEC = "fec"
         private const val EXTRA_AUDIO = "audio"
         private const val EXTRA_RES_MODE = "res_mode"
+        private const val EXTRA_QUALITY = "quality"
         private const val EXTRA_PROJ_CODE = "proj_code"
         private const val EXTRA_PROJ_DATA = "proj_data"
 
@@ -328,6 +378,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             preferHevc: Boolean,
             enableFec: Boolean,
             resMode: StreamOut.ResolutionMode,
+            qualityPreset: StreamOut.QualityPreset = StreamOut.QualityPreset.BALANCED,
             wantAudio: Boolean,
             projResultCode: Int = Activity.RESULT_CANCELED,
             projData: Intent? = null,
@@ -339,6 +390,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                 putExtra(EXTRA_FEC, enableFec)
                 putExtra(EXTRA_AUDIO, wantAudio)
                 putExtra(EXTRA_RES_MODE, resMode.key)
+                putExtra(EXTRA_QUALITY, qualityPreset.key)
                 putExtra(EXTRA_PROJ_CODE, projResultCode)
                 if (projData != null) putExtra(EXTRA_PROJ_DATA, projData)
             }

@@ -7,14 +7,16 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.util.Log
 import com.hayeco.flipspaces.streamlink.Wire
 
 /**
- * 1.6.66: 一加 11（计算端）的低延迟系统音频采集器。
- * 使用 Android 10+ [AudioPlaybackCaptureConfiguration] 采集空间内应用播放的媒体/游戏声音，
- * 以 48kHz / 16-bit 立体声 / 5ms (960B) 分片回调给 [StreamOut] 经 UDP 发往 Edge S Pro。
+ * 1.6.66 / 1.6.68: 一加 11（计算端）的低延迟系统音频采集器。
+ * - 跟随整个 [StreamOut] 会话保活，断线重连/切分辨率期间不断开内录（仅暂停 [sendingEnabled]），符合 Android 14+ MediaProjection 限制；
+ * - 注册 [MediaProjection.Callback]，当系统收回授权时安全停止采集。
  */
 class AudioOut(
     private val projection: MediaProjection,
@@ -22,8 +24,18 @@ class AudioOut(
     private val onError: (String) -> Unit = {},
 ) {
     @Volatile private var closed = false
+    @Volatile var sendingEnabled: Boolean = true
     private var recorder: AudioRecord? = null
     private var worker: Thread? = null
+    private var callbackRegistered = false
+
+    private val projCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            Log.i(TAG, "MediaProjection revoked by system; closing AudioOut")
+            onError("系统内录授权已结束")
+            close()
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun start(): Boolean {
@@ -31,6 +43,11 @@ class AudioOut(
             onError("AudioPlaybackCapture requires Android 10+")
             return false
         }
+        runCatching {
+            projection.registerCallback(projCallback, Handler(Looper.getMainLooper()))
+            callbackRegistered = true
+        }
+
         val rec = runCatching {
             val captureCfg = AudioPlaybackCaptureConfiguration.Builder(projection)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
@@ -77,8 +94,10 @@ class AudioOut(
                 val n = runCatching { rec.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING) }.getOrElse { -1 }
                 if (closed) break
                 if (n > 0) {
-                    val copy = buf.copyOf(n)
-                    runCatching { onAudio(copy, n, System.nanoTime() / 1_000_000L) }
+                    if (sendingEnabled) {
+                        val copy = buf.copyOf(n)
+                        runCatching { onAudio(copy, n, System.nanoTime() / 1_000_000L) }
+                    }
                 } else if (n < 0) {
                     Log.w(TAG, "AudioRecord read error: $n")
                     break
@@ -93,6 +112,11 @@ class AudioOut(
     fun close() {
         if (closed) return
         closed = true
+        sendingEnabled = false
+        if (callbackRegistered) {
+            runCatching { projection.unregisterCallback(projCallback) }
+            callbackRegistered = false
+        }
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null

@@ -2,6 +2,9 @@ package com.hayeco.flipspaces.streamlink
 
 import android.app.Application
 import com.hayeco.flipspaces.GlassesAutoOpen
+import com.hayeco.flipspaces.core.spatial.ImuReport
+import com.hayeco.flipspaces.streamout.ImuSocketSource
+import com.hayeco.flipspaces.streamout.StreamOut
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -324,5 +327,39 @@ class StreamLinkTest {
 
         val invalid = "{\"app\":\"other\",\"v\":1}".toByteArray()
         assertNull(LanDiscovery.parseBeacon(invalid, invalid.size, "192.168.1.42"))
+    }
+
+    @Test
+    fun imuSocketSourceBlocksUntilFeedCorrectsClockSignAndExitsOnClose() {
+        val src = ImuSocketSource()
+        // LinkSession clockOffsetNs = T_server - T_client; converting server timestamp -> hostNs requires subtracting offset
+        val offsetNs = 5_000_000L // +5 ms
+        src.setClockOffset(offsetNs)
+        src.feed(Wire.imuPayload(1_000L, 0.5f, 0.2f, -0.1f, 0f, 9.8f, 0f))
+
+        val out = ArrayList<ImuReport>(8)
+        val n = src.read(out)
+        assertEquals(1, n)
+        assertEquals(1_000L * 1_000_000L - offsetNs, out[0].timestampNs)
+        assertEquals(0.5f, out[0].gyro.x, 1e-6f)
+
+        // Blocking read returns -1 cleanly on close without throwing or spinning forever
+        val pool = Executors.newSingleThreadExecutor()
+        val fut = pool.submit<Int> { src.read(ArrayList()) }
+        Thread.sleep(20)
+        src.close()
+        assertEquals(-1, fut.get(2, TimeUnit.SECONDS))
+        assertEquals(-1, src.read(out))
+        pool.shutdownNow()
+    }
+
+    @Test
+    fun qualityPresetKeyRoundTripAndBitrateBounds() {
+        assertEquals(StreamOut.QualityPreset.SMOOTH, StreamOut.QualityPreset.fromKey("smooth"))
+        assertEquals(StreamOut.QualityPreset.BALANCED, StreamOut.QualityPreset.fromKey("balanced"))
+        assertEquals(StreamOut.QualityPreset.CRISP, StreamOut.QualityPreset.fromKey("crisp"))
+        assertEquals(StreamOut.QualityPreset.BALANCED, StreamOut.QualityPreset.fromKey(null))
+        assertTrue(StreamOut.QualityPreset.CRISP.initHevcBps > StreamOut.QualityPreset.BALANCED.initHevcBps)
+        assertTrue(StreamOut.QualityPreset.BALANCED.initHevcBps > StreamOut.QualityPreset.SMOOTH.initHevcBps)
     }
 }

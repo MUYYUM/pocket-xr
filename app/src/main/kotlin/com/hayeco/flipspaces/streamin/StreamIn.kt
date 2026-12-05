@@ -319,6 +319,8 @@ class StreamIn(
                         }
                     }
                     Wire.TYPE_CLOCK -> {
+                        peer = packet.address
+                        peerPort = packet.port
                         val t1 = if (p.payload.size >= 8) longAt(p.payload, 0) else 0L
                         val resp = ByteArray(16)
                         putLong(resp, 0, t1)

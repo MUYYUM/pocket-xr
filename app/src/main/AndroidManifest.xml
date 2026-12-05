@@ -297,6 +297,10 @@
             android:name=".streamout.StreamOutService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|mediaProjection" />
+        <service
+            android:name=".streamin.StreamInKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <!-- PC screens, first proof: a PC's screen streamed from Sunshine or Apollo, opened on a Space panel like an app
              (exported, so the panel host can start it). Its own process: moonlight-common-c holds one connection per
              process. Its own task affinity: with the app's default one, a start of the app on the phone (the ready

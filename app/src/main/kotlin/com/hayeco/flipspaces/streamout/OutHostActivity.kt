@@ -21,6 +21,7 @@ import android.widget.Spinner
 import android.widget.ArrayAdapter
 import android.widget.Switch
 import android.widget.TextView
+import android.view.View
 import com.hayeco.flipspaces.TrackpadActivity
 import com.hayeco.flipspaces.streamlink.LanDiscovery
 import java.net.Inet4Address
@@ -36,6 +37,7 @@ class OutHostActivity : Activity() {
     private lateinit var hostInput: EditText
     private lateinit var discoveryContainer: LinearLayout
     private lateinit var resSpinner: Spinner
+    private lateinit var qualitySpinner: Spinner
     private lateinit var hevcSwitch: Switch
     private lateinit var audioSwitch: Switch
     private lateinit var fecSwitch: Switch
@@ -43,9 +45,12 @@ class OutHostActivity : Activity() {
     private lateinit var stopBtn: Button
     private lateinit var p2pBtn: Button
     private lateinit var trackpadBtn: Button
+    private lateinit var diagBtn: Button
+    private lateinit var diagView: TextView
     private lateinit var liveStatsView: TextView
     private lateinit var statusView: TextView
     private lateinit var scrollView: ScrollView
+    private var diagExpanded: Boolean = false
 
     private val handler = Handler(Looper.getMainLooper())
     private var lanScanner: LanDiscovery.Scanner? = null
@@ -70,6 +75,7 @@ class OutHostActivity : Activity() {
         val savedAudio = prefs.getBoolean(StreamOutService.KEY_AUDIO, false)
         val savedFec = prefs.getBoolean(StreamOutService.KEY_FEC, true)
         val savedRes = StreamOut.ResolutionMode.fromKey(prefs.getString(StreamOutService.KEY_RES_MODE, null))
+        val savedQuality = StreamOut.QualityPreset.fromKey(prefs.getString(StreamOutService.KEY_QUALITY, null))
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -129,6 +135,22 @@ class OutHostActivity : Activity() {
             background = roundRect("#10141B", px(10))
         }
         val resWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = px(4)
+            bottomMargin = px(10)
+        }
+
+        val qualLabel = TextView(this).apply {
+            text = "画质与码率预设"
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#98A4B3"))
+        }
+        val qualities = StreamOut.QualityPreset.entries
+        qualitySpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, qualities.map { it.label })
+            setSelection(qualities.indexOf(savedQuality).coerceAtLeast(0))
+            background = roundRect("#10141B", px(10))
+        }
+        val qualWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(4)
             bottomMargin = px(10)
         }
@@ -201,11 +223,28 @@ class OutHostActivity : Activity() {
             topMargin = px(8)
         }
 
+        diagBtn = makeButton("无线链路诊断（硬件编码 / WiFi 锁 / RTT 抖动）", "#202734").apply {
+            textSize = 12f
+            setOnClickListener {
+                diagExpanded = !diagExpanded
+                diagView.visibility = if (diagExpanded) View.VISIBLE else View.GONE
+            }
+        }
+        diagView = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#B8C7D9"))
+            background = roundRect("#10141B", px(10))
+            setPadding(px(12), px(10), px(12), px(10))
+        }
+
         card.addView(ipLabel)
         card.addView(hostInput, ipWrapParams)
         card.addView(discoveryContainer)
         card.addView(resLabel)
         card.addView(resSpinner, resWrapParams)
+        card.addView(qualLabel)
+        card.addView(qualitySpinner, qualWrapParams)
         card.addView(hevcSwitch)
         card.addView(fecSwitch)
         card.addView(audioSwitch)
@@ -213,6 +252,10 @@ class OutHostActivity : Activity() {
         card.addView(btnRow)
         card.addView(p2pBtn, p2pParams)
         card.addView(trackpadBtn, padParams)
+        card.addView(diagBtn, padParams)
+        card.addView(diagView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = px(6)
+        })
 
         liveStatsView = TextView(this).apply {
             text = "实时状态：未连接"
@@ -246,8 +289,17 @@ class OutHostActivity : Activity() {
         root.addView(scrollView, logParams)
         setContentView(root)
 
-        // 调试：adb 启动自动开流（am start -e host 192.168.x.x）
-        intent.getStringExtra("host")?.let { h ->
+        handleHostExtra(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleHostExtra(intent)
+    }
+
+    private fun handleHostExtra(i: Intent?) {
+        i?.getStringExtra("host")?.let { h ->
             hostInput.setText(h)
             savePrefs(h)
             StreamOutService.startStream(
@@ -256,6 +308,7 @@ class OutHostActivity : Activity() {
                 preferHevc = hevcSwitch.isChecked,
                 enableFec = fecSwitch.isChecked,
                 resMode = selectedResMode(),
+                qualityPreset = selectedQuality(),
                 wantAudio = false,
             )
         }
@@ -311,6 +364,12 @@ class OutHostActivity : Activity() {
         return modes.getOrElse(idx) { StreamOut.ResolutionMode.AUTO }
     }
 
+    private fun selectedQuality(): StreamOut.QualityPreset {
+        val presets = StreamOut.QualityPreset.entries
+        val idx = qualitySpinner.selectedItemPosition
+        return presets.getOrElse(idx) { StreamOut.QualityPreset.BALANCED }
+    }
+
     private fun savePrefs(host: String) {
         getSharedPreferences(StreamOutService.PREFS_NAME, MODE_PRIVATE).edit()
             .putString(StreamOutService.KEY_HOST, host)
@@ -318,6 +377,7 @@ class OutHostActivity : Activity() {
             .putBoolean(StreamOutService.KEY_AUDIO, audioSwitch.isChecked)
             .putBoolean(StreamOutService.KEY_FEC, fecSwitch.isChecked)
             .putString(StreamOutService.KEY_RES_MODE, selectedResMode().key)
+            .putString(StreamOutService.KEY_QUALITY, selectedQuality().key)
             .apply()
     }
 
@@ -344,6 +404,7 @@ class OutHostActivity : Activity() {
                 preferHevc = hevcSwitch.isChecked,
                 enableFec = fecSwitch.isChecked,
                 resMode = selectedResMode(),
+                qualityPreset = selectedQuality(),
                 wantAudio = false,
             )
             return
@@ -380,6 +441,7 @@ class OutHostActivity : Activity() {
                 preferHevc = hevcSwitch.isChecked,
                 enableFec = fecSwitch.isChecked,
                 resMode = selectedResMode(),
+                qualityPreset = selectedQuality(),
                 wantAudio = granted,
                 projResultCode = resultCode,
                 projData = data,
@@ -411,6 +473,7 @@ class OutHostActivity : Activity() {
                         preferHevc = hevcSwitch.isChecked,
                         enableFec = fecSwitch.isChecked,
                         resMode = selectedResMode(),
+                        qualityPreset = selectedQuality(),
                         wantAudio = false,
                     )
                 }
@@ -447,6 +510,15 @@ class OutHostActivity : Activity() {
             "P2P：${st.p2pState}"
         } else {
             "实时状态：未连接"
+        }
+        if (diagExpanded) {
+            diagView.text = buildString {
+                append("HEVC 3D(3840×1080)：${if (st.hevc3dSupported) "支持" else "不支持（将退AVC）"}\n")
+                append("HEVC 2D(1920×1080)：${if (st.hevc2dSupported) "支持" else "不支持（将退AVC）"}\n")
+                append("WiFi 低延迟锁：${if (st.wifiLockHeld) "已锁定" else "未锁定（串流后开启）"}\n")
+                append("RTT 最小/当前/峰值：${"%.1f".format(s.rttMinMs)} / ${"%.1f".format(s.rttMs)} / ${"%.1f".format(s.rttMaxMs)} ms\n")
+                append("无线音频内录：${if (s.audioOn) "已开启" else "未开启"} | FEC 抗丢包：${if (s.fecOn) "开" else "关"}")
+            }
         }
         val textLogs = st.logs.joinToString("\n")
         if (statusView.text.toString() != textLogs) {

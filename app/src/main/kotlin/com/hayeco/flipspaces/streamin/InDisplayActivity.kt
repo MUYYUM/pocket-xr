@@ -12,8 +12,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.Display
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -21,6 +25,8 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -65,10 +71,18 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     @Volatile private var activeGlassesH: Int = 0
     private var previewSurface: Surface? = null
     private var pocketShieldOn: Boolean = false
+    private var backCallback: OnBackInvokedCallback? = null
     private val logLines = ArrayList<String>()
 
     private val unlockPocketTask = Runnable {
         setPocketShield(false)
+    }
+
+    private val volumeRecenterTask = Runnable {
+        if (pocketShieldOn && session?.sendRecenter() == true) {
+            buzzOnce()
+            appendLog("口袋盲操：长按音量下已发送回正视角")
+        }
     }
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -90,6 +104,15 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         GlassesAutoOpen.streamDisplayActive = true
         SpaceActivity.alive()?.finish()
         HeadTracker.acquire(this)
+        StreamInKeepAliveService.onStopRequested = { runOnUiThread { if (!isFinishing) finish() } }
+        StreamInKeepAliveService.start(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val cb = OnBackInvokedCallback {
+                if (!pocketShieldOn) finish()
+            }
+            backCallback = cb
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+        }
 
         displayManager = getSystemService(DisplayManager::class.java)
         displayMonitor = DisplayMonitor(this)
@@ -236,7 +259,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             isClickable = true
             isFocusable = true
             val hint = TextView(this@InDisplayActivity).apply {
-                text = "口袋黑屏防误触模式\n\n长按屏幕 1.5 秒解锁控制界面"
+                text = "口袋黑屏防误触模式\n\n长按屏幕 1.5 秒解锁控制界面\n长按音量下键 0.6 秒盲操回正视角"
                 textSize = 14f
                 gravity = Gravity.CENTER
                 setTextColor(Color.parseColor("#44505E"))
@@ -287,6 +310,32 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     override fun onBackPressed() {
         if (pocketShieldOn) return
         super.onBackPressed()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (pocketShieldOn && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
+                    mainHandler.removeCallbacks(volumeRecenterTask)
+                    mainHandler.postDelayed(volumeRecenterTask, VOLUME_HOLD_RECENTER_MS)
+                }
+                KeyEvent.ACTION_UP -> mainHandler.removeCallbacks(volumeRecenterTask)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun buzzOnce() {
+        runCatching {
+            val v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Vibrator::class.java)
+            }
+            v?.vibrate(VibrationEffect.createOneShot(35L, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
     }
 
     private fun refreshDisplayTarget() {
@@ -422,6 +471,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { runCatching { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) } }
+            backCallback = null
+        }
+        StreamInKeepAliveService.onStopRequested = null
+        StreamInKeepAliveService.stop(this)
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
         lanBroadcaster?.close()
         lanBroadcaster = null
@@ -544,5 +599,6 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L
+        private const val VOLUME_HOLD_RECENTER_MS = 600L
     }
 }

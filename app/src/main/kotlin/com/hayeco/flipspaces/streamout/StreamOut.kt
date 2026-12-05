@@ -36,6 +36,7 @@ class StreamOut(
     private val fps: Int = 60,
     private val preferHevc: Boolean = true,
     private val resolutionMode: ResolutionMode = ResolutionMode.AUTO,
+    private val qualityPreset: QualityPreset = QualityPreset.BALANCED,
     private val enableFec: Boolean = true,
     private val mediaProjection: MediaProjection? = null,
     private val autoReconnect: Boolean = true,
@@ -51,6 +52,24 @@ class StreamOut(
         }
     }
 
+    enum class QualityPreset(
+        val key: String,
+        val label: String,
+        val initHevcBps: Int,
+        val initAvcBps: Int,
+        val minBps: Int,
+        val maxBps: Int,
+    ) {
+        SMOOTH("smooth", "弱网流畅 (15M)", 15_000_000, 22_000_000, 6_000_000, 30_000_000),
+        BALANCED("balanced", "标准均衡 (30M)", 30_000_000, 45_000_000, 10_000_000, 60_000_000),
+        CRISP("crisp", "极清文字 (60M)", 55_000_000, 75_000_000, 15_000_000, 90_000_000);
+
+        companion object {
+            fun fromKey(key: String?): QualityPreset =
+                entries.firstOrNull { it.key == key } ?: BALANCED
+        }
+    }
+
     data class Stats(
         val connected: Boolean,
         val peerName: String = "",
@@ -62,6 +81,8 @@ class StreamOut(
         val imuPackets: Long = 0L,
         val imuHz: Int = 0,
         val rttMs: Float = 0f,
+        val rttMinMs: Float = 0f,
+        val rttMaxMs: Float = 0f,
         val lostPackets: Int = 0,
         val audioOn: Boolean = false,
         val fecOn: Boolean = false,
@@ -86,13 +107,15 @@ class StreamOut(
     private val seq = AtomicInteger(0)
     private val frameId = AtomicInteger(0)
     private val encodedFrames = AtomicInteger(0)
-    @Volatile private var bitrate = BITRATE_INIT
+    @Volatile private var bitrate = qualityPreset.initHevcBps
     private var lostSince = 0
     @Volatile private var lastBitrateDownMs = 0L
     @Volatile private var lastBitrateUpMs = 0L
     @Volatile private var lastLossMs = 0L
     @Volatile private var fastReconnect = false
     @Volatile private var liveRttMs = 0f
+    @Volatile private var minRttMs = Float.MAX_VALUE
+    @Volatile private var maxRttMs = 0f
     private var lastReportedStatsMs = 0L
     private var prevImuCount = 0L
 
@@ -130,6 +153,8 @@ class StreamOut(
     private fun runSession() {
         fastReconnect = false
         liveRttMs = 0f
+        minRttMs = Float.MAX_VALUE
+        maxRttMs = 0f
         prevImuCount = 0L
         val wantAudio = mediaProjection != null
         val (reqW, reqH) = requestedSize()
@@ -158,7 +183,7 @@ class StreamOut(
 
         val (outW, outH) = resolveTargetSize(s)
         val mime = LinkSession.mimeOf(s.negotiatedCodec)
-        bitrate = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) BITRATE_INIT_HEVC else BITRATE_INIT_AVC
+        bitrate = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) qualityPreset.initHevcBps else qualityPreset.initAvcBps
         val enc = EncoderOut(outW, outH, fps, bitrate, mime) { buf, pts, key ->
             sendFrame(buf, pts, key)
         }
@@ -192,15 +217,23 @@ class StreamOut(
 
         var audioActive = false
         if (mediaProjection != null && s.negotiatedAudio) {
-            val aOut = AudioOut(
-                projection = mediaProjection,
-                onAudio = { pcm, len, ptsMs -> sendAudio(pcm, len, ptsMs) },
-                onError = { msg -> listener?.onText("音频跳过：$msg") },
-            )
-            if (aOut.start()) {
-                audioOut = aOut
+            val existingAudio = audioOut
+            if (existingAudio != null) {
+                existingAudio.sendingEnabled = true
                 audioActive = true
+            } else {
+                val aOut = AudioOut(
+                    projection = mediaProjection,
+                    onAudio = { pcm, len, ptsMs -> sendAudio(pcm, len, ptsMs) },
+                    onError = { msg -> listener?.onText("音频跳过：$msg") },
+                )
+                if (aOut.start()) {
+                    audioOut = aOut
+                    audioActive = true
+                }
             }
+        } else {
+            audioOut?.sendingEnabled = false
         }
 
         listener?.onText(
@@ -306,7 +339,10 @@ class StreamOut(
                         if (p.payload.size >= 8) {
                             val t1 = ByteBuffer.wrap(p.payload, 0, 8).order(ByteOrder.LITTLE_ENDIAN).long
                             if (t1 > 0L) {
-                                liveRttMs = ((System.nanoTime() - t1) / 1e6f).coerceIn(0f, 999f)
+                                val sample = ((System.nanoTime() - t1) / 1e6f).coerceIn(0f, 999f)
+                                liveRttMs = sample
+                                if (sample < minRttMs) minRttMs = sample
+                                if (sample > maxRttMs) maxRttMs = sample
                             }
                         }
                     }
@@ -359,6 +395,8 @@ class StreamOut(
                 imuPackets = imuCount,
                 imuHz = imuHz,
                 rttMs = liveRttMs,
+                rttMinMs = if (minRttMs < Float.MAX_VALUE) minRttMs else 0f,
+                rttMaxMs = maxRttMs,
                 lostPackets = lostSince,
                 audioOn = audioActive,
                 fecOn = enableFec,
@@ -375,7 +413,7 @@ class StreamOut(
         }
         if (queue >= 4) {
             if (now - lastBitrateDownMs >= BITRATE_DOWN_COOLDOWN_MS) {
-                bitrate = (bitrate * 0.85f).toInt().coerceAtLeast(BITRATE_MIN)
+                bitrate = (bitrate * 0.85f).toInt().coerceAtLeast(qualityPreset.minBps)
                 enc.setBitrate(bitrate)
                 lastBitrateDownMs = now
                 listener?.onText("decode queue $queue; bitrate -> ${bitrate / 1_000_000} Mbps")
@@ -385,7 +423,7 @@ class StreamOut(
                 now - lastLossMs >= BITRATE_UP_COOLDOWN_MS &&
                 now - lastBitrateUpMs >= BITRATE_UP_COOLDOWN_MS
             ) {
-                bitrate = (bitrate * 1.05f).toInt().coerceAtMost(BITRATE_MAX)
+                bitrate = (bitrate * 1.05f).toInt().coerceAtMost(qualityPreset.maxBps)
                 enc.setBitrate(bitrate)
                 lastBitrateUpMs = now
             }
@@ -462,24 +500,30 @@ class StreamOut(
     }
 
     private fun cleanupSessionResources() {
+        runCatching { imuSource?.close() }
         WirelessImu.source = null
-        runCatching { audioOut?.close() }
+        audioOut?.sendingEnabled = false
         runCatching { encoder?.close() }
         runCatching { socket?.close() }
         runCatching { display?.release() }
-        audioOut = null
         encoder = null
         display = null
         socket = null
         imuSource = null
         session = null
-        SpaceActivity.streamVirtualDisplayId = -1
     }
 
     fun close() {
         if (closed) return
         closed = true
+        val hadVirtualSpace = SpaceActivity.streamVirtualDisplayId >= 0
         cleanupSessionResources()
+        SpaceActivity.streamVirtualDisplayId = -1
+        if (hadVirtualSpace) {
+            runCatching { SpaceActivity.alive()?.finish() }
+        }
+        runCatching { audioOut?.close() }
+        audioOut = null
         runCatching { mediaProjection?.stop() }
     }
 

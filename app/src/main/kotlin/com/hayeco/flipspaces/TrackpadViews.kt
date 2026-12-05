@@ -790,6 +790,10 @@ interface PadHost {
     fun openStreamHost()
     fun openStreamDisplay()
 
+    /** 1.6.68: quick AI 3D depth preset from the trackpad drawer (0 = off, 3/5/7 = soft/standard/strong). */
+    fun depth3dLevel(): Int
+    fun depth3dPresetChosen(strength: Int)
+
     /** 0.5.99: whether the Space is recording, and start ([on]) or stop it. */
     fun recordingGlasses(): Boolean
     fun recordGlasses(on: Boolean)
@@ -2283,6 +2287,25 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
             when (section) {
                 TrackpadMenu.Section.QUICK -> drawerBody.addView(quickTiles(items), cardParams(gap))
                 TrackpadMenu.Section.END -> {
+                    // 1.6.68: AI 3D 快捷预设（关闭 / 柔和3 / 标准5 / 强7）
+                    val aiPresets = listOf(0, 3, 5, 7)
+                    val curLevel = host.depth3dLevel()
+                    val selIdx = aiPresets.indexOfFirst { it == curLevel }.takeIf { it >= 0 }
+                        ?: if (curLevel <= 0) 0 else aiPresets.drop(1).minByOrNull { kotlin.math.abs(it - curLevel) }?.let { aiPresets.indexOf(it) } ?: 2
+                    val aiCard = card()
+                    aiCard.addView(
+                        segmented(
+                            R.drawable.ic_cover_view,
+                            "AI 3D 立体档位",
+                            listOf("关闭" to "0", "柔和" to "3", "标准" to "5", "强立体" to "7"),
+                            selIdx,
+                        ) { idx ->
+                            host.depth3dPresetChosen(aiPresets[idx])
+                            buildDrawer()
+                        },
+                    )
+                    drawerBody.addView(aiCard, cardParams(SECTION_GAP))
+
                     // 1.6.66: 无线串流双机快捷入口（主机计算端 / 眼镜显示端）
                     drawerBody.addView(c.padText(c.getString(R.string.home_stream_heading), 12f, TEXT_99).apply {
                         setPadding(c.dp(4f), 0, 0, 0)
