@@ -25,9 +25,12 @@ class AudioOut(
     private val useOpus: Boolean = false,
     private val onAudio: (data: ByteArray, length: Int, ptsMs: Long, audioMode: Int) -> Unit,
     private val onError: (String) -> Unit = {},
+    private val onSilenceChanged: (Boolean) -> Unit = {},
 ) {
     @Volatile private var closed = false
     @Volatile var sendingEnabled: Boolean = true
+    @Volatile var isSilentWarning: Boolean = false
+        private set
     var activeOpus: Boolean = false
         private set
     private var recorder: AudioRecord? = null
@@ -121,11 +124,26 @@ class AudioOut(
             val prevOpus = if (enc != null) ByteArray(MAX_OPUS_BYTES) else ByteArray(0)
             val redOut = if (enc != null) ByteArray(2 + MAX_OPUS_BYTES * 2) else ByteArray(0)
             var prevLen = 0
+            var silentStartMs = 0L
             while (!closed) {
                 val n = readFullyBlocking(rec, buf, chunkBytes)
                 if (closed) break
                 if (n > 0) {
+                    val nowMs = System.currentTimeMillis()
                     if (sendingEnabled) {
+                        if (hasAudioSignal(buf, n)) {
+                            silentStartMs = 0L
+                            if (isSilentWarning) {
+                                isSilentWarning = false
+                                runCatching { onSilenceChanged(false) }
+                            }
+                        } else {
+                            if (silentStartMs == 0L) silentStartMs = nowMs
+                            if (!isSilentWarning && nowMs - silentStartMs >= SILENCE_WARN_MS) {
+                                isSilentWarning = true
+                                runCatching { onSilenceChanged(true) }
+                            }
+                        }
                         val pts = System.nanoTime() / 1_000_000L
                         if (enc != null && n == chunkBytes) {
                             val encodedLen = enc.encode(buf, 0, Wire.AUDIO_OPUS_FRAME_SAMPLES, curOpus)
@@ -144,6 +162,12 @@ class AudioOut(
                             }
                         } else if (enc == null) {
                             runCatching { onAudio(buf, n, pts, 0) }
+                        }
+                    } else {
+                        silentStartMs = 0L
+                        if (isSilentWarning) {
+                            isSilentWarning = false
+                            runCatching { onSilenceChanged(false) }
                         }
                     }
                 } else if (n < 0) {
@@ -188,5 +212,17 @@ class AudioOut(
     companion object {
         private const val TAG = "StreamAudioOut"
         private const val MAX_OPUS_BYTES = 800
+        private const val SILENCE_WARN_MS = 5_000L
+
+        internal fun hasAudioSignal(pcmLe16: ByteArray, length: Int): Boolean {
+            val end = minOf(length, pcmLe16.size) and 1.inv()
+            var i = 0
+            while (i < end) {
+                val sample = ((pcmLe16[i].toInt() and 0xFF) or (pcmLe16[i + 1].toInt() shl 8)).toShort().toInt()
+                if (sample > 4 || sample < -4) return true
+                i += 2
+            }
+            return false
+        }
     }
 }

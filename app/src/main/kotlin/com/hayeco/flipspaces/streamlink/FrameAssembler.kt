@@ -41,7 +41,9 @@ internal class FrameAssembler(
     private var curGot = 0
     private var curData = ByteArray(0)
     private var curSeen = BooleanArray(0)
+    private var curNacked = BooleanArray(0)
     private var curLens = IntArray(0)
+    private var curMaxFrag = -1
     private var curEnd = 0
     private var curKey = false
     private var curPts = 0L
@@ -107,6 +109,7 @@ internal class FrameAssembler(
         curSeen[frag] = true
         curLens[frag] = dataLen
         curGot++
+        if (frag > curMaxFrag) curMaxFrag = frag
         val end = dstOff + dataLen
         if (end > curEnd) curEnd = end
         if (keyframe) curKey = true
@@ -202,10 +205,60 @@ internal class FrameAssembler(
         return n
     }
 
+    /**
+     * 收集当前未完成帧确定丢失、且无法被 FEC 数学救回的分片索引以触发选择性 NACK 单片重传。
+     * 每个分片每帧最多 NACK 一次（[curNacked] 去重）。返回 `Pair(frameId, count)`。
+     */
+    fun collectNackFrags(out: IntArray, maxCount: Int = Wire.NACK_MAX_FRAGS): Pair<Int, Int> {
+        val fid = curFrameId
+        if (fid < 0 || curGot >= curFrags || curFrags <= 1 || out.isEmpty()) return -1 to 0
+        val cap = minOf(maxCount, out.size)
+        var n = 0
+
+        // A. RS 组内检验包到达后确认缺片数 > 组内 parityCount 时，立即对确切无法恢复的缺失片发起 NACK
+        for (g in rsGroups) {
+            if (n >= cap) break
+            val endFrag = minOf(curFrags, g.blockStart + g.dataCount)
+            var availParity = 0
+            for (p in 0 until g.parityCount) {
+                if (g.shards[p] != null) availParity++
+            }
+            if (availParity == 0) continue
+            var missing = 0
+            for (k in g.blockStart until endFrag) {
+                if (!curSeen[k]) missing++
+            }
+            if (missing > g.parityCount && curMaxFrag >= endFrag - 1) {
+                for (k in g.blockStart until endFrag) {
+                    if (n >= cap) break
+                    if (!curSeen[k] && !curNacked[k]) {
+                        curNacked[k] = true
+                        out[n++] = k
+                    }
+                }
+            }
+        }
+
+        // B. 序号前推超过乱序容限（4 片）仍未见且暂无组内恢复希望的空洞
+        val safeBorder = if (rsGroups.isEmpty()) curMaxFrag - 4 else curMaxFrag - Wire.RS_DATA_MAX - 4
+        if (n < cap && safeBorder >= 0) {
+            val lim = minOf(safeBorder, curFrags - 1)
+            for (i in 0..lim) {
+                if (n >= cap) break
+                if (!curSeen[i] && !curNacked[i]) {
+                    curNacked[i] = true
+                    out[n++] = i
+                }
+            }
+        }
+        return if (n > 0) fid to n else -1 to 0
+    }
+
     fun reset() {
         curFrameId = -1
         curFrags = 0
         curGot = 0
+        curMaxFrag = -1
         curEnd = 0
         curKey = false
         curPts = 0L
@@ -376,6 +429,7 @@ internal class FrameAssembler(
         curFrameId = -1
         curGot = 0
         curFrags = 0
+        curMaxFrag = -1
         fecGroups.clear()
         rsGroups.clear()
         return Frame(id, out, curPts, curKey)
@@ -385,6 +439,7 @@ internal class FrameAssembler(
         curFrameId = id
         curFrags = frags
         curGot = 0
+        curMaxFrag = -1
         curEnd = 0
         curKey = keyframe
         curPts = pts
@@ -392,7 +447,8 @@ internal class FrameAssembler(
         rsGroups.clear()
         val needed = frags * Wire.MAX_FRAGMENT
         if (curData.size < needed) curData = ByteArray(needed)
-        curSeen = BooleanArray(frags)
+        if (curSeen.size < frags) curSeen = BooleanArray(frags) else java.util.Arrays.fill(curSeen, 0, frags, false)
+        if (curNacked.size < frags) curNacked = BooleanArray(frags) else java.util.Arrays.fill(curNacked, 0, frags, false)
         curLens = IntArray(frags)
     }
 

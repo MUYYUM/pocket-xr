@@ -5,6 +5,8 @@ import com.hayeco.flipspaces.GlassesAutoOpen
 import com.hayeco.flipspaces.core.spatial.ImuReport
 import com.hayeco.flipspaces.core.spatial.ImuReportType
 import com.hayeco.flipspaces.streamin.AudioIn
+import com.hayeco.flipspaces.streamin.DecoderIn
+import com.hayeco.flipspaces.streamout.AudioOut
 import com.hayeco.flipspaces.streamout.ImuSocketSource
 import com.hayeco.flipspaces.streamout.StreamOut
 import org.junit.Assert.assertArrayEquals
@@ -628,5 +630,113 @@ class StreamLinkTest {
         assertFalse(AudioIn.shouldPlayAudioSeq(12, 12))
         assertFalse(AudioIn.shouldPlayAudioSeq(12, 11))
         assertTrue(AudioIn.shouldPlayAudioSeq(12, 13))
+    }
+
+    @Test
+    fun adaptiveRsNack10BitAndDecoderQueueProtectionWork() {
+        // 1. DecoderIn 队满时必须抛弃最旧非关键帧并保留新到达的 IDR 关键帧
+        val q = java.util.ArrayDeque<Pair<String, Boolean>>()
+        q.addLast("p1" to false)
+        q.addLast("p2" to false)
+        q.addLast("p3" to false)
+        q.addLast("p4" to false)
+        DecoderIn.enqueuePendingFrame(q, "idr_new" to true, maxQueue = 4) { it.second }
+        assertEquals(4, q.size)
+        assertTrue(q.any { it.first == "idr_new" && it.second })
+        assertFalse(q.any { it.first == "p1" })
+
+        // 2. AudioIn 重启序号归零 (>50 跳跃) 允许重置恢复 + AudioOut 静音幅度检测
+        assertTrue(AudioIn.shouldPlayAudioSeq(200, 0))
+        assertFalse(AudioIn.shouldPlayAudioSeq(200, 198))
+        val silentPcm = ByteArray(100)
+        assertFalse(AudioOut.hasAudioSignal(silentPcm, silentPcm.size))
+        silentPcm[10] = 30
+        assertTrue(AudioOut.hasAudioSignal(silentPcm, silentPcm.size))
+
+        // 3. AdaptiveRsController 升档与 5s 冷却回落
+        val rsCtrl = AdaptiveRsController(holdMs = 5_000L)
+        assertEquals(1, rsCtrl.parityFor(16, 1_000L))
+        rsCtrl.onLoss(1, 2_000L)
+        assertEquals(2, rsCtrl.parityFor(16, 2_100L))
+        rsCtrl.onLoss(2, 3_000L)
+        assertEquals(3, rsCtrl.parityFor(16, 3_100L))
+        assertEquals(3, rsCtrl.parityFor(16, 6_000L))
+        assertEquals(2, rsCtrl.parityFor(16, 8_100L))
+        assertEquals(1, rsCtrl.parityFor(16, 13_200L))
+
+        // 4. Wire.TYPE_NACK 与 FrameAssembler 选择性补片恢复超过 RS(16+3) 容限的 4 包丢包
+        val hdr = Wire.HeaderView()
+        val frags = 16
+        val totalLen = 15 * Wire.MAX_FRAGMENT + 400
+        val full = ByteArray(totalLen) { (it * 13 + 7).toByte() }
+        val asm = FrameAssembler { _, _, _, _, _ -> false }
+        val dropSet = setOf(1, 3, 5, 7)
+        for (f in 0 until frags) {
+            if (f in dropSet) continue
+            val off = f * Wire.MAX_FRAGMENT
+            val n = minOf(Wire.MAX_FRAGMENT, totalLen - off)
+            val pkt = Wire.packet(Wire.TYPE_VIDEO, f, true, Wire.videoHeader(900, f, frags, 42L) + full.copyOfRange(off, off + n))
+            assertTrue(Wire.parseHeader(pkt, pkt.size, hdr))
+            assertNull(asm.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, pkt, hdr.payloadOffset, hdr.payloadLen))
+        }
+        val parityPkt = Wire.packet(
+            Wire.TYPE_VIDEO_RS,
+            99,
+            true,
+            Wire.rsHeader(900, 0, frags, 0, Wire.RS_PARITY_MAX, frags, 42L) + ByteArray(Wire.RS_SHARD_SIZE),
+        )
+        assertTrue(Wire.parseHeader(parityPkt, parityPkt.size, hdr))
+        assertNull(asm.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, parityPkt, hdr.payloadOffset, hdr.payloadLen))
+
+        val nackBuf = IntArray(Wire.NACK_MAX_FRAGS)
+        val (nackFid, nackCount) = asm.collectNackFrags(nackBuf)
+        assertEquals(900, nackFid)
+        assertEquals(4, nackCount)
+        val wireNack = Wire.nackPayload(nackFid, nackBuf, nackCount)
+        val parsed = Wire.parseNack(wireNack)
+        assertNotNull(parsed)
+        assertEquals(900, parsed!!.frameId)
+        assertArrayEquals(intArrayOf(1, 3, 5, 7), parsed.frags)
+
+        // 同一帧不会对同一缺失片重复发第二次 NACK
+        assertEquals(0, asm.collectNackFrags(nackBuf).second)
+
+        var done: FrameAssembler.Frame? = null
+        for (f in parsed.frags) {
+            val off = f * Wire.MAX_FRAGMENT
+            val n = minOf(Wire.MAX_FRAGMENT, totalLen - off)
+            val pkt = Wire.packet(Wire.TYPE_VIDEO, 200 + f, true, Wire.videoHeader(900, f, frags, 42L) + full.copyOfRange(off, off + n))
+            assertTrue(Wire.parseHeader(pkt, pkt.size, hdr))
+            done = asm.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, pkt, hdr.payloadOffset, hdr.payloadLen)
+        }
+        assertNotNull(done)
+        assertArrayEquals(full, done!!.data)
+        assertEquals(0, asm.takeLost())
+
+        // 5. LinkSession HEVC 10-bit 双向协商与 AVC 自动回退 8-bit
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srv = LinkSession("Edge", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port, true, LinkSession.CODEC_AUDIO_OPUS, LinkSession.FEC_RS, prefer10Bit = true)
+            val srvFut = pool.submit<String?> { srv.accept(ss) }
+            val cli = LinkSession("OnePlus", "PXRLINK", 0, 0, 120, LinkSession.CODEC_HEVC, port, true, LinkSession.CODEC_AUDIO_OPUS, LinkSession.FEC_RS, prefer10Bit = true)
+            assertNull(cli.connect("127.0.0.1"))
+            assertNull(srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals(10, cli.negotiatedBitDepth)
+            assertEquals(10, srv.negotiatedBitDepth)
+            pool.shutdownNow()
+        }
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srv = LinkSession("Edge", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_AVC, port, true, LinkSession.CODEC_AUDIO_PCM, LinkSession.FEC_XOR, prefer10Bit = true)
+            val srvFut = pool.submit<String?> { srv.accept(ss) }
+            val cli = LinkSession("OnePlus", "PXRLINK", 0, 0, 60, LinkSession.CODEC_HEVC, port, true, LinkSession.CODEC_AUDIO_PCM, LinkSession.FEC_XOR, prefer10Bit = true)
+            assertNull(cli.connect("127.0.0.1"))
+            assertNull(srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals(8, cli.negotiatedBitDepth)
+            assertEquals(8, srv.negotiatedBitDepth)
+            pool.shutdownNow()
+        }
     }
 }

@@ -1911,6 +1911,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     /** 1.7.1: 无线串流模式附带的 RTT + 编解码额外预测延迟补偿（有线模式保持 0）。 */
     @Volatile var wirelessExtraDelayMs: Float = 0f
 
+    /** 1.7.2: 无头 EGL 直出模式下没有宿主 SpaceActivity 时响应 Launcher「3D / 2D」按钮回调。 */
+    @Volatile var headlessViewToggleCallback: ((String) -> Unit)? = null
+
     private fun glassesDelayMs(): Double {
         val sbs = stereo == StereoMode.SIDE_BY_SIDE
         val period = displayPeriodNs.takeIf { it > 0L } ?: com.hayeco.flipspaces.core.spatial.ModeGlassesDelay.REF_PERIOD_NS
@@ -3363,10 +3366,14 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // first page it closes the app, and the Space comes back in front ([SpaceActivity.protectedFullScreen]).
         SpaceSession.protectedOver?.let { pkg ->
             val display = spaceDisplayId
-            Log.i(PANEL_TAG, "Back to $pkg, full screen on display $display")
-            val down = SystemClock.uptimeMillis()
-            listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { action ->
-                PanelHost.key(display, action, KeyRouting.KEYCODE_BACK, 0, 0, down) { problem = str(R.string.space_problem_back, pkg, it) }
+            if (display >= 0) {
+                Log.i(PANEL_TAG, "Back to $pkg, full screen on display $display")
+                val down = SystemClock.uptimeMillis()
+                listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { action ->
+                    PanelHost.key(display, action, KeyRouting.KEYCODE_BACK, 0, 0, down) { problem = str(R.string.space_problem_back, pkg, it) }
+                }
+            } else {
+                Log.w(PANEL_TAG, "Back to $pkg skipped: invalid display $display")
             }
             return
         }
@@ -4428,8 +4435,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     }
                     com.hayeco.flipspaces.core.spatial.LauncherButton.RECENTRE -> recentre()
                     com.hayeco.flipspaces.core.spatial.LauncherButton.STEADY -> GlassesDisplayControl.userSteady(context, !GlassesDisplayControl.steadyOn, "the launcher's button")
-                    com.hayeco.flipspaces.core.spatial.LauncherButton.VIEW -> SpaceActivity.alive()?.let { a -> a.runOnUiThread { a.switchView("the launcher's 3D / 2D button") } }
-                        ?: Log.w(tag, "3D / 2D button: no Space activity to ask for the display mode")
+                    com.hayeco.flipspaces.core.spatial.LauncherButton.VIEW -> {
+                        val a = SpaceActivity.alive()
+                        if (a != null) {
+                            a.runOnUiThread { a.switchView("the launcher's 3D / 2D button") }
+                        } else {
+                            headlessViewToggleCallback?.invoke("the launcher's 3D / 2D button")
+                            say("无线模式请长按眼镜腿切换 2D / 3D", 3_500L)
+                            Log.i(tag, "3D / 2D button: headless stream mode notified user to toggle glasses view")
+                        }
+                    }
                     // 0.5.45 (Mike: the Calibrate Hands button becomes Window Presets): the Control Center, whose bottom row is the presets.
                     // 0.5.46 (Mike: Window presets opened the same card as Control panel): Notifications in its place.
                     com.hayeco.flipspaces.core.spatial.LauncherButton.NOTIFICATIONS -> openControls("the launcher's Notifications button", com.hayeco.flipspaces.core.spatial.ControlPage.NOTIFICATIONS)
@@ -4445,19 +4460,26 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * app's launcher activity.
      */
     private fun openAppInfo(app: AppEntry) {
-        val activity = context as? android.app.Activity ?: return
         val display = spaceDisplayId
         Log.i(tag, "launcher: App Info for ${app.packageName} on display $display")
-        activity.runOnUiThread {
+        val launch = Runnable {
             try {
-                val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", app.packageName, null))
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", app.packageName, null),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
                 val options = android.app.ActivityOptions.makeBasic().apply { if (display >= 0) launchDisplayId = display }
-                activity.startActivity(intent, options.toBundle())
+                context.startActivity(intent, options.toBundle())
             } catch (e: RuntimeException) {
                 problem = str(R.string.space_problem_app_info, app.label, e.message.toString())
                 Log.w(tag, "launcher: App Info for ${app.packageName} failed", e)
             }
+        }
+        val activity = context as? android.app.Activity
+        if (activity != null) {
+            activity.runOnUiThread(launch)
+        } else {
+            android.os.Handler(android.os.Looper.getMainLooper()).post(launch)
         }
     }
 

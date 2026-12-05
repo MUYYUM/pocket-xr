@@ -30,6 +30,7 @@ class LinkSession(
     private val preferAudio: Boolean = false,
     private val preferredAudioCodec: String = CODEC_AUDIO_PCM,
     private val preferredFecMode: String = FEC_XOR,
+    private val prefer10Bit: Boolean = false,
 ) {
     var peerName: String = ""
         private set
@@ -46,6 +47,8 @@ class LinkSession(
     var negotiatedAudioCodec: String = CODEC_AUDIO_PCM
         private set
     var negotiatedFecMode: String = FEC_XOR
+        private set
+    var negotiatedBitDepth: Int = 8
         private set
 
     /** 时钟同步结果（客户端）：与服务端时钟的偏移 ns（服务端 - 客户端），以及 RTT ns。服务端侧为 0。 */
@@ -92,6 +95,7 @@ class LinkSession(
                         .put("audio", preferAudio)
                         .put("audioCodec", preferredAudioCodec)
                         .put("fecMode", preferredFecMode)
+                        .put("bitDepth", if (prefer10Bit) 10 else 8)
                         .put("w", width)
                         .put("h", height)
                         .put("fps", fps)
@@ -110,6 +114,7 @@ class LinkSession(
                 negotiatedAudio = j.optBoolean("audio", false)
                 negotiatedAudioCodec = if (negotiatedAudio) j.optString("audioCodec", CODEC_AUDIO_PCM) else CODEC_AUDIO_PCM
                 negotiatedFecMode = if (j.optString("fecMode", FEC_XOR) == FEC_RS) FEC_RS else FEC_XOR
+                negotiatedBitDepth = if (negotiatedCodec == CODEC_HEVC && j.optInt("bitDepth", 8) == 10) 10 else 8
                 // 客户端先发时钟探测，等应答计算偏移
                 val t1 = System.nanoTime()
                 send(out, JSONObject().put("clock", t1).toString())
@@ -143,6 +148,8 @@ class LinkSession(
                 }
                 val peerFec = j.optString("fecMode", FEC_XOR)
                 negotiatedFecMode = if (preferredFecMode == FEC_RS && peerFec == FEC_RS) FEC_RS else FEC_XOR
+                val peerDepth = j.optInt("bitDepth", 8)
+                negotiatedBitDepth = if (negotiatedCodec == CODEC_HEVC && prefer10Bit && peerDepth == 10) 10 else 8
                 val reqW = j.optInt("w", 0)
                 val reqH = j.optInt("h", 0)
                 val finalW = if (reqW in 640..7680 && reqH in 360..4320) reqW else width
@@ -164,6 +171,7 @@ class LinkSession(
                         .put("audio", negotiatedAudio)
                         .put("audioCodec", negotiatedAudioCodec)
                         .put("fecMode", negotiatedFecMode)
+                        .put("bitDepth", negotiatedBitDepth)
                         .toString(),
                 )
                 val clockJson = inp.readLine()?.let { runCatching { JSONObject(it) }.getOrNull() }

@@ -481,8 +481,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     private fun restartStreamSession() {
         session?.close()
+        val initW = if (activeGlassesW > 0) activeGlassesW else 1920
+        val initH = if (activeGlassesH > 0) activeGlassesH else 1080
         session = StreamIn(
             pairCode = PAIR_CODE,
+            initialWidth = initW,
+            initialHeight = initH,
             preferHevc = true,
             preferAudio = true,
             batteryProvider = { readBatteryPct() },
@@ -491,7 +495,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             it.start()
         }
         updateActiveOutputSurface()
-        appendLog("已重置串流监听，本机 IP：${localIpv4()}")
+        appendLog("已重置串流监听 (${initW}×${initH})，本机 IP：${localIpv4()}")
     }
 
     private fun startP2pGroup() {
@@ -583,9 +587,11 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val ht = imuTag()
             val imuMode = if (stats.poseDirect) "POSE直传" else "IMU"
             val audioMode = if (stats.audioOn) stats.audioCodec.uppercase() else "OFF"
+            val depthTag = if (stats.bitDepth == 10) " 10bit" else ""
+            val nackTag = if (stats.nackSent > 0) " | NACK ${stats.nackSent}" else ""
             liveStatsView.text = if (stats.linked) {
-                "已连接 ${stats.peerName} | ${stats.width}×${stats.height} ${stats.codec.uppercase()} ${stats.fps}fps | " +
-                    "FEC恢复 ${stats.fecRecovered} | 丢帧 ${stats.lostFrames} | 音频 $audioMode | $imuMode ${stats.imuHz}Hz ($ht)"
+                "已连接 ${stats.peerName} | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
+                    "FEC恢复 ${stats.fecRecovered}$nackTag | 丢帧 ${stats.lostFrames} | 音频 $audioMode | $imuMode ${stats.imuHz}Hz ($ht)"
             } else {
                 "等待一加 11 连接… | 本机 IP：${localIpv4()} | IMU 已发 ${stats.imuSent} ($ht)"
             }

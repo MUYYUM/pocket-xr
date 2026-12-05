@@ -1663,8 +1663,10 @@ class SpaceActivity : Activity() {
                 // 0.5.21: unplugged, the held task went to the phone's display; it is swept there.
                 PanelHost.holdSpace(openedOn, false, "the Space closed after the glasses went")
             }
-            PanelHost.disconnect()
-            SpaceSession.publish(SpaceSnapshot(running = false))
+            if (!com.hayeco.flipspaces.streamout.StreamSpaceEngine.isActive) {
+                PanelHost.disconnect()
+                SpaceSession.publish(SpaceSnapshot(running = false))
+            }
         }
         if (restartOn != Display.INVALID_DISPLAY) {
             val id = restartOn

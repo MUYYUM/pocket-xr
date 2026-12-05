@@ -1,6 +1,7 @@
 package com.hayeco.flipspaces.streamout
 
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Bundle
@@ -12,9 +13,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * 1.6.52 / 1.7.0: 一加 11 端的异步零拷贝 HEVC/AVC 编码器。
- * - 使用 [MediaCodec.Callback] 事件驱动输出（消除旧版 2–5ms 定时轮询延迟）；
- * - 渲染侧直接渲染到 [inputSurface]，输出缓冲区原位传递给 [onFrame] 后立刻归还（零整帧堆分配）。
+ * 1.6.52 / 1.7.2: 一加 11 端的异步零拷贝 HEVC/AVC 编码器。
+ * - 使用 [MediaCodec.Callback] 事件驱动输出，默认保持每秒 1 次完整 IDR 关键帧，避免高通 Intra-Refresh 与接收端 `seenKey` 强门禁冲突；
+ * - 支持可选 HEVC Main10 (10-bit) 编码，不兼容机型自动安全回退到标准 8-bit。
  */
 class EncoderOut(
     width: Int,
@@ -22,6 +23,8 @@ class EncoderOut(
     fps: Int,
     initialBitrate: Int,
     codecMime: String = MediaFormat.MIMETYPE_VIDEO_HEVC,
+    prefer10Bit: Boolean = false,
+    useIntraRefresh: Boolean = false,
     private val onFrame: (
         buf: ByteBuffer,
         offset: Int,
@@ -35,6 +38,7 @@ class EncoderOut(
     private val handler = Handler(thread.looper)
     private val codec: MediaCodec
     val activeMime: String
+    val active10Bit: Boolean
     val inputSurface: android.view.Surface
 
     @Volatile private var closed = false
@@ -92,9 +96,10 @@ class EncoderOut(
     }
 
     init {
-        val (createdCodec, usedMime) = createAndConfigure(codecMime, width, height, fps, initialBitrate)
-        codec = createdCodec
-        activeMime = usedMime
+        val cfg = createAndConfigure(codecMime, width, height, fps, initialBitrate, prefer10Bit, useIntraRefresh)
+        codec = cfg.first
+        activeMime = cfg.second
+        active10Bit = cfg.third
         inputSurface = codec.createInputSurface() // 必须在 configure 之后、start 之前
         codec.start()
         runCatching { readCsd(codec.outputFormat, "after start") }
@@ -106,40 +111,54 @@ class EncoderOut(
         height: Int,
         fps: Int,
         initialBitrate: Int,
-    ): Pair<MediaCodec, String> {
+        prefer10Bit: Boolean,
+        preferIntraRefresh: Boolean,
+    ): Triple<MediaCodec, String, Boolean> {
         val candidates = if (preferredMime == MediaFormat.MIMETYPE_VIDEO_HEVC) {
             listOf(MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_VIDEO_AVC)
         } else {
             listOf(preferredMime)
         }
+        val intraModes = if (preferIntraRefresh) listOf(true, false) else listOf(false)
         var lastErr: Throwable? = null
         for (mime in candidates) {
-            for (useIntraRefresh in listOf(true, false)) {
-                var c: MediaCodec? = null
-                try {
-                    c = MediaCodec.createEncoderByType(mime)
-                    val f = MediaFormat.createVideoFormat(mime, width, height)
-                    f.setInteger(MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                    f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
-                    f.setInteger(MediaFormat.KEY_BITRATE_MODE, 2) // BITRATE_MODE_CBR
-                    f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                    f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, if (useIntraRefresh) 3 else 1)
-                    if (useIntraRefresh) {
-                        f.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, (fps / 2).coerceAtLeast(15))
+            val depthModes = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC && prefer10Bit) {
+                listOf(true, false)
+            } else {
+                listOf(false)
+            }
+            for (use10Bit in depthModes) {
+                for (useIntraRefresh in intraModes) {
+                    var c: MediaCodec? = null
+                    try {
+                        c = MediaCodec.createEncoderByType(mime)
+                        val f = MediaFormat.createVideoFormat(mime, width, height)
+                        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                        f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
+                        f.setInteger(MediaFormat.KEY_BITRATE_MODE, 2) // BITRATE_MODE_CBR
+                        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, if (useIntraRefresh) 3 else 1)
+                        if (useIntraRefresh) {
+                            f.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, (fps / 2).coerceAtLeast(15))
+                        }
+                        if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC && use10Bit) {
+                            f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+                            runCatching { f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709) }
+                            runCatching { f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO) }
+                        } else if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
+                            f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
+                        }
+                        runCatching { f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
+                        runCatching { f.setInteger(MediaFormat.KEY_LATENCY, 1) }
+                        c.setCallback(codecCallback, handler)
+                        c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                        Log.i(TAG, "async encoder configured: $mime ${width}x${height}@$fps (10bit=$use10Bit, intraRefresh=$useIntraRefresh)")
+                        return Triple(c, mime, use10Bit)
+                    } catch (t: Throwable) {
+                        lastErr = t
+                        runCatching { c?.release() }
+                        Log.w(TAG, "encoder $mime (10bit=$use10Bit, intraRefresh=$useIntraRefresh) unavailable (${t.message})")
                     }
-                    if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
-                        f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
-                    }
-                    runCatching { f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
-                    runCatching { f.setInteger(MediaFormat.KEY_LATENCY, 1) }
-                    c.setCallback(codecCallback, handler)
-                    c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                    Log.i(TAG, "async encoder configured: $mime ${width}x${height}@$fps (intraRefresh=$useIntraRefresh)")
-                    return c to mime
-                } catch (t: Throwable) {
-                    lastErr = t
-                    runCatching { c?.release() }
-                    Log.w(TAG, "encoder $mime (intraRefresh=$useIntraRefresh) unavailable (${t.message})")
                 }
             }
         }
@@ -204,6 +223,25 @@ class EncoderOut(
                     }
                 }
             }.getOrElse { true }
+        }
+
+        /** 预检硬件是否支持 HEVC Main10 (10-bit) 及目标分辨率。 */
+        fun supportsHevc10Bit(width: Int, height: Int): Boolean {
+            return runCatching {
+                val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                infos.any { info ->
+                    info.isEncoder && info.supportedTypes.any { t ->
+                        if (!t.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)) return@any false
+                        val caps = runCatching { info.getCapabilitiesForType(t) }.getOrNull() ?: return@any false
+                        val sizeOk = runCatching { caps.videoCapabilities?.isSizeSupported(width, height) == true }.getOrElse { false }
+                        val main10 = caps.profileLevels?.any {
+                            it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
+                                it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10
+                        } == true
+                        sizeOk && main10
+                    }
+                }
+            }.getOrElse { false }
         }
     }
 

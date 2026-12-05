@@ -47,6 +47,8 @@ class StreamIn(
         val audioOn: Boolean = false,
         val audioCodec: String = "pcm",
         val poseDirect: Boolean = false,
+        val bitDepth: Int = 8,
+        val nackSent: Int = 0,
     )
 
     interface Listener {
@@ -69,6 +71,8 @@ class StreamIn(
     @Volatile private var activeCodecName: String = ""
     @Volatile private var streamWidth: Int = initialWidth
     @Volatile private var streamHeight: Int = initialHeight
+    @Volatile private var streamFps: Int = fps.coerceIn(30, 120)
+    @Volatile private var negotiatedBitDepth: Int = 8
     @Volatile private var linkedSession: Boolean = false
 
     @Volatile private var peer: InetAddress? = null
@@ -76,6 +80,7 @@ class StreamIn(
     @Volatile private var closed = false
 
     private val assembler = FrameAssembler()
+    private val nackScratch = IntArray(Wire.NACK_MAX_FRAGS)
     private var seenKey = false
     private var feedbackMs = 0L
     private var lastIdrMs = 0L
@@ -83,6 +88,7 @@ class StreamIn(
     private val decodedFrames = AtomicInteger(0)
     private val fecRecoveredTotal = AtomicInteger(0)
     private val lostTotal = AtomicInteger(0)
+    private val nackSentTotal = AtomicInteger(0)
     private val imuSentTotal = AtomicLong(0L)
     @Volatile private var poseDirectActive = false
     @Volatile private var negotiatedAudioCodecName = LinkSession.CODEC_AUDIO_PCM
@@ -108,7 +114,7 @@ class StreamIn(
             decoder = null
             runCatching { oldDec?.close() }
             if (!closed && linkedSession && surface != null && surface.isValid) {
-                decoder = DecoderIn(streamWidth, streamHeight, surface, activeMime) { queue ->
+                decoder = DecoderIn(streamWidth, streamHeight, surface, activeMime, streamFps) { queue ->
                     feedback(queue, 0)
                 }
                 seenKey = false
@@ -174,6 +180,7 @@ class StreamIn(
                         preferAudio = preferAudio,
                         preferredAudioCodec = wantAudioCodec,
                         preferredFecMode = wantFecMode,
+                        prefer10Bit = preferHevc,
                     )
                     val err = s.accept(ss)
                     if (closed) break
@@ -199,6 +206,7 @@ class StreamIn(
                     decodedFrames.set(0)
                     fecRecoveredTotal.set(0)
                     lostTotal.set(0)
+                    nackSentTotal.set(0)
                     prevImuSent = imuSentTotal.get()
 
                     val mime = LinkSession.mimeOf(s.negotiatedCodec)
@@ -206,6 +214,8 @@ class StreamIn(
                     activeCodecName = s.negotiatedCodec
                     streamWidth = s.peerWidth
                     streamHeight = s.peerHeight
+                    streamFps = s.peerFps.coerceIn(30, 120)
+                    negotiatedBitDepth = s.negotiatedBitDepth
                     linkedSession = true
 
                     var audioActive = false
@@ -222,14 +232,14 @@ class StreamIn(
                     synchronized(surfaceLock) {
                         val surf = outputSurface
                         if (surf != null && surf.isValid) {
-                            decoder = DecoderIn(streamWidth, streamHeight, surf, mime) { queue ->
+                            decoder = DecoderIn(streamWidth, streamHeight, surf, mime, streamFps) { queue ->
                                 feedback(queue, 0)
                             }
                         }
                     }
 
                     listener?.onText(
-                        "linked: ${s.peerName} (${streamWidth}x${streamHeight}, ${s.negotiatedCodec}, " +
+                        "linked: ${s.peerName} (${streamWidth}x${streamHeight}@${streamFps}fps, ${s.negotiatedCodec} ${negotiatedBitDepth}bit, " +
                             "Audio=${if (audioActive) negotiatedAudioCodecName.uppercase() else "OFF"}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
                     )
                     listener?.onStats(
@@ -245,6 +255,8 @@ class StreamIn(
                             audioOn = audioActive,
                             audioCodec = negotiatedAudioCodecName,
                             poseDirect = poseDirectActive,
+                            bitDepth = negotiatedBitDepth,
+                            nackSent = 0,
                         ),
                     )
 
@@ -334,6 +346,14 @@ class StreamIn(
                             } else {
                                 requestIdr()
                             }
+                        } else {
+                            val (nackFid, nackCnt) = assembler.collectNackFrags(nackScratch)
+                            if (nackCnt > 0 && nackFid >= 0) {
+                                val payload = Wire.nackPayload(nackFid, nackScratch, nackCnt)
+                                val nackPkt = Wire.packet(Wire.TYPE_NACK, 0, false, payload)
+                                runCatching { sock.send(DatagramPacket(nackPkt, nackPkt.size, packet.address, packet.port)) }
+                                nackSentTotal.addAndGet(nackCnt)
+                            }
                         }
                     }
                     Wire.TYPE_AUDIO -> {
@@ -386,6 +406,8 @@ class StreamIn(
                 audioOn = audioActive,
                 audioCodec = negotiatedAudioCodecName,
                 poseDirect = poseDirectActive,
+                bitDepth = negotiatedBitDepth,
+                nackSent = nackSentTotal.get(),
             ),
         )
     }

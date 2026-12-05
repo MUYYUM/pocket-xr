@@ -29,14 +29,14 @@ import com.hayeco.flipspaces.spatial.SpaceSnapshot
 import com.hayeco.flipspaces.spatial.SpaceStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 
 /**
- * 1.7.0 / 1.7.1: 无头 EGL3 空间渲染直出引擎。
+ * 1.7.0 / 1.7.2: 无头 EGL3 空间渲染直出引擎。
  * - 直接在独立高优 GL 线程把 [SpaceRenderer] 渲染进 [EncoderOut.inputSurface]；
- * - 所有 [PanelHost.connect] / [PanelHost.disconnect] 与残留 [SpaceActivity] 清理均收敛到主线程串行，
- *   防止跨线程调 Shizuku 或旧 Activity `onDestroy()` 倒序覆盖 `SpaceSession.active`；
- * - 支持按实时无线 RTT 动态更新 `wirelessExtraDelayMs` 补偿头动预测延迟。
+ * - 维护全局 [isActive] 所有权标记，防止旧 `SpaceActivity.onDestroy()` 异步倒序断开 `PanelHost` 或清空 `SpaceSession`；
+ * - 所有 [PanelHost.connect] / [PanelHost.disconnect] 均在主线程串行执行，并支持动态 RTT 头动预测补偿。
  */
 class StreamSpaceEngine(
     private val appContext: Context,
@@ -48,6 +48,8 @@ class StreamSpaceEngine(
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var closed = false
+    @Volatile private var ownershipReleased = false
+    @Volatile private var registeredActive = false
     @Volatile private var rendererRef: SpaceRenderer? = null
     @Volatile private var pendingWirelessExtraDelayMs = 18f
     private val startLatch = CountDownLatch(1)
@@ -55,15 +57,24 @@ class StreamSpaceEngine(
     private var worker: Thread? = null
 
     fun start(): Boolean {
+        activeCount.incrementAndGet()
+        registeredActive = true
         worker = Thread({ runGlLoop() }, "stream-space-gl").apply { start() }
         runCatching { startLatch.await(3, TimeUnit.SECONDS) }
         val err = initError
         if (err != null) {
+            releaseOwnershipOnce()
             onLog("EGL 直出初始化失败：${err.message}")
             return false
         }
         onLog("EGL 直出已启动：${width}x${height}@${targetFps}fps（跳过虚拟屏与 SurfaceFlinger）")
         return true
+    }
+
+    private fun releaseOwnershipOnce(): Boolean {
+        if (!registeredActive || ownershipReleased) return false
+        ownershipReleased = true
+        return activeCount.decrementAndGet() <= 0
     }
 
     /** 实时更新无线串流 RTT + 编解码头动预测延迟补偿（ms）。 */
@@ -124,6 +135,9 @@ class StreamSpaceEngine(
                 setDisplayTiming(periodNs, 0L, 0L, height, width)
                 setGlasses(store.glasses)
                 wirelessExtraDelayMs = pendingWirelessExtraDelayMs
+                headlessViewToggleCallback = { _ ->
+                    onLog("无线模式：请长按眼镜镜腿切换 2D / 3D，或在主机端切换输出分辨率模式")
+                }
                 val wantedView = if (width >= 3840) GlassesView.SBS_3D else GlassesView.FLAT_2D
                 val plan = ViewModeChoice.plan(
                     wantedView,
@@ -196,12 +210,15 @@ class StreamSpaceEngine(
             runCatching { renderer?.endRecordsAtExit("wireless stream closed") }
             runCatching { renderer?.shutdown() }
             runCatching { HeadTracker.release() }
+            val lastOwner = releaseOwnershipOnce()
             val disconnectLatch = CountDownLatch(1)
             mainHandler.post {
-                runCatching { PanelHost.disconnect() }
-                SpaceSession.active = false
-                SpaceSession.aim = null
-                SpaceSession.publish(SpaceSnapshot(running = false))
+                if (lastOwner) {
+                    runCatching { PanelHost.disconnect() }
+                    SpaceSession.active = false
+                    SpaceSession.aim = null
+                    SpaceSession.publish(SpaceSnapshot(running = false))
+                }
                 disconnectLatch.countDown()
             }
             runCatching { disconnectLatch.await(400, TimeUnit.MILLISECONDS) }
@@ -276,6 +293,9 @@ class StreamSpaceEngine(
 
     companion object {
         private const val TAG = "StreamSpaceEngine"
+        private val activeCount = AtomicInteger(0)
+        val isActive: Boolean get() = activeCount.get() > 0
+
         private const val EGL_OPENGL_ES3_BIT_KHR = 0x0040
         private const val EGL_RECORDABLE_ANDROID = 0x3142
         private const val EGL_CONTEXT_PRIORITY_LEVEL_IMG = 0x3100

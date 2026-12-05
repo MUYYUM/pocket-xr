@@ -29,6 +29,7 @@ object Wire {
     const val TYPE_CTRL = 8
     const val TYPE_POSE = 9
     const val TYPE_VIDEO_RS = 10
+    const val TYPE_NACK = 11
 
     const val CTRL_RECENTER = 1
     const val CTRL_RENEGOTIATE = 2
@@ -41,6 +42,7 @@ object Wire {
     const val RS_DATA_MAX = 16             // nanors 每块最多数据片数
     const val RS_PARITY_MAX = 3            // nanors 每块最多校验片数
     const val RS_SHARD_SIZE = MAX_FRAGMENT + 2
+    const val NACK_MAX_FRAGS = 16          // 单次选择性 NACK 最多请求重传分片数
 
     const val AUDIO_FLAG_OPUS = 1
     const val AUDIO_FLAG_OPUS_RED = 2
@@ -365,4 +367,43 @@ object Wire {
 
     fun parseCtrl(payload: ByteArray): Int =
         if (payload.isNotEmpty()) payload[0].toInt() and 0xFF else 0
+
+    data class NackRequest(val frameId: Int, val frags: IntArray) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is NackRequest) return false
+            return frameId == other.frameId && frags.contentEquals(other.frags)
+        }
+
+        override fun hashCode(): Int = 31 * frameId + frags.contentHashCode()
+    }
+
+    /** NACK 载荷：frame_id(4B LE) + count(2B LE) + count * frag_idx(2B LE)。 */
+    fun nackPayload(frameId: Int, frags: IntArray, count: Int = frags.size): ByteArray {
+        val n = count.coerceIn(0, minOf(NACK_MAX_FRAGS, frags.size))
+        val out = ByteArray(6 + n * 2)
+        putIntLE(out, 0, frameId)
+        putShortLE(out, 4, n)
+        for (i in 0 until n) {
+            putShortLE(out, 6 + i * 2, frags[i])
+        }
+        return out
+    }
+
+    /** 解析 NACK 载荷，非法或空请求返回 null。 */
+    fun parseNack(buf: ByteArray, offset: Int = 0, len: Int = buf.size): NackRequest? {
+        if (offset < 0 || len < 6 || offset + len > buf.size) return null
+        val frameId = (buf[offset].toInt() and 0xFF) or
+            ((buf[offset + 1].toInt() and 0xFF) shl 8) or
+            ((buf[offset + 2].toInt() and 0xFF) shl 16) or
+            ((buf[offset + 3].toInt() and 0xFF) shl 24)
+        val count = (buf[offset + 4].toInt() and 0xFF) or ((buf[offset + 5].toInt() and 0xFF) shl 8)
+        if (count <= 0 || count > NACK_MAX_FRAGS || 6 + count * 2 > len) return null
+        val frags = IntArray(count)
+        for (i in 0 until count) {
+            val o = offset + 6 + i * 2
+            frags[i] = (buf[o].toInt() and 0xFF) or ((buf[o + 1].toInt() and 0xFF) shl 8)
+        }
+        return NackRequest(frameId, frags)
+    }
 }

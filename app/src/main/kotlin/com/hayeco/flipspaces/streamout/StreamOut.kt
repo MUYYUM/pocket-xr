@@ -7,6 +7,7 @@ import com.hayeco.flipspaces.spatial.HeadTracker
 import com.hayeco.flipspaces.spatial.SpaceActivity
 import com.hayeco.flipspaces.spatial.SpaceCommand
 import com.hayeco.flipspaces.spatial.SpaceSession
+import com.hayeco.flipspaces.streamlink.AdaptiveRsController
 import com.hayeco.flipspaces.streamlink.LinkSession
 import com.hayeco.flipspaces.streamlink.StreamOpus
 import com.hayeco.flipspaces.streamlink.StreamRs
@@ -37,6 +38,7 @@ class StreamOut(
     private val resolutionMode: ResolutionMode = ResolutionMode.AUTO,
     private val qualityPreset: QualityPreset = QualityPreset.BALANCED,
     private val enableFec: Boolean = true,
+    private val prefer10Bit: Boolean = false,
     private val mediaProjection: MediaProjection? = null,
     private val autoReconnect: Boolean = true,
 ) {
@@ -93,6 +95,10 @@ class StreamOut(
         val renderPath: String = "EGL直出",
         val poseDirect: Boolean = false,
         val wirelessPredictMs: Float = 0f,
+        val rsParity: Int = 1,
+        val nackRetransmitted: Int = 0,
+        val bitDepth: Int = 8,
+        val audioSilentWarning: Boolean = false,
     )
 
     interface Listener {
@@ -128,14 +134,32 @@ class StreamOut(
     @Volatile private var peerBatteryPct = -1
     @Volatile private var negotiatedAudioCodec = LinkSession.CODEC_AUDIO_PCM
     @Volatile private var activeFecMode = LinkSession.FEC_XOR
+    @Volatile private var negotiatedBitDepth = 8
+    @Volatile private var currentRsParity = 1
+    @Volatile private var nackRetransmittedTotal = 0
+    @Volatile private var audioSilentWarning = false
     @Volatile private var currentPredictMs = 18f
+    private val adaptiveRs = AdaptiveRsController()
+    private val nackCacheLock = Any()
+    private class FrameHistorySlot {
+        var id: Int = -1
+        var frags: Int = 0
+        var totalLen: Int = 0
+        var ptsMs: Long = 0L
+        var keyframe: Boolean = false
+        var data: ByteArray = ByteArray(0)
+    }
+    private val historySlots = Array(4) { FrameHistorySlot() }
+    private var historyNext = 0
     private var lastReportedStatsMs = 0L
     private var prevImuCount = 0L
 
-    // 零拷贝复用发送缓冲区（仅由 stream-encoder 回调线程串行访问，音频与时钟使用独立缓冲区）
+    // 零拷贝复用发送缓冲区（video 由 stream-encoder 回调独占，NACK 由 receiveLoop 独占，互不干扰）
     private var txFrameBuf = ByteArray(128 * 1024)
     private val txVideoPkt = ByteArray(Wire.HEADER + Wire.VIDEO_TAIL + Wire.MAX_FRAGMENT)
     private val txVideoDg = DatagramPacket(txVideoPkt, txVideoPkt.size)
+    private val txNackPkt = ByteArray(Wire.HEADER + Wire.VIDEO_TAIL + Wire.MAX_FRAGMENT)
+    private val txNackDg = DatagramPacket(txNackPkt, txNackPkt.size)
     private val txFecPkt = ByteArray(Wire.HEADER + Wire.FEC_TAIL + Wire.MAX_FRAGMENT)
     private val txFecDg = DatagramPacket(txFecPkt, txFecPkt.size)
     private val txRsFlat = ByteArray((Wire.RS_DATA_MAX + Wire.RS_PARITY_MAX) * Wire.RS_SHARD_SIZE)
@@ -181,6 +205,13 @@ class StreamOut(
         minRttMs = Float.MAX_VALUE
         maxRttMs = 0f
         prevImuCount = 0L
+        nackRetransmittedTotal = 0
+        currentRsParity = 1
+        audioSilentWarning = false
+        adaptiveRs.reset()
+        synchronized(nackCacheLock) {
+            for (slot in historySlots) slot.id = -1
+        }
         val wantAudio = mediaProjection != null
         val wantAudioCodec = if (wantAudio && StreamOpus.available) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
         val wantFecMode = if (enableFec && StreamRs.available) LinkSession.FEC_RS else LinkSession.FEC_XOR
@@ -193,6 +224,7 @@ class StreamOut(
             if (preferHevc) listener?.onText("硬件不支持 ${probeW}x${probeH} HEVC，握手提前回退 AVC")
             LinkSession.CODEC_AVC
         }
+        val want10Bit = prefer10Bit && wantCodec == LinkSession.CODEC_HEVC && EncoderOut.supportsHevc10Bit(probeW, probeH)
         val s = LinkSession(
             name = "OnePlus 11 (Pocket XR)",
             pairCode = pairCode,
@@ -203,6 +235,7 @@ class StreamOut(
             preferAudio = wantAudio,
             preferredAudioCodec = wantAudioCodec,
             preferredFecMode = wantFecMode,
+            prefer10Bit = want10Bit,
         )
         session = s
         listener?.onText("connecting to $host (${wantCodec.uppercase()})...")
@@ -224,10 +257,11 @@ class StreamOut(
         synchronized(bitrateLock) {
             bitrate = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) qualityPreset.initHevcBps else qualityPreset.initAvcBps
         }
-        val enc = EncoderOut(outW, outH, outFps, bitrate, mime) { buf, offset, size, csd, pts, key ->
+        val enc = EncoderOut(outW, outH, outFps, bitrate, mime, prefer10Bit = s.negotiatedBitDepth == 10) { buf, offset, size, csd, pts, key ->
             sendFrame(buf, offset, size, csd, pts, key)
         }
         encoder = enc
+        negotiatedBitDepth = if (enc.active10Bit) 10 else 8
 
         peer = InetAddress.getByName(host)
         socket = DatagramSocket().apply {
@@ -275,6 +309,12 @@ class StreamOut(
                     useOpus = useOpus,
                     onAudio = { data, len, ptsMs, audioMode -> sendAudio(data, len, ptsMs, audioMode) },
                     onError = { msg -> listener?.onText("音频跳过：$msg") },
+                    onSilenceChanged = { silent ->
+                        audioSilentWarning = silent
+                        if (silent) {
+                            listener?.onText("提示：持续 5 秒检测到内录无声，请检查主机媒体音量勿设为 0")
+                        }
+                    },
                 )
                 if (aOut.start()) {
                     audioOut = aOut
@@ -286,10 +326,10 @@ class StreamOut(
             audioOut?.sendingEnabled = false
         }
 
-        val fecTag = if (!enableFec) "OFF" else if (activeFecMode == LinkSession.FEC_RS) "RS(16+3)" else "交错XOR×4"
+        val fecTag = if (!enableFec) "OFF" else if (activeFecMode == LinkSession.FEC_RS) "自适应RS(16+${adaptiveRs.currentLevel()})+NACK" else "交错XOR×4+NACK"
         val audioTag = if (!audioActive) "OFF" else if (negotiatedAudioCodec == LinkSession.CODEC_AUDIO_OPUS) "OPUS RED" else "PCM"
         listener?.onText(
-            "linked: ${s.peerName} (${outW}x${outH}@$outFps, ${s.negotiatedCodec}, EGL直出, " +
+            "linked: ${s.peerName} (${outW}x${outH}@$outFps, ${s.negotiatedCodec} ${negotiatedBitDepth}bit, EGL直出, " +
                 "FEC=$fecTag, Audio=$audioTag, 预测+${"%.0f".format(currentPredictMs)}ms); " +
                 "rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
         )
@@ -312,6 +352,10 @@ class StreamOut(
                 renderPath = "EGL直出",
                 poseDirect = false,
                 wirelessPredictMs = currentPredictMs,
+                rsParity = adaptiveRs.currentLevel(),
+                nackRetransmitted = nackRetransmittedTotal,
+                bitDepth = negotiatedBitDepth,
+                audioSilentWarning = audioSilentWarning,
             ),
         )
 
@@ -391,10 +435,17 @@ class StreamOut(
                                 liveRttMs = sample
                                 if (sample < minRttMs) minRttMs = sample
                                 if (sample > maxRttMs) maxRttMs = sample
+                                adaptiveRs.onRtt(sample, now)
                                 val targetPredict = (sample * 0.5f + 14f).coerceIn(8f, 45f)
                                 currentPredictMs = currentPredictMs * 0.7f + targetPredict * 0.3f
                                 spaceEngine?.setWirelessExtraDelayMs(currentPredictMs)
                             }
+                        }
+                    }
+                    Wire.TYPE_NACK -> {
+                        val req = Wire.parseNack(p.payload)
+                        if (req != null) {
+                            handleNackRequest(sock, req, now)
                         }
                     }
                     Wire.TYPE_CTRL -> {
@@ -460,8 +511,35 @@ class StreamOut(
                 renderPath = "EGL直出",
                 poseDirect = src?.usingDirectPose == true,
                 wirelessPredictMs = currentPredictMs,
+                rsParity = currentRsParity,
+                nackRetransmitted = nackRetransmittedTotal,
+                bitDepth = negotiatedBitDepth,
+                audioSilentWarning = audioSilentWarning,
             ),
         )
+    }
+
+    private fun handleNackRequest(sock: DatagramSocket, req: Wire.NackRequest, nowMs: Long) {
+        val addr = peer ?: return
+        adaptiveRs.onLoss(req.frags.size, nowMs)
+        synchronized(nackCacheLock) {
+            val slot = historySlots.firstOrNull { it.id == req.frameId } ?: return
+            for (frag in req.frags) {
+                if (closed || frag < 0 || frag >= slot.frags) continue
+                val fragOffset = frag * Wire.MAX_FRAGMENT
+                if (fragOffset >= slot.totalLen) continue
+                val n = minOf(Wire.MAX_FRAGMENT, slot.totalLen - fragOffset)
+                val payloadLen = Wire.VIDEO_TAIL + n
+                Wire.writePacketHeader(txNackPkt, Wire.TYPE_VIDEO, seq.getAndIncrement(), slot.keyframe, payloadLen)
+                Wire.writeVideoHeader(txNackPkt, Wire.HEADER, slot.id, frag, slot.frags, slot.ptsMs)
+                System.arraycopy(slot.data, fragOffset, txNackPkt, Wire.HEADER + Wire.VIDEO_TAIL, n)
+                txNackDg.setData(txNackPkt, 0, Wire.HEADER + payloadLen)
+                txNackDg.address = addr
+                txNackDg.port = Wire.PORT_STREAM
+                runCatching { sock.send(txNackDg) }
+                nackRetransmittedTotal++
+            }
+        }
     }
 
     private fun adaptBitrate(queue: Int, lost: Int) {
@@ -469,6 +547,7 @@ class StreamOut(
         val now = System.currentTimeMillis()
         synchronized(bitrateLock) {
             if (lost > 0) {
+                adaptiveRs.onLoss(lost, now)
                 enc.requestIdr()
                 lastLossMs = now
             }
@@ -528,6 +607,18 @@ class StreamOut(
         val frags = (totalLen + Wire.MAX_FRAGMENT - 1) / Wire.MAX_FRAGMENT
         if (frags <= 0) return
         val id = frameId.getAndIncrement()
+
+        synchronized(nackCacheLock) {
+            val slot = historySlots[historyNext]
+            historyNext = (historyNext + 1) % historySlots.size
+            if (slot.data.size < totalLen) slot.data = ByteArray(maxOf(totalLen, 64 * 1024))
+            System.arraycopy(frame, 0, slot.data, 0, totalLen)
+            slot.id = id
+            slot.frags = frags
+            slot.totalLen = totalLen
+            slot.ptsMs = ptsMs
+            slot.keyframe = keyframe
+        }
 
         if (enableFec && activeFecMode == LinkSession.FEC_RS && frags >= 2 && StreamRs.available) {
             sendFrameRs(sock, addr, frame, totalLen, id, frags, ptsMs, keyframe)
@@ -673,14 +764,11 @@ class StreamOut(
                 }
             }
 
-            // 2. 原生 nanors Reed-Solomon 编码生成 1~3 个校验分片（任丢 1~3 包均可恢复）
+            // 2. 原生 nanors Reed-Solomon 自适应编码生成 1~3 个校验分片（零丢包 1 片省带宽，见丢包升 3 片抗突发）
             if (dataCount >= 2 && !closed) {
-                val parityCount = when {
-                    dataCount >= 8 -> Wire.RS_PARITY_MAX
-                    dataCount >= 4 -> 2
-                    else -> 1
-                }
-                if (StreamRs.encode(dataCount, parityCount, Wire.RS_SHARD_SIZE, txRsFlat)) {
+                val parityCount = adaptiveRs.parityFor(dataCount, System.currentTimeMillis())
+                if (parityCount > 0 && StreamRs.encode(dataCount, parityCount, Wire.RS_SHARD_SIZE, txRsFlat)) {
+                    if (dataCount >= 8) currentRsParity = parityCount
                     val rsPayloadLen = Wire.RS_TAIL + Wire.RS_SHARD_SIZE
                     for (pIdx in 0 until parityCount) {
                         Wire.writePacketHeader(txRsPkt, Wire.TYPE_VIDEO_RS, seq.getAndIncrement(), keyframe, rsPayloadLen)

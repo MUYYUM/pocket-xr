@@ -2,6 +2,7 @@ package com.hayeco.flipspaces.streamin
 
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -12,16 +13,17 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * 1.6.52 / 1.7.1: Edge S Pro 端的异步低延迟视频解码器。
+ * 1.6.52 / 1.7.2: Edge S Pro 端的异步低延迟视频解码器。
  * - 将所有 `MediaCodec` 生命周期（`configure` / `feed` / `Callback` / `stop` / `release`）严格收敛到
  *   单一 [handler] 线程串行执行，彻底消除持锁 `stop()` 与回调线程互等的 AB-BA 死锁；
- * - 事件驱动零 2ms 轮询延迟，精准上报在途队列深度驱动发送端自适应调码率。
+ * - 修复队列满时必须入队新帧（优先抛弃旧非关键帧保住 IDR 链），并在 API 30+ 锁住目标渲染帧率。
  */
 class DecoderIn(
     width: Int,
     height: Int,
     private val output: Surface,
     codecMime: String = MediaFormat.MIMETYPE_VIDEO_HEVC,
+    targetFps: Int = 60,
     private val onQueueDepth: (Int) -> Unit,
 ) {
     private class PendingFrame(val data: ByteArray, val ptsMs: Long, val keyframe: Boolean)
@@ -37,6 +39,7 @@ class DecoderIn(
     private var curW = 0
     private var curH = 0
     private var curMime = ""
+    private var curFps = targetFps.coerceIn(30, 120)
 
     @Volatile private var closed = false
 
@@ -72,18 +75,26 @@ class DecoderIn(
     }
 
     init {
-        configure(width, height, codecMime)
+        configure(width, height, codecMime, curFps)
     }
 
-    /** 配置解码器（分辨率或编码格式变化时在解码线程无锁重建）。 */
-    fun configure(w: Int, h: Int, mime: String = MediaFormat.MIMETYPE_VIDEO_HEVC) {
+    /** 配置解码器（分辨率、编码格式或目标帧率变化时在解码线程无锁重建）。 */
+    fun configure(w: Int, h: Int, mime: String = MediaFormat.MIMETYPE_VIDEO_HEVC, fps: Int = curFps) {
         if (closed) return
-        handler.post { configureOnThread(w, h, mime) }
+        val clampedFps = fps.coerceIn(30, 120)
+        handler.post { configureOnThread(w, h, mime, clampedFps) }
     }
 
-    private fun configureOnThread(w: Int, h: Int, mime: String) {
-        if (closed || (codec != null && curW == w && curH == h && curMime == mime)) return
+    private fun configureOnThread(w: Int, h: Int, mime: String, fps: Int) {
+        if (closed || (codec != null && curW == w && curH == h && curMime == mime)) {
+            if (curFps != fps) {
+                curFps = fps
+                applySurfaceFrameRate(output, fps)
+            }
+            return
+        }
         releaseCodecOnThread()
+        applySurfaceFrameRate(output, fps)
         val f = MediaFormat.createVideoFormat(mime, w, h)
         f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
         f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Wire.MAX_FRAME)
@@ -96,10 +107,29 @@ class DecoderIn(
             curW = w
             curH = h
             curMime = mime
-            Log.i(TAG, "async decoder configured: $mime ${w}x$h")
+            curFps = fps
+            Log.i(TAG, "async decoder configured: $mime ${w}x$h @${fps}fps")
         }.onFailure {
             Log.w(TAG, "decoder configure($mime ${w}x$h) failed: ${it.message}")
             releaseCodecOnThread()
+        }
+    }
+
+    private fun applySurfaceFrameRate(surface: Surface, fps: Int) {
+        if (!surface.isValid) return
+        val rate = fps.toFloat()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                surface.setFrameRate(
+                    rate,
+                    Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+                )
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            }
         }
     }
 
@@ -118,22 +148,8 @@ class DecoderIn(
             submitInputOnThread(c, idx, item)
             totalQueueOnThread()
         } else {
-            if (pendingFrames.size >= MAX_QUEUE) {
-                val iter = pendingFrames.iterator()
-                var dropped = false
-                while (iter.hasNext()) {
-                    if (!iter.next().keyframe) {
-                        iter.remove()
-                        dropped = true
-                        break
-                    }
-                }
-                if (!dropped) pendingFrames.pollFirst()
-                MAX_QUEUE
-            } else {
-                pendingFrames.addLast(item)
-                totalQueueOnThread()
-            }
+            enqueuePendingFrame(pendingFrames, item, MAX_QUEUE) { it.keyframe }
+            totalQueueOnThread()
         }
         onQueueDepth(depth.coerceIn(0, MAX_QUEUE))
     }
@@ -188,5 +204,28 @@ class DecoderIn(
     companion object {
         private const val TAG = "StreamDecoder"
         private const val MAX_QUEUE = 4
+
+        internal fun <T> enqueuePendingFrame(
+            pending: ArrayDeque<T>,
+            item: T,
+            maxQueue: Int = MAX_QUEUE,
+            isKey: (T) -> Boolean,
+        ) {
+            while (pending.size >= maxQueue) {
+                val iter = pending.iterator()
+                var removedNonKey = false
+                while (iter.hasNext()) {
+                    if (!isKey(iter.next())) {
+                        iter.remove()
+                        removedNonKey = true
+                        break
+                    }
+                }
+                if (!removedNonKey) {
+                    pending.pollFirst()
+                }
+            }
+            pending.addLast(item)
+        }
     }
 }

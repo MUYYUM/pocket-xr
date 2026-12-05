@@ -101,14 +101,14 @@ class AudioIn(private val useOpus: Boolean = false) {
                     }
                     continue
                 }
-                if (!shouldPlayAudioSeq(lastSeq, chunk.seq)) {
-                    // 丢弃超时 PLC 已填补后的迟到重复包，避免重音
+                if (chunk.audioMode != 0 && !shouldPlayAudioSeq(lastSeq, chunk.seq)) {
+                    // 仅对 Opus/RED 丢弃超时 PLC 已填补后的迟到重复包；PCM/兼容流 seq 恒为 0 不拦截
                     continue
                 }
                 plcStreak = 0
                 if (chunk.audioMode == Wire.AUDIO_FLAG_OPUS_RED && dec != null) {
                     activeOpus = true
-                    val gap = if (lastSeq == Int.MIN_VALUE) 1 else (chunk.seq - lastSeq)
+                    val gap = if (lastSeq == Int.MIN_VALUE || chunk.seq <= lastSeq) 1 else (chunk.seq - lastSeq)
                     val red = parseRedPacket(chunk.data, chunk.data.size)
                     if (red != null) {
                         val (curOff, curLen, prevOff, prevLen) = red
@@ -200,7 +200,7 @@ class AudioIn(private val useOpus: Boolean = false) {
         internal data class RedSlice(val curOff: Int, val curLen: Int, val prevOff: Int, val prevLen: Int)
 
         internal fun shouldPlayAudioSeq(lastSeq: Int, seq: Int): Boolean =
-            lastSeq == Int.MIN_VALUE || seq > lastSeq
+            lastSeq == Int.MIN_VALUE || seq > lastSeq || (lastSeq - seq) > 50
 
         internal fun parseRedPacket(data: ByteArray, size: Int): RedSlice? {
             if (size < 3 || size > data.size) return null

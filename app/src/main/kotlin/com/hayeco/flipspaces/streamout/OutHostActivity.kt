@@ -41,6 +41,7 @@ class OutHostActivity : Activity() {
     private lateinit var qualitySpinner: Spinner
     private lateinit var fpsSpinner: Spinner
     private lateinit var hevcSwitch: Switch
+    private lateinit var hevc10BitSwitch: Switch
     private lateinit var audioSwitch: Switch
     private lateinit var fecSwitch: Switch
     private lateinit var startBtn: Button
@@ -74,6 +75,7 @@ class OutHostActivity : Activity() {
         val prefs = getSharedPreferences(StreamOutService.PREFS_NAME, MODE_PRIVATE)
         val savedHost = prefs.getString(StreamOutService.KEY_HOST, "") ?: ""
         val savedHevc = prefs.getBoolean(StreamOutService.KEY_HEVC, true)
+        val savedHevc10Bit = prefs.getBoolean(StreamOutService.KEY_HEVC_10BIT, false)
         val savedAudio = prefs.getBoolean(StreamOutService.KEY_AUDIO, false)
         val savedFec = prefs.getBoolean(StreamOutService.KEY_FEC, true)
         val savedRes = StreamOut.ResolutionMode.fromKey(prefs.getString(StreamOutService.KEY_RES_MODE, null))
@@ -182,8 +184,14 @@ class OutHostActivity : Activity() {
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(6))
         }
+        hevc10BitSwitch = Switch(this).apply {
+            text = "HEVC 10-bit 高色深（减少暗场色带，自动兼容回退）"
+            isChecked = savedHevc10Bit
+            setTextColor(Color.parseColor("#C7D3E3"))
+            setPadding(0, px(2), 0, px(6))
+        }
         fecSwitch = Switch(this).apply {
-            text = "原生 Reed-Solomon / 交错 XOR 抗突发丢包"
+            text = "自适应 RS(16+1..3) + NACK 单片重传抗丢包"
             isChecked = savedFec
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(6))
@@ -269,6 +277,7 @@ class OutHostActivity : Activity() {
         card.addView(fpsLabel)
         card.addView(fpsSpinner, fpsWrapParams)
         card.addView(hevcSwitch)
+        card.addView(hevc10BitSwitch)
         card.addView(fecSwitch)
         card.addView(audioSwitch)
         card.addView(audioTip)
@@ -343,6 +352,7 @@ class OutHostActivity : Activity() {
                 qualityPreset = selectedQuality(),
                 fps = selectedFps(),
                 wantAudio = false,
+                prefer10Bit = hevc10BitSwitch.isChecked,
             )
         }
     }
@@ -409,6 +419,7 @@ class OutHostActivity : Activity() {
         getSharedPreferences(StreamOutService.PREFS_NAME, MODE_PRIVATE).edit()
             .putString(StreamOutService.KEY_HOST, host)
             .putBoolean(StreamOutService.KEY_HEVC, hevcSwitch.isChecked)
+            .putBoolean(StreamOutService.KEY_HEVC_10BIT, hevc10BitSwitch.isChecked)
             .putBoolean(StreamOutService.KEY_AUDIO, audioSwitch.isChecked)
             .putBoolean(StreamOutService.KEY_FEC, fecSwitch.isChecked)
             .putString(StreamOutService.KEY_RES_MODE, selectedResMode().key)
@@ -443,6 +454,7 @@ class OutHostActivity : Activity() {
                 qualityPreset = selectedQuality(),
                 fps = selectedFps(),
                 wantAudio = false,
+                prefer10Bit = hevc10BitSwitch.isChecked,
             )
             return
         }
@@ -481,6 +493,7 @@ class OutHostActivity : Activity() {
                 qualityPreset = selectedQuality(),
                 fps = selectedFps(),
                 wantAudio = granted,
+                prefer10Bit = hevc10BitSwitch.isChecked,
                 projResultCode = resultCode,
                 projData = data,
             )
@@ -514,6 +527,7 @@ class OutHostActivity : Activity() {
                         qualityPreset = selectedQuality(),
                         fps = selectedFps(),
                         wantAudio = false,
+                        prefer10Bit = hevc10BitSwitch.isChecked,
                     )
                 }
             }
@@ -542,11 +556,19 @@ class OutHostActivity : Activity() {
         val s = st.stats
         val batText = if (s.peerBatteryPct in 0..100) " | 显示端 ${s.peerBatteryPct}%" else ""
         val imuTag = if (s.poseDirect) "POSE直传" else "IMU"
-        val audioTag = if (s.audioOn) " | 音频:${if (s.audioCodec == LinkSession.CODEC_AUDIO_OPUS) "OPUS-RED" else "PCM"}" else ""
-        val fecLabel = if (!s.fecOn) "关" else if (s.fecMode == LinkSession.FEC_RS) "RS(16+3)" else "交错XOR×${s.fecStride}"
+        val audioTag = when {
+            !s.audioOn -> ""
+            s.audioSilentWarning -> " | 音频:静音警告!"
+            s.audioCodec == LinkSession.CODEC_AUDIO_OPUS -> " | 音频:OPUS-RED"
+            else -> " | 音频:PCM"
+        }
+        val fecLabel = if (!s.fecOn) "关" else if (s.fecMode == LinkSession.FEC_RS) "RS(16+${s.rsParity})" else "交错XOR×${s.fecStride}"
+        val nackTag = if (s.nackRetransmitted > 0) " | NACK补片 ${s.nackRetransmitted}" else ""
+        val depthTag = if (s.bitDepth == 10) " 10bit" else ""
+        liveStatsView.setTextColor(Color.parseColor(if (s.audioSilentWarning) "#F6AD55" else "#8AB4F8"))
         liveStatsView.text = if (s.connected) {
-            "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()} ${s.fps}/${s.targetFps}fps (${s.renderPath}) | " +
-                "${"%.1f".format(s.bitrateMbps)}Mbps | RTT ${"%.1f".format(s.rttMs)}ms | 预测+${"%.0f".format(s.wirelessPredictMs)}ms | $imuTag ${s.imuHz}Hz | 丢包 ${s.lostPackets}$audioTag$batText"
+            "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()}$depthTag ${s.fps}/${s.targetFps}fps (${s.renderPath}) | " +
+                "${"%.1f".format(s.bitrateMbps)}Mbps | $fecLabel$nackTag | RTT ${"%.1f".format(s.rttMs)}ms | 预测+${"%.0f".format(s.wirelessPredictMs)}ms | $imuTag ${s.imuHz}Hz | 丢包 ${s.lostPackets}$audioTag$batText"
         } else if (st.running) {
             "正在连接 ${st.host}…（后台重连中）"
         } else if (st.p2pState.isNotEmpty()) {
@@ -561,11 +583,11 @@ class OutHostActivity : Activity() {
                 null -> "检测中…"
             }
             diagView.text = buildString {
-                append("渲染通路：${s.renderPath}（跳过虚拟屏 + 异步 MediaCodec + Intra-Refresh + 预测补偿+${"%.0f".format(s.wirelessPredictMs)}ms）\n")
-                append("HEVC 3D(3840×1080)：${capText(st.hevc3dSupported)} | 2D：${capText(st.hevc2dSupported)}\n")
+                append("渲染通路：${s.renderPath}（跳过虚拟屏 + 异步 MediaCodec + 1s全IDR + 预测补偿+${"%.0f".format(s.wirelessPredictMs)}ms）\n")
+                append("HEVC 3D：${capText(st.hevc3dSupported)} | 2D：${capText(st.hevc2dSupported)} | 10-bit：${capText(st.hevc10BitSupported)}\n")
                 append("WiFi 低延迟锁：${if (st.wifiLockHeld) "已锁定" else "未锁定（串流后开启）"} | 姿态：${if (s.poseDirect) "VITURE 四元数直传(TYPE_POSE)" else "IMU(TYPE_IMU)"}\n")
                 append("RTT 最小/当前/峰值：${"%.1f".format(s.rttMinMs)} / ${"%.1f".format(s.rttMs)} / ${"%.1f".format(s.rttMaxMs)} ms\n")
-                append("音频：${if (s.audioOn) (if (s.audioCodec == LinkSession.CODEC_AUDIO_OPUS) "OPUS-RED(真无损防丢)" else "PCM") else "关"} | 抗丢包：$fecLabel")
+                append("音频：${if (s.audioOn) (if (s.audioCodec == LinkSession.CODEC_AUDIO_OPUS) "OPUS-RED(真无损防丢)" else "PCM") else "关"}${if (s.audioSilentWarning) " [警告：持续5秒无声]" else ""} | 抗丢包：$fecLabel$nackTag")
                 if (s.peerBatteryPct in 0..100) append(" | 显示端电量：${s.peerBatteryPct}%")
             }
         }

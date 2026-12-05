@@ -91,6 +91,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                     return START_NOT_STICKY
                 }
                 val preferHevc = intent.getBooleanExtra(EXTRA_HEVC, true)
+                val prefer10Bit = intent.getBooleanExtra(EXTRA_HEVC_10BIT, false)
                 val enableFec = intent.getBooleanExtra(EXTRA_FEC, true)
                 val wantAudio = intent.getBooleanExtra(EXTRA_AUDIO, false)
                 val resMode = StreamOut.ResolutionMode.fromKey(intent.getStringExtra(EXTRA_RES_MODE))
@@ -132,7 +133,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                     }.getOrNull()
                 }
 
-                startStreamInternal(host, preferHevc, resMode, qualityPreset, targetFps, enableFec, projection)
+                startStreamInternal(host, preferHevc, prefer10Bit, resMode, qualityPreset, targetFps, enableFec, projection)
                 return START_NOT_STICKY
             }
         }
@@ -149,6 +150,7 @@ class StreamOutService : Service(), StreamOut.Listener {
     private fun startStreamInternal(
         host: String,
         preferHevc: Boolean,
+        prefer10Bit: Boolean,
         resMode: StreamOut.ResolutionMode,
         qualityPreset: StreamOut.QualityPreset,
         targetFps: Int,
@@ -166,7 +168,10 @@ class StreamOutService : Service(), StreamOut.Listener {
                 stats = StreamOut.Stats(connected = false, targetFps = targetFps, fecOn = enableFec, audioOn = projection != null),
             )
         }
-        appendLog("connecting $host (${if (preferHevc) "HEVC" else "AVC"}, ${resMode.label}, ${qualityPreset.label}, ${targetFps}fps, FEC=$enableFec, Audio=${projection != null})...")
+        appendLog(
+            "connecting $host (${if (preferHevc) (if (prefer10Bit) "HEVC 10bit" else "HEVC") else "AVC"}, " +
+                "${resMode.label}, ${qualityPreset.label}, ${targetFps}fps, FEC=$enableFec, Audio=${projection != null})...",
+        )
         val out = StreamOut(
             context = this,
             host = host,
@@ -176,6 +181,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             resolutionMode = resMode,
             qualityPreset = qualityPreset,
             enableFec = enableFec,
+            prefer10Bit = prefer10Bit,
             mediaProjection = projection,
             autoReconnect = true,
         ).also { it.listener = this }
@@ -206,11 +212,12 @@ class StreamOutService : Service(), StreamOut.Listener {
                     appendLog("P2P ready: GO=$host")
                     if (streamOut == null) {
                         val hevc = prefs.getBoolean(KEY_HEVC, true)
+                        val hevc10 = prefs.getBoolean(KEY_HEVC_10BIT, false)
                         val fec = prefs.getBoolean(KEY_FEC, true)
                         val res = StreamOut.ResolutionMode.fromKey(prefs.getString(KEY_RES_MODE, null))
                         val qual = StreamOut.QualityPreset.fromKey(prefs.getString(KEY_QUALITY, null))
                         val fps = prefs.getInt(KEY_FPS, 60)
-                        startStreamInternal(host, hevc, res, qual, fps, fec, null)
+                        startStreamInternal(host, hevc, hevc10, res, qual, fps, fec, null)
                     }
                 }
             }
@@ -342,6 +349,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         val wifiLockHeld: Boolean = false,
         val hevc3dSupported: Boolean? = null,
         val hevc2dSupported: Boolean? = null,
+        val hevc10BitSupported: Boolean? = null,
         val stats: StreamOut.Stats = StreamOut.Stats(connected = false),
         val logs: List<String> = listOf("状态：未连接"),
     )
@@ -356,6 +364,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         const val PREFS_NAME = "stream_prefs"
         const val KEY_HOST = "last_host"
         const val KEY_HEVC = "prefer_hevc"
+        const val KEY_HEVC_10BIT = "prefer_hevc_10bit"
         const val KEY_AUDIO = "prefer_audio"
         const val KEY_FEC = "enable_fec"
         const val KEY_RES_MODE = "resolution_mode"
@@ -368,6 +377,7 @@ class StreamOutService : Service(), StreamOut.Listener {
 
         private const val EXTRA_HOST = "host"
         private const val EXTRA_HEVC = "hevc"
+        private const val EXTRA_HEVC_10BIT = "hevc_10bit"
         private const val EXTRA_FEC = "fec"
         private const val EXTRA_AUDIO = "audio"
         private const val EXTRA_RES_MODE = "res_mode"
@@ -386,7 +396,8 @@ class StreamOutService : Service(), StreamOut.Listener {
             Thread({
                 val hevc3d = EncoderOut.supportsMime(MediaFormat.MIMETYPE_VIDEO_HEVC, 3840, 1080)
                 val hevc2d = EncoderOut.supportsMime(MediaFormat.MIMETYPE_VIDEO_HEVC, 1920, 1080)
-                _state.update { it.copy(hevc3dSupported = hevc3d, hevc2dSupported = hevc2d) }
+                val hevc10 = EncoderOut.supportsHevc10Bit(3840, 1080)
+                _state.update { it.copy(hevc3dSupported = hevc3d, hevc2dSupported = hevc2d, hevc10BitSupported = hevc10) }
             }, "stream-codec-probe").start()
         }
 
@@ -399,6 +410,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             qualityPreset: StreamOut.QualityPreset = StreamOut.QualityPreset.BALANCED,
             fps: Int = 60,
             wantAudio: Boolean,
+            prefer10Bit: Boolean = false,
             projResultCode: Int = Activity.RESULT_CANCELED,
             projData: Intent? = null,
         ) {
@@ -406,6 +418,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                 action = ACTION_START
                 putExtra(EXTRA_HOST, host)
                 putExtra(EXTRA_HEVC, preferHevc)
+                putExtra(EXTRA_HEVC_10BIT, prefer10Bit)
                 putExtra(EXTRA_FEC, enableFec)
                 putExtra(EXTRA_AUDIO, wantAudio)
                 putExtra(EXTRA_RES_MODE, resMode.key)
