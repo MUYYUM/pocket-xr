@@ -644,6 +644,10 @@ class StreamLinkTest {
         assertEquals(4, q.size)
         assertTrue(q.any { it.first == "idr_new" && it.second })
         assertFalse(q.any { it.first == "p1" })
+        assertEquals(0, DecoderIn.congestionDepth(0, 4))
+        assertEquals(0, DecoderIn.congestionDepth(0, 10))
+        assertEquals(3, DecoderIn.congestionDepth(3, 6))
+        assertEquals(4, DecoderIn.congestionDepth(2, 12))
 
         // 2. AudioIn 重启序号归零 (>50 跳跃) 允许重置恢复 + AudioOut 静音幅度检测
         assertTrue(AudioIn.shouldPlayAudioSeq(200, 0))
@@ -738,5 +742,27 @@ class StreamLinkTest {
             assertEquals(8, srv.negotiatedBitDepth)
             pool.shutdownNow()
         }
+
+        // 6. RS 块尾端连丢最后 4 片 (12, 13, 14, 15) 时即使 curMaxFrag < endFrag - 1 也必须立刻触发 NACK
+        val tailAsm = FrameAssembler { _, _, _, _, _ -> false }
+        for (f in 0 until 12) {
+            val off = f * Wire.MAX_FRAGMENT
+            val n = minOf(Wire.MAX_FRAGMENT, totalLen - off)
+            val pkt = Wire.packet(Wire.TYPE_VIDEO, f, true, Wire.videoHeader(901, f, frags, 88L) + full.copyOfRange(off, off + n))
+            assertTrue(Wire.parseHeader(pkt, pkt.size, hdr))
+            assertNull(tailAsm.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, pkt, hdr.payloadOffset, hdr.payloadLen))
+        }
+        val tailParity = Wire.packet(
+            Wire.TYPE_VIDEO_RS,
+            99,
+            true,
+            Wire.rsHeader(901, 0, frags, 0, Wire.RS_PARITY_MAX, frags, 88L) + ByteArray(Wire.RS_SHARD_SIZE),
+        )
+        assertTrue(Wire.parseHeader(tailParity, tailParity.size, hdr))
+        assertNull(tailAsm.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, tailParity, hdr.payloadOffset, hdr.payloadLen))
+        val (tailFid, tailCnt) = tailAsm.collectNackFrags(nackBuf)
+        assertEquals(901, tailFid)
+        assertEquals(4, tailCnt)
+        assertArrayEquals(intArrayOf(12, 13, 14, 15), nackBuf.copyOf(tailCnt))
     }
 }

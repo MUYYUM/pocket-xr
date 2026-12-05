@@ -228,7 +228,7 @@ internal class FrameAssembler(
             for (k in g.blockStart until endFrag) {
                 if (!curSeen[k]) missing++
             }
-            if (missing > g.parityCount && curMaxFrag >= endFrag - 1) {
+            if (missing > g.parityCount) {
                 for (k in g.blockStart until endFrag) {
                     if (n >= cap) break
                     if (!curSeen[k] && !curNacked[k]) {

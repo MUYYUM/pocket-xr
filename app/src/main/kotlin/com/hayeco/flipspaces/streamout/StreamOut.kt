@@ -522,10 +522,12 @@ class StreamOut(
     private fun handleNackRequest(sock: DatagramSocket, req: Wire.NackRequest, nowMs: Long) {
         val addr = peer ?: return
         adaptiveRs.onLoss(req.frags.size, nowMs)
-        synchronized(nackCacheLock) {
-            val slot = historySlots.firstOrNull { it.id == req.frameId } ?: return
-            for (frag in req.frags) {
-                if (closed || frag < 0 || frag >= slot.frags) continue
+        for (frag in req.frags) {
+            if (closed || frag < 0) continue
+            var sendLen = 0
+            synchronized(nackCacheLock) {
+                val slot = historySlots.firstOrNull { it.id == req.frameId } ?: return
+                if (frag >= slot.frags) continue
                 val fragOffset = frag * Wire.MAX_FRAGMENT
                 if (fragOffset >= slot.totalLen) continue
                 val n = minOf(Wire.MAX_FRAGMENT, slot.totalLen - fragOffset)
@@ -533,7 +535,10 @@ class StreamOut(
                 Wire.writePacketHeader(txNackPkt, Wire.TYPE_VIDEO, seq.getAndIncrement(), slot.keyframe, payloadLen)
                 Wire.writeVideoHeader(txNackPkt, Wire.HEADER, slot.id, frag, slot.frags, slot.ptsMs)
                 System.arraycopy(slot.data, fragOffset, txNackPkt, Wire.HEADER + Wire.VIDEO_TAIL, n)
-                txNackDg.setData(txNackPkt, 0, Wire.HEADER + payloadLen)
+                sendLen = Wire.HEADER + payloadLen
+            }
+            if (sendLen > 0) {
+                txNackDg.setData(txNackPkt, 0, sendLen)
                 txNackDg.address = addr
                 txNackDg.port = Wire.PORT_STREAM
                 runCatching { sock.send(txNackDg) }
@@ -551,21 +556,27 @@ class StreamOut(
                 enc.requestIdr()
                 lastLossMs = now
             }
-            if (queue >= 4) {
+            if (queue >= 3) {
                 if (now - lastBitrateDownMs >= BITRATE_DOWN_COOLDOWN_MS) {
-                    bitrate = (bitrate * 0.85f).toInt().coerceAtLeast(qualityPreset.minBps)
-                    enc.setBitrate(bitrate)
+                    val next = (bitrate * 0.85f).toInt().coerceAtLeast(qualityPreset.minBps)
                     lastBitrateDownMs = now
-                    listener?.onText("decode queue $queue; bitrate -> ${bitrate / 1_000_000} Mbps")
+                    if (next < bitrate) {
+                        bitrate = next
+                        enc.setBitrate(bitrate)
+                        listener?.onText("decode queue $queue; bitrate -> ${bitrate / 1_000_000} Mbps")
+                    }
                 }
             } else if (queue <= 1 && lost == 0) {
                 if (now - lastBitrateDownMs >= BITRATE_UP_COOLDOWN_MS &&
                     now - lastLossMs >= BITRATE_UP_COOLDOWN_MS &&
                     now - lastBitrateUpMs >= BITRATE_UP_COOLDOWN_MS
                 ) {
-                    bitrate = (bitrate * 1.05f).toInt().coerceAtMost(qualityPreset.maxBps)
-                    enc.setBitrate(bitrate)
+                    val next = (bitrate * 1.05f).toInt().coerceAtMost(qualityPreset.maxBps)
                     lastBitrateUpMs = now
+                    if (next > bitrate) {
+                        bitrate = next
+                        enc.setBitrate(bitrate)
+                    }
                 }
             }
         }

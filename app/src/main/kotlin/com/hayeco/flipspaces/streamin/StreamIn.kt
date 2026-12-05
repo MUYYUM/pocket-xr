@@ -346,7 +346,7 @@ class StreamIn(
                             } else {
                                 requestIdr()
                             }
-                        } else {
+                        } else if (seenKey || hdr.keyframe) {
                             val (nackFid, nackCnt) = assembler.collectNackFrags(nackScratch)
                             if (nackCnt > 0 && nackFid >= 0) {
                                 val payload = Wire.nackPayload(nackFid, nackScratch, nackCnt)

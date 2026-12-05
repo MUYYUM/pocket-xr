@@ -2468,6 +2468,15 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * the frame is drawn at its start as in 0.5.11. Why is logged each time it changes.
      */
     private fun lateDrawUsable(nowNs: Long): Boolean {
+        if (spaceDisplayId == android.view.Display.INVALID_DISPLAY) {
+            lateOffReason = "headless wireless EGL direct mode"
+            val line = "late draw off: headless wireless EGL direct mode; pose predicted with wirelessExtraDelayMs"
+            if (line != lateReason) {
+                lateReason = line
+                Log.i(tag, line)
+            }
+            return false
+        }
         val v = late.newest
         val hz = pacer.refreshHz
         // 0.5.13: a Choreographer at another rate is split into the glasses' vsyncs

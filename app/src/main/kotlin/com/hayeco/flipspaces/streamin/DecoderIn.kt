@@ -52,7 +52,7 @@ class DecoderIn(
                 return
             }
             submitInputOnThread(c, index, pending)
-            onQueueDepth(totalQueueOnThread().coerceIn(0, MAX_QUEUE))
+            onQueueDepth(congestionDepthOnThread().coerceIn(0, MAX_QUEUE))
         }
 
         override fun onOutputBufferAvailable(c: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
@@ -63,6 +63,7 @@ class DecoderIn(
             val render = info.size > 0
             runCatching { c.releaseOutputBuffer(index, render) }
             if (inFlight > 0) inFlight--
+            onQueueDepth(congestionDepthOnThread().coerceIn(0, MAX_QUEUE))
         }
 
         override fun onError(c: MediaCodec, e: MediaCodec.CodecException) {
@@ -146,10 +147,10 @@ class DecoderIn(
         val item = PendingFrame(frame, ptsMs, keyframe)
         val depth = if (idx != null) {
             submitInputOnThread(c, idx, item)
-            totalQueueOnThread()
+            congestionDepthOnThread()
         } else {
             enqueuePendingFrame(pendingFrames, item, MAX_QUEUE) { it.keyframe }
-            totalQueueOnThread()
+            congestionDepthOnThread()
         }
         onQueueDepth(depth.coerceIn(0, MAX_QUEUE))
     }
@@ -172,7 +173,7 @@ class DecoderIn(
             .onSuccess { inFlight++ }
     }
 
-    private fun totalQueueOnThread(): Int = inFlight + pendingFrames.size
+    private fun congestionDepthOnThread(): Int = congestionDepth(pendingFrames.size, inFlight)
 
     private fun releaseCodecOnThread() {
         runCatching { codec?.stop() }
@@ -204,6 +205,10 @@ class DecoderIn(
     companion object {
         private const val TAG = "StreamDecoder"
         private const val MAX_QUEUE = 4
+        internal const val NORMAL_CODEC_PIPELINE = 10
+
+        internal fun congestionDepth(pendingSize: Int, inFlightCount: Int): Int =
+            pendingSize + (inFlightCount - NORMAL_CODEC_PIPELINE).coerceAtLeast(0)
 
         internal fun <T> enqueuePendingFrame(
             pending: ArrayDeque<T>,

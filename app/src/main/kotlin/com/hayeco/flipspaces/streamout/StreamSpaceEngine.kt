@@ -29,6 +29,7 @@ import com.hayeco.flipspaces.spatial.SpaceSnapshot
 import com.hayeco.flipspaces.spatial.SpaceStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 
@@ -48,7 +49,7 @@ class StreamSpaceEngine(
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var closed = false
-    @Volatile private var ownershipReleased = false
+    private val ownershipReleased = AtomicBoolean(false)
     @Volatile private var registeredActive = false
     @Volatile private var rendererRef: SpaceRenderer? = null
     @Volatile private var pendingWirelessExtraDelayMs = 18f
@@ -60,11 +61,13 @@ class StreamSpaceEngine(
         activeCount.incrementAndGet()
         registeredActive = true
         worker = Thread({ runGlLoop() }, "stream-space-gl").apply { start() }
-        runCatching { startLatch.await(3, TimeUnit.SECONDS) }
+        val latched = runCatching { startLatch.await(3, TimeUnit.SECONDS) }.getOrDefault(false)
         val err = initError
-        if (err != null) {
+        if (!latched || err != null) {
+            closed = true
             releaseOwnershipOnce()
-            onLog("EGL 直出初始化失败：${err.message}")
+            val reason = err?.message ?: "初始化超时 (>3s)"
+            onLog("EGL 直出初始化失败：$reason")
             return false
         }
         onLog("EGL 直出已启动：${width}x${height}@${targetFps}fps（跳过虚拟屏与 SurfaceFlinger）")
@@ -72,8 +75,7 @@ class StreamSpaceEngine(
     }
 
     private fun releaseOwnershipOnce(): Boolean {
-        if (!registeredActive || ownershipReleased) return false
-        ownershipReleased = true
+        if (!registeredActive || !ownershipReleased.compareAndSet(false, true)) return false
         return activeCount.decrementAndGet() <= 0
     }
 
