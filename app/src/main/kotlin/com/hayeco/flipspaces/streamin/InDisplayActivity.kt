@@ -13,6 +13,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -29,15 +31,16 @@ import com.hayeco.flipspaces.core.DisplaySelector
 import com.hayeco.flipspaces.platform.DisplayMonitor
 import com.hayeco.flipspaces.spatial.HeadTracker
 import com.hayeco.flipspaces.spatial.SpaceActivity
+import com.hayeco.flipspaces.streamlink.LanDiscovery
 import com.hayeco.flipspaces.streamlink.P2pLink
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
 /**
- * 1.6.52 / 1.6.66: Edge S Pro（显示端）控制台与眼镜纯画面投射。
- * - Activity 始终留在 Edge S Pro 手机触屏上作为控制台（可随时点击 5GHz WiFi Direct 建组、看本机 IP / IMU 回传 / 帧率 / FEC 状态、退出）；
- * - 插入 **VITURE Pro Gen1 (35CA:101D)** 时，自动通过 [Presentation] 把纯净无遮挡视频画面投到眼镜屏（无触屏），同时抑制 [GlassesAutoOpen] 抢开本地 Space；
- * - 未插眼镜时在手机下方预览区域显示画面，插拔眼镜或用眼镜按键切换 2D/3D 分辨率时热切换渲染目标，不断开 P2P 组。
+ * 1.6.52 / 1.6.67: Edge S Pro（显示端）控制台与眼镜纯画面投射。
+ * - 手机触屏保留控制台，附带局域网 UDP 自动发现广播、5GHz WiFi Direct 建组、远程「回正视角」、以及「口袋黑屏防误触模式」；
+ * - 插入 **VITURE Pro Gen1 (35CA:101D)** 时通过 [Presentation] 投射纯画面，自动抑制 [GlassesAutoOpen] 与 USB 弹窗；
+ * - 镜腿按键切换 2D (1920×1080) ↔ 3D SBS (3840×1080) 时自动通知一加 11 快速重协商分辨率。
  */
 class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var glassesStatusView: TextView
@@ -47,6 +50,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var previewHolderView: FrameLayout
     private lateinit var previewSurfaceView: SurfaceView
     private lateinit var previewHintView: TextView
+    private lateinit var pocketOverlay: FrameLayout
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var displayManager: DisplayManager
@@ -54,12 +58,18 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     private var session: StreamIn? = null
     private var p2p: P2pLink? = null
+    private var lanBroadcaster: LanDiscovery.Broadcaster? = null
     private var presentation: GlassesStreamPresentation? = null
-    private var activeGlassesDisplayId: Int = -1
-    private var activeGlassesW: Int = 0
-    private var activeGlassesH: Int = 0
+    @Volatile private var activeGlassesDisplayId: Int = -1
+    @Volatile private var activeGlassesW: Int = 0
+    @Volatile private var activeGlassesH: Int = 0
     private var previewSurface: Surface? = null
+    private var pocketShieldOn: Boolean = false
     private val logLines = ArrayList<String>()
+
+    private val unlockPocketTask = Runnable {
+        setPocketShield(false)
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
@@ -87,6 +97,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
 
+        val rootWrap = FrameLayout(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0F1319"))
@@ -99,7 +110,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             setTextColor(Color.parseColor("#E8EEF5"))
         }
         val sub = TextView(this).apply {
-            text = "手机屏保留触控控制与状态监测；连接眼镜后自动纯净投屏。本机 IP：${localIpv4()}"
+            text = "手机屏保留控制台，支持同 WiFi 自动发现；连接眼镜后自动纯净投屏。IP：${localIpv4()}"
             textSize = 12.5f
             setTextColor(Color.parseColor("#98A4B3"))
             setPadding(0, px(4), 0, px(12))
@@ -120,10 +131,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             text = "等待一加 11 连接… | IMU: ${imuTag()}"
             textSize = 12.5f
             setTextColor(Color.parseColor("#8AB4F8"))
-            setPadding(0, px(6), 0, px(12))
+            setPadding(0, px(6), 0, px(10))
         }
 
-        val btnRow = LinearLayout(this).apply {
+        val btnRow1 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
         val p2pBtn = makeBtn("WiFi Direct 建组 (5GHz)", "#2E6BE6").apply {
@@ -135,16 +146,38 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val closeBtn = makeBtn("退出", "#9E3B3B").apply {
             setOnClickListener { finish() }
         }
-        val lpMain = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { rightMargin = px(6) }
+        val lpMain = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply { rightMargin = px(6) }
         val lpMid = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { rightMargin = px(6) }
         val lpEnd = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        btnRow.addView(p2pBtn, lpMain)
-        btnRow.addView(restartBtn, lpMid)
-        btnRow.addView(closeBtn, lpEnd)
+        btnRow1.addView(p2pBtn, lpMain)
+        btnRow1.addView(restartBtn, lpMid)
+        btnRow1.addView(closeBtn, lpEnd)
+
+        val btnRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, px(8), 0, 0)
+        }
+        val recenterBtn = makeBtn("回正视角", "#1E4D3B").apply {
+            setOnClickListener {
+                if (session?.sendRecenter() == true) {
+                    appendLog("已向主机发送回正视角指令")
+                } else {
+                    appendLog("尚未连接主机，无法回正视角")
+                }
+            }
+        }
+        val pocketBtn = makeBtn("口袋黑屏防误触", "#2B3442").apply {
+            setOnClickListener { setPocketShield(true) }
+        }
+        val lpHalfLeft = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(6) }
+        val lpHalfRight = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
+        btnRow2.addView(recenterBtn, lpHalfLeft)
+        btnRow2.addView(pocketBtn, lpHalfRight)
 
         card.addView(glassesStatusView)
         card.addView(liveStatsView)
-        card.addView(btnRow)
+        card.addView(btnRow1)
+        card.addView(btnRow2)
 
         previewHintView = TextView(this).apply {
             text = "手机预览窗口（未插眼镜时用于验证画面；插上眼镜后自动切为眼镜纯黑全屏）"
@@ -174,12 +207,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             setBackgroundColor(Color.BLACK)
             addView(previewSurfaceView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
-        val previewParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(160)).apply {
+        val previewParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(150)).apply {
             bottomMargin = px(8)
         }
 
         logView = TextView(this).apply {
-            text = "就绪（固定 P2P 组名：${P2pLink.GROUP_SSID}）"
+            text = "就绪（局域网广播已开启 | 固定 P2P 组名：${P2pLink.GROUP_SSID}）"
             textSize = 12f
             setTextColor(Color.parseColor("#B6C2D1"))
             setPadding(px(12), px(10), px(12), px(10))
@@ -196,15 +229,64 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         root.addView(previewHintView)
         root.addView(previewHolderView, previewParams)
         root.addView(scrollView, logParams)
-        setContentView(root)
+
+        pocketOverlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            val hint = TextView(this@InDisplayActivity).apply {
+                text = "口袋黑屏防误触模式\n\n长按屏幕 1.5 秒解锁控制界面"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#44505E"))
+            }
+            addView(hint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        mainHandler.removeCallbacks(unlockPocketTask)
+                        mainHandler.postDelayed(unlockPocketTask, POCKET_UNLOCK_HOLD_MS)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        mainHandler.removeCallbacks(unlockPocketTask)
+                    }
+                }
+                true
+            }
+        }
+
+        rootWrap.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootWrap.addView(pocketOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(rootWrap)
 
         session = StreamIn(PAIR_CODE, preferHevc = true, preferAudio = true).also {
             it.listener = this
             it.start()
         }
 
+        lanBroadcaster = LanDiscovery.Broadcaster("Edge S Pro") {
+            val gw = activeGlassesW
+            val gh = activeGlassesH
+            if (gw > 0 && gh > 0) Triple(gw, gh, true) else Triple(1920, 1080, false)
+        }.also { it.start() }
+
         displayManager.registerDisplayListener(displayListener, mainHandler)
         refreshDisplayTarget()
+    }
+
+    private fun setPocketShield(on: Boolean) {
+        pocketShieldOn = on
+        pocketOverlay.visibility = if (on) View.VISIBLE else View.GONE
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (on) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (pocketShieldOn) return
+        super.onBackPressed()
     }
 
     private fun refreshDisplayTarget() {
@@ -230,12 +312,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
         val w = glasses.widthPx
         val h = glasses.heightPx
+        val prevW = activeGlassesW
+        val prevH = activeGlassesH
         val modeNote = if (w >= 3840) "3D SBS ($w×$h)" else "2D 平屏 ($w×$h)"
         glassesStatusView.text = "眼镜状态：已连接 ${glasses.name} [$modeNote]"
         previewHolderView.visibility = View.GONE
-        previewHintView.text = "已投屏至眼镜 ($modeNote)：手机屏保持常亮作控制台；若眼镜在 2D 模式可按镜腿切换 3D"
+        previewHintView.text = "已投屏至眼镜 ($modeNote)：眼镜切 2D/3D 会自动通知主机重协商；可点「口袋黑屏防误触」"
 
-        if (presentation != null && activeGlassesDisplayId == glasses.id && activeGlassesW == w && activeGlassesH == h) {
+        if (presentation != null && activeGlassesDisplayId == glasses.id && prevW == w && prevH == h) {
             updateActiveOutputSurface()
             return
         }
@@ -253,6 +337,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 presentation = null
             }
         updateActiveOutputSurface()
+        if (prevW > 0 && (prevW != w || prevH != h)) {
+            session?.requestResolutionSync(w, h)
+        }
     }
 
     private fun updateActiveOutputSurface() {
@@ -334,7 +421,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
+        lanBroadcaster?.close()
+        lanBroadcaster = null
         dismissPresentation()
         session?.close()
         session = null
@@ -362,7 +452,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val ht = imuTag()
             liveStatsView.text = if (stats.linked) {
                 "已连接 ${stats.peerName} | ${stats.width}×${stats.height} ${stats.codec.uppercase()} ${stats.fps}fps | " +
-                    "FEC恢复 ${stats.fecRecovered} | 音频 ${if (stats.audioOn) "开" else "关"} | IMU发 ${stats.imuSent} ($ht)"
+                    "FEC恢复 ${stats.fecRecovered} | 丢帧 ${stats.lostFrames} | IMU ${stats.imuHz}Hz ($ht)"
             } else {
                 "等待一加 11 连接… | 本机 IP：${localIpv4()} | IMU 已发 ${stats.imuSent} ($ht)"
             }
@@ -453,5 +543,6 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val PAIR_CODE = "PXRLINK"
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
+        private const val POCKET_UNLOCK_HOLD_MS = 1_500L
     }
 }

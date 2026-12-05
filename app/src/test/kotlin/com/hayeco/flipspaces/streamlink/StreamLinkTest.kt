@@ -1,5 +1,6 @@
 package com.hayeco.flipspaces.streamlink
 
+import android.app.Application
 import com.hayeco.flipspaces.GlassesAutoOpen
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -18,7 +19,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class StreamLinkTest {
 
     @Test
@@ -231,7 +232,7 @@ class StreamLinkTest {
             val srvFut = pool.submit<String?> {
                 LinkSession("Edge", "PXRLINK", 1920, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true).accept(ss)
             }
-            val cli = LinkSession("OnePlus", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
+            val cli = LinkSession("OnePlus", "PXRLINK", 0, 0, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
             assertEquals(null, cli.connect("127.0.0.1"))
             assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
             assertTrue(cli.negotiatedAudio)
@@ -247,7 +248,7 @@ class StreamLinkTest {
             val srvFut = pool.submit<String?> {
                 LinkSession("HostPy", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_AVC, port, preferAudio = false).accept(ss)
             }
-            val cli = LinkSession("OnePlus", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
+            val cli = LinkSession("OnePlus", "PXRLINK", 0, 0, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
             assertEquals(null, cli.connect("127.0.0.1"))
             assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
             assertFalse(cli.negotiatedAudio)
@@ -263,5 +264,65 @@ class StreamLinkTest {
         GlassesAutoOpen.streamDisplayActive = true
         assertTrue(GlassesAutoOpen.streamDisplayActive)
         GlassesAutoOpen.streamDisplayActive = false
+    }
+
+    @Test
+    fun linkSessionServerAdoptsClientExplicitResolutionAndReturnsServerSizeForAuto() {
+        // Explicit client resolution (1920x1080) overrides server advertised 3840x1080 so decoder matches encoder
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srv = LinkSession("Edge", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
+            val srvFut = pool.submit<String?> { srv.accept(ss) }
+            val cli = LinkSession("OnePlus", "PXRLINK", 1920, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
+            assertEquals(null, cli.connect("127.0.0.1"))
+            assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals(1920, cli.peerWidth)
+            assertEquals(1080, cli.peerHeight)
+            assertEquals(1920, srv.peerWidth)
+            assertEquals(1080, srv.peerHeight)
+            pool.shutdownNow()
+        }
+
+        // AUTO client (0x0) adopts server advertised size (3840x1080)
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srv = LinkSession("Edge", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
+            val srvFut = pool.submit<String?> { srv.accept(ss) }
+            val cli = LinkSession("OnePlus", "PXRLINK", 0, 0, 60, LinkSession.CODEC_HEVC, port, preferAudio = true)
+            assertEquals(null, cli.connect("127.0.0.1"))
+            assertEquals(null, srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals(3840, cli.peerWidth)
+            assertEquals(1080, cli.peerHeight)
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun wireCtrlAndLanDiscoveryBeaconRoundTrip() {
+        val rawRecenter = Wire.packet(Wire.TYPE_CTRL, 5, false, Wire.ctrlPayload(Wire.CTRL_RECENTER))
+        val parsed = Wire.parse(rawRecenter, rawRecenter.size)
+        assertNotNull(parsed)
+        assertEquals(Wire.TYPE_CTRL, parsed!!.type)
+        assertEquals(Wire.CTRL_RECENTER, Wire.parseCtrl(parsed.payload))
+
+        val rawReneg = Wire.packet(Wire.TYPE_CTRL, 6, false, Wire.ctrlPayload(Wire.CTRL_RENEGOTIATE))
+        val parsed2 = Wire.parse(rawReneg, rawReneg.size)
+        assertNotNull(parsed2)
+        assertEquals(Wire.CTRL_RENEGOTIATE, Wire.parseCtrl(parsed2!!.payload))
+
+        val beacon = LanDiscovery.buildBeaconJson("Edge S Pro", 3840, 1080, glassesConnected = true)
+        val peer = LanDiscovery.parseBeacon(beacon, beacon.size, "192.168.1.42", 123456L)
+        assertNotNull(peer)
+        assertEquals("Edge S Pro", peer!!.name)
+        assertEquals("192.168.1.42", peer.ip)
+        assertEquals(3840, peer.width)
+        assertEquals(1080, peer.height)
+        assertTrue(peer.glassesConnected)
+        assertEquals(Wire.PORT_CONTROL, peer.controlPort)
+
+        val invalid = "{\"app\":\"other\",\"v\":1}".toByteArray()
+        assertNull(LanDiscovery.parseBeacon(invalid, invalid.size, "192.168.1.42"))
     }
 }

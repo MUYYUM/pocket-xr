@@ -22,16 +22,19 @@ import android.widget.ArrayAdapter
 import android.widget.Switch
 import android.widget.TextView
 import com.hayeco.flipspaces.TrackpadActivity
+import com.hayeco.flipspaces.streamlink.LanDiscovery
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
 /**
- * 1.6.52 / 1.6.66: 一加 11（计算端）的串流主机控制台。
+ * 1.6.52 / 1.6.67: 一加 11（计算端）的串流主机控制台。
  * 串流实际运行在前台服务 [StreamOutService] 中，因此点击「打开触控板控制空间」或按返回键都不会断流；
- * 支持：IP 记忆、分辨率模式（自动匹配眼镜 / 3D SBS / 2D 平屏）、HEVC、轻量 XOR FEC、同步无线音频、WiFi Direct 5GHz 直连。
+ * 支持：局域网 UDP 自动发现设备点击秒连、IP 记忆、分辨率模式（自动匹配眼镜 / 3D SBS / 2D 平屏）、
+ * HEVC 硬件预检、轻量 XOR FEC、同步无线音频、WiFi Direct 5GHz 直连。
  */
 class OutHostActivity : Activity() {
     private lateinit var hostInput: EditText
+    private lateinit var discoveryContainer: LinearLayout
     private lateinit var resSpinner: Spinner
     private lateinit var hevcSwitch: Switch
     private lateinit var audioSwitch: Switch
@@ -45,8 +48,10 @@ class OutHostActivity : Activity() {
     private lateinit var scrollView: ScrollView
 
     private val handler = Handler(Looper.getMainLooper())
+    private var lanScanner: LanDiscovery.Scanner? = null
     private var pendingAction = PendingAction.NONE
     private var lastAppliedP2pHost = ""
+    private var lastAudioPromptedP2pHost = ""
 
     private enum class PendingAction { NONE, P2P_JOIN, START_WITH_AUDIO }
 
@@ -144,8 +149,20 @@ class OutHostActivity : Activity() {
             text = "同步无线音频到眼镜（48kHz 低延迟）"
             isChecked = savedAudio
             setTextColor(Color.parseColor("#E8EEF5"))
-            setPadding(0, px(2), 0, px(12))
+            setPadding(0, px(2), 0, px(2))
         }
+        val audioTip = TextView(this).apply {
+            text = "提示：内录音频时手机外放仍会发声；建议连蓝牙或调小音量，勿静音为 0"
+            textSize = 11f
+            setTextColor(Color.parseColor("#7E8C9E"))
+            setPadding(0, 0, 0, px(10))
+        }
+
+        discoveryContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, px(8))
+        }
+        renderDiscoveredPeers(emptyList())
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -186,11 +203,13 @@ class OutHostActivity : Activity() {
 
         card.addView(ipLabel)
         card.addView(hostInput, ipWrapParams)
+        card.addView(discoveryContainer)
         card.addView(resLabel)
         card.addView(resSpinner, resWrapParams)
         card.addView(hevcSwitch)
         card.addView(fecSwitch)
         card.addView(audioSwitch)
+        card.addView(audioTip)
         card.addView(btnRow)
         card.addView(p2pBtn, p2pParams)
         card.addView(trackpadBtn, padParams)
@@ -244,12 +263,46 @@ class OutHostActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        lanScanner?.close()
+        lanScanner = LanDiscovery.Scanner { peers ->
+            handler.post { renderDiscoveredPeers(peers) }
+        }.also { it.start() }
         handler.post(pollTask)
     }
 
     override fun onPause() {
+        lanScanner?.close()
+        lanScanner = null
         handler.removeCallbacks(pollTask)
         super.onPause()
+    }
+
+    private fun renderDiscoveredPeers(peers: List<LanDiscovery.Peer>) {
+        discoveryContainer.removeAllViews()
+        if (peers.isEmpty()) {
+            val emptyHint = TextView(this).apply {
+                text = "同 WiFi/热点打开「无线串流显示」后，将自动出现在此处"
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#6E7B8B"))
+                setPadding(0, 0, 0, px(4))
+            }
+            discoveryContainer.addView(emptyHint)
+            return
+        }
+        for (p in peers) {
+            val tagMode = if (p.width >= 3840) "3D" else "2D"
+            val glassesState = if (p.glassesConnected) "已插眼镜" else "未插眼镜"
+            val btn = makeButton("发现设备：${p.name} (${p.ip}) · $tagMode · $glassesState · 点此直连", "#1F2A38").apply {
+                textSize = 12f
+                setOnClickListener {
+                    hostInput.setText(p.ip)
+                    beginStartFlow()
+                }
+            }
+            discoveryContainer.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = px(6)
+            })
+        }
     }
 
     private fun selectedResMode(): StreamOut.ResolutionMode {
@@ -379,11 +432,15 @@ class OutHostActivity : Activity() {
             lastAppliedP2pHost = st.p2pHost
             hostInput.setText(st.p2pHost)
         }
+        if (st.p2pNeedsAudioConfirm && st.p2pHost.isNotEmpty() && st.p2pHost != lastAudioPromptedP2pHost && !st.running) {
+            lastAudioPromptedP2pHost = st.p2pHost
+            hostInput.setText(st.p2pHost)
+            beginStartFlow()
+        }
         val s = st.stats
         liveStatsView.text = if (s.connected) {
             "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()} ${s.fps}fps | " +
-                "${"%.1f".format(s.bitrateMbps)} Mbps | IMU ${s.imuPackets} | " +
-                "FEC ${if (s.fecOn) "开" else "关"} | 音频 ${if (s.audioOn) "开" else "关"}"
+                "${"%.1f".format(s.bitrateMbps)}Mbps | RTT ${"%.1f".format(s.rttMs)}ms | IMU ${s.imuHz}Hz | 丢包 ${s.lostPackets}"
         } else if (st.running) {
             "正在连接 ${st.host}…（后台重连中）"
         } else if (st.p2pState.isNotEmpty()) {

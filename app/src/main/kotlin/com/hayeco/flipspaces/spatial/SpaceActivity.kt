@@ -239,13 +239,29 @@ class SpaceActivity : Activity() {
             Log.w(MODE_TAG, "stream display $streamId went away")
             return
         }
-        if (presentation == null) {
-            // The GL view may already be the window's content (a plain start before the host's
-            // start reached this singleTask activity): detach it, then move it into the Presentation.
-            if (::view.isInitialized) setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
-            presentation = SpacePresentation(this, target, View(this).apply { setBackgroundColor(Color.BLACK) })
-            presentation!!.show()
-            main.post { presentation?.showSpace(view) }
+        if (presentation != null && presentationDisplayId == streamId) {
+            return
+        }
+        if (presentation != null) {
+            if (::view.isInitialized) (view.parent as? android.view.ViewGroup)?.removeView(view)
+            runCatching { presentation?.dismiss() }
+            presentation = null
+            presentationDisplayId = -1
+        }
+        openedOn = streamId
+        if (::view.isInitialized) {
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
+        }
+        presentation = SpacePresentation(this, target, View(this).apply { setBackgroundColor(Color.BLACK) })
+        presentationDisplayId = streamId
+        presentation!!.show()
+        main.post {
+            if (isFinishing || isDestroyed || presentationDisplayId != streamId) return@post
+            if (::view.isInitialized) {
+                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                presentation?.showSpace(view)
+            }
         }
         Log.i(MODE_TAG, "Space presented on the stream display $streamId")
     }
@@ -365,6 +381,7 @@ class SpaceActivity : Activity() {
 
     /** The Presentation the Space is drawn in when its window stays freeform; null while in the window. */
     private var presentation: SpacePresentation? = null
+    private var presentationDisplayId: Int = -1
 
     /** The task hold has answered, or the panel service was not there to try. */
     private var holdSettled = false
@@ -827,6 +844,7 @@ class SpaceActivity : Activity() {
         view.visibility = View.INVISIBLE
         presentation?.let { runCatching { it.dismiss() } }
         presentation = null
+        presentationDisplayId = -1
         window.setWindowAnimations(0)
         window.attributes = window.attributes.apply { alpha = 0f }
         // Android stops the Space only after it is gone; the trackpad's line follows at once.
@@ -1623,6 +1641,7 @@ class SpaceActivity : Activity() {
         main.removeCallbacksAndMessages(null)
         presentation?.let { runCatching { it.dismiss() } }
         presentation = null
+        presentationDisplayId = -1
         runCatching { getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displays) }
         if (current?.get() === this) current = null
         // 0.5.21: the Space ends: scene mode 0 back to the glasses at once if it was changed.

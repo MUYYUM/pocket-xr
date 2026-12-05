@@ -121,6 +121,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             it.copy(
                 running = true,
                 host = host,
+                p2pNeedsAudioConfirm = false,
                 stats = StreamOut.Stats(connected = false, fecOn = enableFec, audioOn = projection != null),
             )
         }
@@ -145,15 +146,27 @@ class StreamOutService : Service(), StreamOut.Listener {
         p2pLink = link
         link.setListener(object : P2pLink.Listener {
             override fun onReady(host: String) {
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_HOST, host).apply()
-                _state.update { it.copy(p2pHost = host, p2pState = "P2P 就绪：$host") }
-                appendLog("P2P ready: GO=$host")
-                if (streamOut == null) {
-                    val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                    val hevc = prefs.getBoolean(KEY_HEVC, true)
-                    val fec = prefs.getBoolean(KEY_FEC, true)
-                    val res = StreamOut.ResolutionMode.fromKey(prefs.getString(KEY_RES_MODE, null))
-                    startStreamInternal(host, hevc, res, fec, null)
+                val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                prefs.edit().putString(KEY_HOST, host).apply()
+                val wantAudio = prefs.getBoolean(KEY_AUDIO, false)
+                if (wantAudio) {
+                    _state.update {
+                        it.copy(
+                            p2pHost = host,
+                            p2pNeedsAudioConfirm = true,
+                            p2pState = "P2P 就绪 ($host)，已启用音频，待授权内录…",
+                        )
+                    }
+                    appendLog("P2P ready: GO=$host (已勾选音频，需前台弹窗授权)")
+                } else {
+                    _state.update { it.copy(p2pHost = host, p2pNeedsAudioConfirm = false, p2pState = "P2P 就绪：$host") }
+                    appendLog("P2P ready: GO=$host")
+                    if (streamOut == null) {
+                        val hevc = prefs.getBoolean(KEY_HEVC, true)
+                        val fec = prefs.getBoolean(KEY_FEC, true)
+                        val res = StreamOut.ResolutionMode.fromKey(prefs.getString(KEY_RES_MODE, null))
+                        startStreamInternal(host, hevc, res, fec, null)
+                    }
                 }
             }
 
@@ -179,6 +192,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             it.copy(
                 running = false,
                 p2pState = "",
+                p2pNeedsAudioConfirm = false,
                 stats = StreamOut.Stats(connected = false),
             )
         }
@@ -273,6 +287,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         val running: Boolean = false,
         val host: String = "",
         val p2pHost: String = "",
+        val p2pNeedsAudioConfirm: Boolean = false,
         val p2pState: String = "",
         val stats: StreamOut.Stats = StreamOut.Stats(connected = false),
         val logs: List<String> = listOf("状态：未连接"),

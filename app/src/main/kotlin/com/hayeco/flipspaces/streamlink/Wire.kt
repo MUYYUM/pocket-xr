@@ -11,7 +11,7 @@ import java.nio.ByteOrder
  *
  * UDP 包头（11 字节，小端）：
  *   magic  2B  0x5847 ("GX")
- *   type   1B  1=VIDEO 分片 2=IMU 3=FEEDBACK 4=IDR 请求 5=CLOCK 6=AUDIO 7=VIDEO_FEC
+ *   type   1B  1=VIDEO 分片 2=IMU 3=FEEDBACK 4=IDR 请求 5=CLOCK 6=AUDIO 7=VIDEO_FEC 8=CTRL
  *   seq    4B  包序号（丢包统计）
  *   len    2B  载荷长度
  *   flags  1B  bit0=关键帧（VIDEO）
@@ -26,6 +26,10 @@ object Wire {
     const val TYPE_CLOCK = 5
     const val TYPE_AUDIO = 6
     const val TYPE_VIDEO_FEC = 7
+    const val TYPE_CTRL = 8
+
+    const val CTRL_RECENTER = 1
+    const val CTRL_RENEGOTIATE = 2
 
     const val HEADER = 11
     const val MAX_FRAGMENT = 1200          // 一个 UDP 分片的载荷上限（留头空间）
@@ -34,6 +38,7 @@ object Wire {
 
     const val PORT_CONTROL = 9943          // 控制面 TCP（与 ALVR 默认同端口，便于记忆）
     const val PORT_STREAM = 9944           // 流面 UDP
+    const val PORT_DISCOVERY = 9945        // 局域网 UDP 自动发现端口
 
     /** 视频分片载荷：frame_id(4) + frag(2) + frags(2) + pts(4) + data */
     const val VIDEO_TAIL = 12
@@ -150,4 +155,10 @@ object Wire {
         b.putShort(lostFragments.toShort())
         return b.array()
     }
+
+    /** CTRL 控制载荷：cmd(1)。 */
+    fun ctrlPayload(cmd: Int): ByteArray = byteArrayOf(cmd.toByte())
+
+    fun parseCtrl(payload: ByteArray): Int =
+        if (payload.isNotEmpty()) payload[0].toInt() and 0xFF else 0
 }

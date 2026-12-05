@@ -48,4 +48,17 @@ class DepthAudit1664Test {
         // Default strength is balanced 5 (2.2%) for POM + adaptive convergence
         assertEquals(5, Depth3d.DEFAULT_STRENGTH)
     }
+
+    @Test
+    fun letterboxAwareConvergenceIgnoresTopAndBottomCinemaBars() {
+        val w = 40
+        val h = 40
+        // Top 15% and bottom 15% rows are pure black letterbox (0); center active frame is bright mid-near (140).
+        val letterboxed = ByteArray(w * h) { idx ->
+            val y = idx / w
+            if (y < 6 || y >= 34) 0 else 140.toByte()
+        }
+        val conv = PanelDepth.estimateConvergence(letterboxed, w, h)
+        assertEquals(140f / 255f, conv, 0.01f)
+    }
 }

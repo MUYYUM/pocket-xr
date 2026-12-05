@@ -133,6 +133,33 @@ internal class PanelDepth(private val context: Context) {
             }
             return 0.5f
         }
+
+        /** 排除上下 12% 影院黑边与左右 6% 边缘的自适应 p55 收敛面。 */
+        internal fun estimateConvergence(depth8: ByteArray, w: Int, h: Int): Float {
+            if (w < 16 || h < 16 || w * h != depth8.size) return estimateConvergence(depth8)
+            val y0 = (h * 12) / 100
+            val y1 = (h * 88) / 100
+            val x0 = (w * 6) / 100
+            val x1 = (w * 94) / 100
+            if (y1 <= y0 || x1 <= x0) return estimateConvergence(depth8)
+            val hist = IntArray(256)
+            var count = 0
+            for (y in y0 until y1) {
+                val row = y * w
+                for (x in x0 until x1) {
+                    hist[depth8[row + x].toInt() and 0xFF]++
+                    count++
+                }
+            }
+            if (count <= 0) return 0.5f
+            val target = (count * 55) / 100
+            var acc = 0
+            for (v in 0..255) {
+                acc += hist[v]
+                if (acc > target) return (v / 255f).coerceIn(0.35f, 0.62f)
+            }
+            return 0.5f
+        }
     }
 
     /**
@@ -931,7 +958,7 @@ internal class PanelDepth(private val context: Context) {
                     // 1.6.20: a map that differs from the last one this much is a cut: the shader then eases it in faster.
                     val prev = latest
                     val cut = prev != null && prev.panelId == req.panelId && isSceneCut(map, prev.data)
-                    val targetConv = estimateConvergence(map)
+                    val targetConv = estimateConvergence(map, mapW, mapH)
                     if (!convInit || prev == null || prev.panelId != req.panelId || cut) {
                         convEma = targetConv
                         convInit = true

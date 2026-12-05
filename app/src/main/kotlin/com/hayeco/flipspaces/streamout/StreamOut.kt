@@ -9,12 +9,15 @@ import android.media.projection.MediaProjection
 import com.hayeco.flipspaces.platform.AppLauncher
 import com.hayeco.flipspaces.spatial.HeadTracker
 import com.hayeco.flipspaces.spatial.SpaceActivity
+import com.hayeco.flipspaces.spatial.SpaceCommand
+import com.hayeco.flipspaces.spatial.SpaceSession
 import com.hayeco.flipspaces.streamlink.LinkSession
 import com.hayeco.flipspaces.streamlink.Wire
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 
@@ -57,6 +60,9 @@ class StreamOut(
         val fps: Int = 0,
         val bitrateMbps: Float = 0f,
         val imuPackets: Long = 0L,
+        val imuHz: Int = 0,
+        val rttMs: Float = 0f,
+        val lostPackets: Int = 0,
         val audioOn: Boolean = false,
         val fecOn: Boolean = false,
     )
@@ -85,7 +91,10 @@ class StreamOut(
     @Volatile private var lastBitrateDownMs = 0L
     @Volatile private var lastBitrateUpMs = 0L
     @Volatile private var lastLossMs = 0L
+    @Volatile private var fastReconnect = false
+    @Volatile private var liveRttMs = 0f
     private var lastReportedStatsMs = 0L
+    private var prevImuCount = 0L
 
     var listener: Listener? = null
 
@@ -107,7 +116,7 @@ class StreamOut(
                 listener?.onText("等待重连 (#$attempt: $msg)...")
                 listener?.onStats(Stats(connected = false, fecOn = enableFec))
                 try {
-                    Thread.sleep(RECONNECT_DELAY_MS)
+                    Thread.sleep(if (fastReconnect) FAST_RECONNECT_DELAY_MS else RECONNECT_DELAY_MS)
                 } catch (_: InterruptedException) {
                     break
                 }
@@ -119,9 +128,19 @@ class StreamOut(
     }
 
     private fun runSession() {
-        val wantCodec = if (preferHevc) LinkSession.CODEC_HEVC else LinkSession.CODEC_AVC
+        fastReconnect = false
+        liveRttMs = 0f
+        prevImuCount = 0L
         val wantAudio = mediaProjection != null
         val (reqW, reqH) = requestedSize()
+        val probeW = if (reqW > 0) reqW else width
+        val probeH = if (reqH > 0) reqH else height
+        val wantCodec = if (preferHevc && EncoderOut.supportsMime(MediaFormat.MIMETYPE_VIDEO_HEVC, probeW, probeH)) {
+            LinkSession.CODEC_HEVC
+        } else {
+            if (preferHevc) listener?.onText("硬件不支持 ${probeW}x${probeH} HEVC，握手提前回退 AVC")
+            LinkSession.CODEC_AVC
+        }
         val s = LinkSession(
             name = "OnePlus 11 (Pocket XR)",
             pairCode = pairCode,
@@ -224,7 +243,7 @@ class StreamOut(
     private fun requestedSize(): Pair<Int, Int> = when (resolutionMode) {
         ResolutionMode.SBS_3D -> 3840 to 1080
         ResolutionMode.FLAT_2D -> 1920 to 1080
-        ResolutionMode.AUTO -> width to height
+        ResolutionMode.AUTO -> 0 to 0
     }
 
     private fun resolveTargetSize(s: LinkSession): Pair<Int, Int> = when (resolutionMode) {
@@ -244,10 +263,17 @@ class StreamOut(
         val buf = ByteArray(4096)
         val packet = DatagramPacket(buf, buf.size)
         var lastPacketMs = System.currentTimeMillis()
+        var lastClockPingMs = 0L
         lastReportedStatsMs = System.currentTimeMillis()
         encodedFrames.set(0)
+        lostSince = 0
 
         while (!closed) {
+            val nowPre = System.currentTimeMillis()
+            if (nowPre - lastClockPingMs >= CLOCK_PING_MS) {
+                lastClockPingMs = nowPre
+                sendClockPing(sock)
+            }
             try {
                 sock.receive(packet)
                 lastPacketMs = System.currentTimeMillis()
@@ -276,10 +302,39 @@ class StreamOut(
                     }
                     Wire.TYPE_IDR -> encoder?.requestIdr()
                     Wire.TYPE_IMU -> imuSource?.feed(p.payload)
+                    Wire.TYPE_CLOCK -> {
+                        if (p.payload.size >= 8) {
+                            val t1 = ByteBuffer.wrap(p.payload, 0, 8).order(ByteOrder.LITTLE_ENDIAN).long
+                            if (t1 > 0L) {
+                                liveRttMs = ((System.nanoTime() - t1) / 1e6f).coerceIn(0f, 999f)
+                            }
+                        }
+                    }
+                    Wire.TYPE_CTRL -> {
+                        when (Wire.parseCtrl(p.payload)) {
+                            Wire.CTRL_RECENTER -> {
+                                SpaceSession.send(SpaceCommand.Recentre)
+                                listener?.onText("眼镜端请求回正视角")
+                            }
+                            Wire.CTRL_RENEGOTIATE -> {
+                                fastReconnect = true
+                                listener?.onText("显示端切换分辨率，正在快速重协商…")
+                                return
+                            }
+                        }
+                    }
                 }
             }
             maybeReportStats(s, outW, outH, audioActive, now)
         }
+    }
+
+    private fun sendClockPing(sock: DatagramSocket) {
+        val addr = peer ?: return
+        val req = ByteArray(8)
+        ByteBuffer.wrap(req).order(ByteOrder.LITTLE_ENDIAN).putLong(System.nanoTime())
+        val pkt = Wire.packet(Wire.TYPE_CLOCK, 0, false, req)
+        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, Wire.PORT_STREAM)) }
     }
 
     private fun maybeReportStats(s: LinkSession, outW: Int, outH: Int, audioActive: Boolean, now: Long) {
@@ -289,6 +344,9 @@ class StreamOut(
         val curFps = ((frames * 1000L) / elapsed).toInt()
         lastReportedStatsMs = now
         val imuCount = imuSource?.counts?.reports ?: 0L
+        val imuDelta = (imuCount - prevImuCount).coerceAtLeast(0L)
+        prevImuCount = imuCount
+        val imuHz = ((imuDelta * 1000L) / elapsed).toInt()
         listener?.onStats(
             Stats(
                 connected = true,
@@ -299,6 +357,9 @@ class StreamOut(
                 fps = curFps,
                 bitrateMbps = bitrate / 1_000_000f,
                 imuPackets = imuCount,
+                imuHz = imuHz,
+                rttMs = liveRttMs,
+                lostPackets = lostSince,
                 audioOn = audioActive,
                 fecOn = enableFec,
             ),
@@ -434,6 +495,8 @@ class StreamOut(
         private const val BITRATE_DOWN_COOLDOWN_MS = 600L
         private const val BITRATE_UP_COOLDOWN_MS = 2_000L
         private const val PEER_IDLE_TIMEOUT_MS = 8_000L
+        private const val CLOCK_PING_MS = 2_000L
         private const val RECONNECT_DELAY_MS = 2_500L
+        private const val FAST_RECONNECT_DELAY_MS = 400L
     }
 }

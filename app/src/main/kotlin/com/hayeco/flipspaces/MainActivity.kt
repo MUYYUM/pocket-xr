@@ -75,6 +75,12 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
+        // 1.6.67: while Edge S Pro's stream display controller is active, USB plug-in only wakes HeadTracker and must not pop MainActivity over it.
+        if (GlassesAutoOpen.streamDisplayActive && intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            com.hayeco.flipspaces.spatial.HeadTracker.kick("glasses USB attached during stream display")
+            finish()
+            return
+        }
         // Unreleased (Mike's Aura puck, 29 Nov 2026): plugging the glasses into the puck sent their USB attach here, and
         // this phone screen opened saying "Plug in your glasses to begin" with Open trackpad. On Android XR the system
         // owns the glasses: the attach opens nothing.

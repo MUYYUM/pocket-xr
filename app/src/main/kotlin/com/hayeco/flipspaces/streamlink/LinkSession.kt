@@ -124,13 +124,19 @@ class LinkSession(
                 negotiatedCodec = if (preferredCodec == CODEC_HEVC && peerCodec == CODEC_HEVC) CODEC_HEVC else CODEC_AVC
                 val peerAudio = j.optBoolean("audio", false)
                 negotiatedAudio = preferAudio && peerAudio
+                val reqW = j.optInt("w", 0)
+                val reqH = j.optInt("h", 0)
+                val finalW = if (reqW in 640..7680 && reqH in 360..4320) reqW else width
+                val finalH = if (reqW in 640..7680 && reqH in 360..4320) reqH else height
+                peerWidth = finalW
+                peerHeight = finalH
                 send(
                     out,
                     JSONObject()
                         .put("ok", true)
                         .put("name", name)
-                        .put("w", width)
-                        .put("h", height)
+                        .put("w", finalW)
+                        .put("h", finalH)
                         .put("fps", fps)
                         .put("codec", negotiatedCodec)
                         .put("audio", negotiatedAudio)

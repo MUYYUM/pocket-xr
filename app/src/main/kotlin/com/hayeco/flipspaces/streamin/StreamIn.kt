@@ -38,7 +38,9 @@ class StreamIn(
         val codec: String = "",
         val fps: Int = 0,
         val fecRecovered: Int = 0,
+        val lostFrames: Int = 0,
         val imuSent: Long = 0L,
+        val imuHz: Int = 0,
         val audioOn: Boolean = false,
     )
 
@@ -75,7 +77,10 @@ class StreamIn(
     private var lastStatsMs = 0L
     private val decodedFrames = AtomicInteger(0)
     private val fecRecoveredTotal = AtomicInteger(0)
+    private val lostTotal = AtomicInteger(0)
     private val imuSentTotal = AtomicLong(0L)
+    private var prevImuSent = 0L
+    @Volatile private var forceReconnect = false
 
     var listener: Listener? = null
 
@@ -103,6 +108,36 @@ class StreamIn(
                 requestIdr()
             }
         }
+    }
+
+    /** 通知主机端（一加 11）按新的眼镜 2D/3D 分辨率快速重协商。 */
+    fun requestResolutionSync(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        targetWidth = width
+        targetHeight = height
+        if (!linkedSession || (streamWidth == width && streamHeight == height)) return
+        Thread({
+            sendCtrlBlocking(Wire.CTRL_RENEGOTIATE)
+            forceReconnect = true
+            runCatching { socket?.close() }
+        }, "stream-in-reneg").start()
+    }
+
+    /** 请求主机端空间回正视角。 */
+    fun sendRecenter(): Boolean {
+        if (!linkedSession || peer == null) return false
+        Thread({
+            sendCtrlBlocking(Wire.CTRL_RECENTER)
+        }, "stream-in-recenter").start()
+        return true
+    }
+
+    private fun sendCtrlBlocking(cmd: Int) {
+        val sock = socket ?: return
+        val addr = peer ?: return
+        val port = peerPort
+        val pkt = Wire.packet(Wire.TYPE_CTRL, 0, false, Wire.ctrlPayload(cmd))
+        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, port)) }
     }
 
     fun start() {
@@ -148,8 +183,11 @@ class StreamIn(
                     peerPort = Wire.PORT_STREAM
                     assembler.reset()
                     seenKey = false
+                    forceReconnect = false
                     decodedFrames.set(0)
                     fecRecoveredTotal.set(0)
+                    lostTotal.set(0)
+                    prevImuSent = imuSentTotal.get()
 
                     val mime = LinkSession.mimeOf(s.negotiatedCodec)
                     activeMime = mime
@@ -227,11 +265,11 @@ class StreamIn(
         var lastVideoMs = 0L
         lastStatsMs = System.currentTimeMillis()
 
-        while (!closed) {
+        while (!closed && !forceReconnect) {
             try {
                 sock.receive(packet)
             } catch (_: Exception) {
-                if (closed) break
+                if (closed || forceReconnect) break
                 val now = System.currentTimeMillis()
                 maybeReportStats(peerName, audioActive, now)
                 if (gotVideo && now - lastVideoMs > IDLE_RECONNECT_MS) {
@@ -257,6 +295,7 @@ class StreamIn(
                         if (rec > 0) fecRecoveredTotal.addAndGet(rec)
                         val lost = assembler.takeLost()
                         if (lost > 0) {
+                            lostTotal.addAndGet(lost)
                             seenKey = false
                             requestIdr()
                             feedback(0, lost)
@@ -299,6 +338,10 @@ class StreamIn(
         val frames = decodedFrames.getAndSet(0)
         val curFps = ((frames * 1000L) / elapsed).toInt()
         lastStatsMs = now
+        val sentNow = imuSentTotal.get()
+        val imuDelta = (sentNow - prevImuSent).coerceAtLeast(0L)
+        prevImuSent = sentNow
+        val imuHz = ((imuDelta * 1000L) / elapsed).toInt()
         listener?.onStats(
             Stats(
                 linked = true,
@@ -308,7 +351,9 @@ class StreamIn(
                 codec = activeCodecName,
                 fps = curFps,
                 fecRecovered = fecRecoveredTotal.get(),
-                imuSent = imuSentTotal.get(),
+                lostFrames = lostTotal.get(),
+                imuSent = sentNow,
+                imuHz = imuHz,
                 audioOn = audioActive,
             ),
         )

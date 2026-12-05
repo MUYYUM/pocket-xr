@@ -1,6 +1,7 @@
 package com.hayeco.flipspaces.streamout
 
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Bundle
 import android.os.Handler
@@ -184,6 +185,19 @@ class EncoderOut(
     companion object {
         @Volatile var debugFile: java.io.File? = null
         private const val TAG = "StreamEncoder"
+
+        /** 握手前预检硬件编码器是否支持目标 MIME 与分辨率，避免静默回退 AVC 后接收端仍按 HEVC 解码黑屏。 */
+        fun supportsMime(mime: String, width: Int, height: Int): Boolean {
+            return runCatching {
+                val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                infos.any { info ->
+                    info.isEncoder && info.supportedTypes.any { t ->
+                        t.equals(mime, ignoreCase = true) &&
+                            (runCatching { info.getCapabilitiesForType(t)?.videoCapabilities?.isSizeSupported(width, height) == true }.getOrElse { true })
+                    }
+                }
+            }.getOrElse { true }
+        }
     }
 
     fun close() {
