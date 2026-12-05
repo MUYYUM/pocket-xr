@@ -15,15 +15,15 @@ import com.hayeco.flipspaces.streamlink.StreamOpus
 import com.hayeco.flipspaces.streamlink.Wire
 
 /**
- * 1.6.66 / 1.7.0: 一加 11（计算端）的低延迟系统音频采集器。
- * - 优先使用 48kHz 10ms 立体声 Opus 96kbps + In-Band FEC（节省 94% 带宽），不可用或对端不兼容时回退 5ms 裸 PCM；
- * - 跟随整个 [StreamOut] 会话保活，断线重连/切分辨率期间不断开内录（仅暂停 [sendingEnabled]），符合 Android 14+ 限制；
- * - 注册 [MediaProjection.Callback]，当系统收回授权时安全停止采集。
+ * 1.6.66 / 1.7.1: 一加 11（计算端）的低延迟系统音频采集器。
+ * - 优先使用 48kHz 10ms 立体声 CELT Opus + RFC 2198 RED 带内上一帧冗余（兼顾 2.5ms 极低编码延迟与单包丢包真无损恢复）；
+ * - 不可用或对端不兼容时回退 5ms 裸 PCM；
+ * - 跟随整个 [StreamOut] 会话保活，注册 [MediaProjection.Callback] 在系统收回授权时安全关闭。
  */
 class AudioOut(
     private val projection: MediaProjection,
     private val useOpus: Boolean = false,
-    private val onAudio: (data: ByteArray, length: Int, ptsMs: Long, isOpus: Boolean) -> Unit,
+    private val onAudio: (data: ByteArray, length: Int, ptsMs: Long, audioMode: Int) -> Unit,
     private val onError: (String) -> Unit = {},
 ) {
     @Volatile private var closed = false
@@ -117,7 +117,10 @@ class AudioOut(
         worker = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val buf = ByteArray(chunkBytes)
-            val opusOut = if (enc != null) ByteArray(MAX_OPUS_BYTES) else ByteArray(0)
+            val curOpus = if (enc != null) ByteArray(MAX_OPUS_BYTES) else ByteArray(0)
+            val prevOpus = if (enc != null) ByteArray(MAX_OPUS_BYTES) else ByteArray(0)
+            val redOut = if (enc != null) ByteArray(2 + MAX_OPUS_BYTES * 2) else ByteArray(0)
+            var prevLen = 0
             while (!closed) {
                 val n = readFullyBlocking(rec, buf, chunkBytes)
                 if (closed) break
@@ -125,12 +128,22 @@ class AudioOut(
                     if (sendingEnabled) {
                         val pts = System.nanoTime() / 1_000_000L
                         if (enc != null && n == chunkBytes) {
-                            val encodedLen = enc.encode(buf, 0, Wire.AUDIO_OPUS_FRAME_SAMPLES, opusOut)
+                            val encodedLen = enc.encode(buf, 0, Wire.AUDIO_OPUS_FRAME_SAMPLES, curOpus)
                             if (encodedLen > 0) {
-                                runCatching { onAudio(opusOut, encodedLen, pts, true) }
+                                // RFC 2198 RED: [curLen(2B)] + [curOpus] + [prevOpus]
+                                redOut[0] = (encodedLen and 0xFF).toByte()
+                                redOut[1] = ((encodedLen ushr 8) and 0xFF).toByte()
+                                System.arraycopy(curOpus, 0, redOut, 2, encodedLen)
+                                val redTotal = 2 + encodedLen + prevLen
+                                if (prevLen > 0) {
+                                    System.arraycopy(prevOpus, 0, redOut, 2 + encodedLen, prevLen)
+                                }
+                                runCatching { onAudio(redOut, redTotal, pts, Wire.AUDIO_FLAG_OPUS_RED) }
+                                System.arraycopy(curOpus, 0, prevOpus, 0, encodedLen)
+                                prevLen = encodedLen
                             }
                         } else if (enc == null) {
-                            runCatching { onAudio(buf, n, pts, false) }
+                            runCatching { onAudio(buf, n, pts, 0) }
                         }
                     }
                 } else if (n < 0) {
@@ -140,7 +153,7 @@ class AudioOut(
             }
         }, "stream-audio-out").apply { start() }
 
-        Log.i(TAG, "AudioOut started (${Wire.AUDIO_SAMPLE_RATE}Hz stereo, ${if (activeOpus) "Opus 96k FEC" else "PCM ${chunkBytes}B"})")
+        Log.i(TAG, "AudioOut started (${Wire.AUDIO_SAMPLE_RATE}Hz stereo, ${if (activeOpus) "Opus 96k RED" else "PCM ${chunkBytes}B"})")
         return true
     }
 
@@ -174,6 +187,6 @@ class AudioOut(
 
     companion object {
         private const val TAG = "StreamAudioOut"
-        private const val MAX_OPUS_BYTES = 1276
+        private const val MAX_OPUS_BYTES = 800
     }
 }

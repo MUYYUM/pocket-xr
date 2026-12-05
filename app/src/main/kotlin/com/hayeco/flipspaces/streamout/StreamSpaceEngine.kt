@@ -7,6 +7,8 @@ import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLExt
 import android.opengl.EGLSurface
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.util.Log
@@ -30,10 +32,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.LockSupport
 
 /**
- * 1.7.0: 无头 EGL3 空间渲染直出引擎。
+ * 1.7.0 / 1.7.1: 无头 EGL3 空间渲染直出引擎。
  * - 直接在独立高优 GL 线程把 [SpaceRenderer] 渲染进 [EncoderOut.inputSurface]；
- * - 彻底跳过 Android `VirtualDisplay`（60Hz 天花板）、`SpacePresentation` 与 SurfaceFlinger 额外合成周期，
- *   真正解锁 60 / 90 / 120 fps 精准帧控并绕过 ColorOS `launchDisplayId` 限制。
+ * - 所有 [PanelHost.connect] / [PanelHost.disconnect] 与残留 [SpaceActivity] 清理均收敛到主线程串行，
+ *   防止跨线程调 Shizuku 或旧 Activity `onDestroy()` 倒序覆盖 `SpaceSession.active`；
+ * - 支持按实时无线 RTT 动态更新 `wirelessExtraDelayMs` 补偿头动预测延迟。
  */
 class StreamSpaceEngine(
     private val appContext: Context,
@@ -43,7 +46,10 @@ class StreamSpaceEngine(
     private val targetFps: Int,
     private val onLog: (String) -> Unit = {},
 ) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var closed = false
+    @Volatile private var rendererRef: SpaceRenderer? = null
+    @Volatile private var pendingWirelessExtraDelayMs = 18f
     private val startLatch = CountDownLatch(1)
     private var initError: Throwable? = null
     private var worker: Thread? = null
@@ -60,6 +66,24 @@ class StreamSpaceEngine(
         return true
     }
 
+    /** 实时更新无线串流 RTT + 编解码头动预测延迟补偿（ms）。 */
+    fun setWirelessExtraDelayMs(ms: Float) {
+        val clamped = ms.coerceIn(0f, 60f)
+        pendingWirelessExtraDelayMs = clamped
+        rendererRef?.wirelessExtraDelayMs = clamped
+    }
+
+    private fun closeStaleSpaceActivityOnMain() {
+        SpaceActivity.streamVirtualDisplayId = -1
+        if (SpaceActivity.alive() == null) return
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            runCatching { SpaceActivity.alive()?.finish() }
+            latch.countDown()
+        }
+        runCatching { latch.await(400, TimeUnit.MILLISECONDS) }
+    }
+
     private fun runGlLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
         var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -69,9 +93,7 @@ class StreamSpaceEngine(
         var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
 
         try {
-            // 关闭可能残留的手机端 SpaceActivity，防止双空间同时争夺 PanelHost
-            SpaceActivity.streamVirtualDisplayId = -1
-            runCatching { SpaceActivity.alive()?.finish() }
+            closeStaleSpaceActivityOnMain()
 
             eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
             require(eglDisplay !== EGL14.EGL_NO_DISPLAY) { "eglGetDisplay failed" }
@@ -101,6 +123,7 @@ class StreamSpaceEngine(
                 setRefreshRate(fps.toFloat())
                 setDisplayTiming(periodNs, 0L, 0L, height, width)
                 setGlasses(store.glasses)
+                wirelessExtraDelayMs = pendingWirelessExtraDelayMs
                 val wantedView = if (width >= 3840) GlassesView.SBS_3D else GlassesView.FLAT_2D
                 val plan = ViewModeChoice.plan(
                     wantedView,
@@ -112,13 +135,18 @@ class StreamSpaceEngine(
                 setViewPlan(plan)
             }
             renderer = r
+            rendererRef = r
 
             r.onSurfaceCreated(null, null)
             r.onSurfaceChanged(null, width, height)
 
             HeadTracker.acquire(appContext)
-            PanelHost.connect(appContext)
-            SpaceSession.active = true
+            mainHandler.post {
+                if (!closed) {
+                    PanelHost.connect(appContext)
+                    SpaceSession.active = true
+                }
+            }
             loadLauncherAppsAsync()
 
             val pm = appContext.getSystemService(PowerManager::class.java)
@@ -161,15 +189,22 @@ class StreamSpaceEngine(
             startLatch.countDown()
             Log.w(TAG, "StreamSpaceEngine failed: ${t.message}", t)
         } finally {
+            rendererRef = null
             thermalListener?.let { tl ->
                 runCatching { appContext.getSystemService(PowerManager::class.java)?.removeThermalStatusListener(tl) }
             }
             runCatching { renderer?.endRecordsAtExit("wireless stream closed") }
             runCatching { renderer?.shutdown() }
             runCatching { HeadTracker.release() }
-            SpaceSession.active = false
-            SpaceSession.aim = null
-            SpaceSession.publish(SpaceSnapshot(running = false))
+            val disconnectLatch = CountDownLatch(1)
+            mainHandler.post {
+                runCatching { PanelHost.disconnect() }
+                SpaceSession.active = false
+                SpaceSession.aim = null
+                SpaceSession.publish(SpaceSnapshot(running = false))
+                disconnectLatch.countDown()
+            }
+            runCatching { disconnectLatch.await(400, TimeUnit.MILLISECONDS) }
             if (eglDisplay !== EGL14.EGL_NO_DISPLAY) {
                 runCatching {
                     EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)

@@ -4,14 +4,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * UDP 视频分片重组器（含组级 XOR 前向纠错）：
- * - 按 `maxEnd = max(frag * MAX_FRAGMENT + dataLen)` 精确截断帧长，避免尾部残留 0 字节；
- * - 校验分片总数与偏移上限，防止畸形包触发 OOM；
- * - 按分片位图去重，防止重复 UDP 包提前触发不完整帧解码；
- * - 支持 `TYPE_VIDEO_FEC`（每组最多 1 个丢包无感 XOR 恢复，含长度不等的尾片）；
- * - 统计丢片/跳帧与 FEC 恢复次数供上层触发 IDR 请求与拥塞反馈。
+ * UDP 视频分片重组器（零拷贝解析 + 交错 XOR / 原生 nanors Reed-Solomon 纠错）：
+ * - 通过 [pushRaw] 直接从收包缓冲区解析并拷贝进帧缓冲区，消除每包 `ByteArray` 堆分配；
+ * - 支持交错步长 XOR FEC（动态尾块兼容）与 [Wire.TYPE_VIDEO_RS] 多包任意丢包数学恢复；
+ * - 按 `maxEnd = max(frag * MAX_FRAGMENT + dataLen)` 精确截断帧长，防止越界与 OOM。
  */
-internal class FrameAssembler {
+internal class FrameAssembler(
+    private val rsSolver: (dataCount: Int, parityCount: Int, shardSize: Int, flatShards: ByteArray, marks: ByteArray) -> Boolean =
+        { d, p, s, f, m -> StreamRs.decode(d, p, s, f, m) },
+) {
 
     data class Frame(
         val id: Int,
@@ -28,6 +29,13 @@ internal class FrameAssembler {
         val data: ByteArray,
     )
 
+    private class RsGroup(
+        val blockStart: Int,
+        val dataCount: Int,
+        val parityCount: Int,
+        val shards: Array<ByteArray?> = arrayOfNulls(parityCount),
+    )
+
     private var curFrameId = -1
     private var curFrags = 0
     private var curGot = 0
@@ -38,38 +46,55 @@ internal class FrameAssembler {
     private var curKey = false
     private var curPts = 0L
     private val fecGroups = ArrayList<FecParity>()
+    private val rsGroups = ArrayList<RsGroup>()
+
+    // 可复用 RS 解码工作区，避免恢复时分配内存
+    private var rsFlatBuf = ByteArray((Wire.RS_DATA_MAX + Wire.RS_PARITY_MAX) * Wire.RS_SHARD_SIZE)
+    private var rsMarks = ByteArray(Wire.RS_DATA_MAX + Wire.RS_PARITY_MAX)
 
     private var lastFrameId = -1
     private var lostFragments = 0
     private var fecRecovered = 0
 
-    fun push(packet: Wire.Packet): Frame? {
-        if (packet.type == Wire.TYPE_VIDEO_FEC) return pushFec(packet)
-        if (packet.type != Wire.TYPE_VIDEO) return null
-        val payload = packet.payload
-        if (payload.size < Wire.VIDEO_TAIL) return null
+    fun push(packet: Wire.Packet): Frame? =
+        pushRaw(packet.type, packet.keyframe, packet.rsv, packet.payload, 0, packet.payload.size)
 
-        val bb = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
-        val id = bb.int
-        val frag = bb.short.toInt() and 0xFFFF
-        val frags = bb.short.toInt() and 0xFFFF
-        val pts = bb.int.toLong() and 0xFFFF_FFFFL
-        val dataLen = payload.size - Wire.VIDEO_TAIL
+    fun pushRaw(
+        type: Int,
+        keyframe: Boolean,
+        rsv: Int,
+        buf: ByteArray,
+        payloadOffset: Int,
+        payloadLen: Int,
+    ): Frame? = when (type) {
+        Wire.TYPE_VIDEO -> pushVideoRaw(keyframe, buf, payloadOffset, payloadLen)
+        Wire.TYPE_VIDEO_FEC -> pushFecRaw(keyframe, rsv, buf, payloadOffset, payloadLen)
+        Wire.TYPE_VIDEO_RS -> pushRsRaw(keyframe, buf, payloadOffset, payloadLen)
+        else -> null
+    }
+
+    private fun pushVideoRaw(keyframe: Boolean, buf: ByteArray, off: Int, len: Int): Frame? {
+        if (len < Wire.VIDEO_TAIL || off < 0 || off + len > buf.size) return null
+
+        val id = intLE(buf, off)
+        val frag = u16LE(buf, off + 4)
+        val frags = u16LE(buf, off + 6)
+        val pts = u32LE(buf, off + 8)
+        val dataLen = len - Wire.VIDEO_TAIL
 
         if (frags <= 0 || frags > MAX_FRAGS || frag >= frags || dataLen <= 0 || dataLen > Wire.MAX_FRAGMENT) {
             lostFragments++
             return null
         }
-        val offset = frag * Wire.MAX_FRAGMENT
-        if (offset + dataLen > Wire.MAX_FRAME) {
+        val dstOff = frag * Wire.MAX_FRAGMENT
+        if (dstOff + dataLen > Wire.MAX_FRAME) {
             lostFragments++
             return null
         }
 
-        if (!ensureActiveFrame(id, frags, pts, packet.keyframe)) {
+        if (!ensureActiveFrame(id, frags, pts, keyframe)) {
             return null
         }
-
         if (frags != curFrags || frag >= curSeen.size) {
             lostFragments++
             return null
@@ -78,32 +103,32 @@ internal class FrameAssembler {
             return null
         }
 
-        System.arraycopy(payload, Wire.VIDEO_TAIL, curData, offset, dataLen)
+        System.arraycopy(buf, off + Wire.VIDEO_TAIL, curData, dstOff, dataLen)
         curSeen[frag] = true
         curLens[frag] = dataLen
         curGot++
-        val end = offset + dataLen
+        val end = dstOff + dataLen
         if (end > curEnd) curEnd = end
-        if (packet.keyframe) curKey = true
+        if (keyframe) curKey = true
 
-        tryRecoverFec()
+        tryRecoverAll()
         return maybeFinishFrame()
     }
 
-    fun pushFec(packet: Wire.Packet): Frame? {
-        if (packet.type != Wire.TYPE_VIDEO_FEC) return null
-        val payload = packet.payload
-        if (payload.size < Wire.FEC_TAIL) return null
+    fun pushFec(packet: Wire.Packet): Frame? =
+        if (packet.type == Wire.TYPE_VIDEO_FEC) pushFecRaw(packet.keyframe, packet.rsv, packet.payload, 0, packet.payload.size) else null
 
-        val bb = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
-        val id = bb.int
-        val groupStart = bb.short.toInt() and 0xFFFF
-        val groupCount = bb.short.toInt() and 0xFFFF
-        val frags = bb.short.toInt() and 0xFFFF
-        val pts = bb.int.toLong() and 0xFFFF_FFFFL
-        val lenXor = bb.short.toInt() and 0xFFFF
-        val dataLen = payload.size - Wire.FEC_TAIL
-        val stride = if (packet.rsv in 1..8) packet.rsv else 1
+    private fun pushFecRaw(keyframe: Boolean, rsv: Int, buf: ByteArray, off: Int, len: Int): Frame? {
+        if (len < Wire.FEC_TAIL || off < 0 || off + len > buf.size) return null
+
+        val id = intLE(buf, off)
+        val groupStart = u16LE(buf, off + 4)
+        val groupCount = u16LE(buf, off + 6)
+        val frags = u16LE(buf, off + 8)
+        val pts = u32LE(buf, off + 10)
+        val lenXor = u16LE(buf, off + 14)
+        val dataLen = len - Wire.FEC_TAIL
+        val stride = if (rsv in 1..8) rsv else 1
 
         if (frags <= 0 || frags > MAX_FRAGS || groupCount < 2 || groupCount > Wire.FEC_GROUP ||
             groupStart + (groupCount - 1) * stride >= frags || dataLen <= 0 || dataLen > Wire.MAX_FRAGMENT
@@ -111,17 +136,57 @@ internal class FrameAssembler {
             return null
         }
 
-        if (!ensureActiveFrame(id, frags, pts, packet.keyframe)) {
-            return null
-        }
+        if (!ensureActiveFrame(id, frags, pts, keyframe)) return null
         if (frags != curFrags) return null
         if (fecGroups.any { it.groupStart == groupStart && it.stride == stride }) return null
 
-        val parity = payload.copyOfRange(Wire.FEC_TAIL, payload.size)
+        val parity = buf.copyOfRange(off + Wire.FEC_TAIL, off + len)
         fecGroups += FecParity(groupStart, groupCount, stride, lenXor, parity)
-        if (packet.keyframe) curKey = true
+        if (keyframe) curKey = true
 
-        tryRecoverFec()
+        tryRecoverAll()
+        return maybeFinishFrame()
+    }
+
+    private fun pushRsRaw(keyframe: Boolean, buf: ByteArray, off: Int, len: Int): Frame? {
+        if (len < Wire.RS_TAIL || off < 0 || off + len > buf.size) return null
+        val shardLen = len - Wire.RS_TAIL
+        if (shardLen != Wire.RS_SHARD_SIZE) return null
+
+        val id = intLE(buf, off)
+        val blockStart = u16LE(buf, off + 4)
+        val dataCount = u16LE(buf, off + 6)
+        val parityIdx = buf[off + 8].toInt() and 0xFF
+        val parityCount = buf[off + 9].toInt() and 0xFF
+        val frags = u16LE(buf, off + 10)
+        val pts = u32LE(buf, off + 12)
+
+        if (frags <= 0 || frags > MAX_FRAGS ||
+            dataCount !in 2..Wire.RS_DATA_MAX ||
+            parityCount !in 1..Wire.RS_PARITY_MAX ||
+            parityIdx >= parityCount ||
+            blockStart + dataCount > frags
+        ) {
+            return null
+        }
+
+        if (!ensureActiveFrame(id, frags, pts, keyframe)) return null
+        if (frags != curFrags) return null
+
+        var group = rsGroups.firstOrNull {
+            it.blockStart == blockStart && it.dataCount == dataCount && it.parityCount == parityCount
+        }
+        if (group == null) {
+            if (rsGroups.size >= 256) return null
+            group = RsGroup(blockStart, dataCount, parityCount)
+            rsGroups += group
+        }
+        if (group.shards[parityIdx] == null) {
+            group.shards[parityIdx] = buf.copyOfRange(off + Wire.RS_TAIL, off + len)
+        }
+        if (keyframe) curKey = true
+
+        tryRecoverAll()
         return maybeFinishFrame()
     }
 
@@ -145,6 +210,7 @@ internal class FrameAssembler {
         curKey = false
         curPts = 0L
         fecGroups.clear()
+        rsGroups.clear()
         lastFrameId = -1
         lostFragments = 0
         fecRecovered = 0
@@ -172,6 +238,85 @@ internal class FrameAssembler {
             startFrame(id, frags, pts, keyframe)
         }
         return true
+    }
+
+    private fun tryRecoverAll() {
+        if (curGot >= curFrags) return
+        if (rsGroups.isNotEmpty()) tryRecoverRs()
+        if (curGot < curFrags && fecGroups.isNotEmpty()) tryRecoverFec()
+    }
+
+    private fun tryRecoverRs() {
+        val shardSize = Wire.RS_SHARD_SIZE
+        for (g in rsGroups) {
+            if (curGot >= curFrags) return
+            val endFrag = g.blockStart + g.dataCount
+            if (endFrag > curSeen.size) continue
+
+            var missingData = 0
+            for (k in g.blockStart until endFrag) {
+                if (!curSeen[k]) missingData++
+            }
+            if (missingData == 0 || missingData > g.parityCount) continue
+
+            var availParity = 0
+            for (p in 0 until g.parityCount) {
+                if (g.shards[p] != null) availParity++
+            }
+            if (missingData > availParity) continue
+
+            val totalShards = g.dataCount + g.parityCount
+            val needBytes = totalShards * shardSize
+            if (rsFlatBuf.size < needBytes) rsFlatBuf = ByteArray(needBytes)
+            if (rsMarks.size < totalShards) rsMarks = ByteArray(totalShards)
+            val flat = rsFlatBuf
+            val marks = rsMarks
+
+            for (d in 0 until g.dataCount) {
+                val fragIdx = g.blockStart + d
+                val sOff = d * shardSize
+                if (curSeen[fragIdx]) {
+                    marks[d] = 0
+                    val fLen = curLens[fragIdx]
+                    flat[sOff] = (fLen and 0xFF).toByte()
+                    flat[sOff + 1] = ((fLen ushr 8) and 0xFF).toByte()
+                    java.util.Arrays.fill(flat, sOff + 2, sOff + shardSize, 0.toByte())
+                    System.arraycopy(curData, fragIdx * Wire.MAX_FRAGMENT, flat, sOff + 2, fLen)
+                } else {
+                    marks[d] = 1
+                }
+            }
+            for (p in 0 until g.parityCount) {
+                val sOff = (g.dataCount + p) * shardSize
+                val parity = g.shards[p]
+                if (parity != null) {
+                    marks[g.dataCount + p] = 0
+                    System.arraycopy(parity, 0, flat, sOff, shardSize)
+                } else {
+                    marks[g.dataCount + p] = 1
+                }
+            }
+
+            if (rsSolver(g.dataCount, g.parityCount, shardSize, flat, marks)) {
+                for (d in 0 until g.dataCount) {
+                    if (marks[d].toInt() == 0) continue
+                    val fragIdx = g.blockStart + d
+                    val sOff = d * shardSize
+                    val recLen = (flat[sOff].toInt() and 0xFF) or ((flat[sOff + 1].toInt() and 0xFF) shl 8)
+                    val dstOff = fragIdx * Wire.MAX_FRAGMENT
+                    if (recLen <= 0 || recLen > Wire.MAX_FRAGMENT || dstOff + recLen > Wire.MAX_FRAME) {
+                        continue
+                    }
+                    System.arraycopy(flat, sOff + 2, curData, dstOff, recLen)
+                    curSeen[fragIdx] = true
+                    curLens[fragIdx] = recLen
+                    curGot++
+                    val end = dstOff + recLen
+                    if (end > curEnd) curEnd = end
+                    fecRecovered++
+                }
+            }
+        }
     }
 
     private fun tryRecoverFec() {
@@ -232,6 +377,7 @@ internal class FrameAssembler {
         curGot = 0
         curFrags = 0
         fecGroups.clear()
+        rsGroups.clear()
         return Frame(id, out, curPts, curKey)
     }
 
@@ -243,11 +389,23 @@ internal class FrameAssembler {
         curKey = keyframe
         curPts = pts
         fecGroups.clear()
+        rsGroups.clear()
         val needed = frags * Wire.MAX_FRAGMENT
         if (curData.size < needed) curData = ByteArray(needed)
         curSeen = BooleanArray(frags)
         curLens = IntArray(frags)
     }
+
+    private fun intLE(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or
+            ((b[o + 1].toInt() and 0xFF) shl 8) or
+            ((b[o + 2].toInt() and 0xFF) shl 16) or
+            ((b[o + 3].toInt() and 0xFF) shl 24)
+
+    private fun u16LE(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
+
+    private fun u32LE(b: ByteArray, o: Int): Long = intLE(b, o).toLong() and 0xFFFF_FFFFL
 
     companion object {
         const val MAX_FRAGS = Wire.MAX_FRAME / Wire.MAX_FRAGMENT + 2

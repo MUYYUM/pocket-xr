@@ -114,28 +114,33 @@ class EncoderOut(
         }
         var lastErr: Throwable? = null
         for (mime in candidates) {
-            var c: MediaCodec? = null
-            try {
-                c = MediaCodec.createEncoderByType(mime)
-                val f = MediaFormat.createVideoFormat(mime, width, height)
-                f.setInteger(MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
-                f.setInteger(MediaFormat.KEY_BITRATE_MODE, 2) // BITRATE_MODE_CBR
-                f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
-                    f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
+            for (useIntraRefresh in listOf(true, false)) {
+                var c: MediaCodec? = null
+                try {
+                    c = MediaCodec.createEncoderByType(mime)
+                    val f = MediaFormat.createVideoFormat(mime, width, height)
+                    f.setInteger(MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
+                    f.setInteger(MediaFormat.KEY_BITRATE_MODE, 2) // BITRATE_MODE_CBR
+                    f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                    f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, if (useIntraRefresh) 3 else 1)
+                    if (useIntraRefresh) {
+                        f.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, (fps / 2).coerceAtLeast(15))
+                    }
+                    if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
+                        f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
+                    }
+                    runCatching { f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
+                    runCatching { f.setInteger(MediaFormat.KEY_LATENCY, 1) }
+                    c.setCallback(codecCallback, handler)
+                    c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    Log.i(TAG, "async encoder configured: $mime ${width}x${height}@$fps (intraRefresh=$useIntraRefresh)")
+                    return c to mime
+                } catch (t: Throwable) {
+                    lastErr = t
+                    runCatching { c?.release() }
+                    Log.w(TAG, "encoder $mime (intraRefresh=$useIntraRefresh) unavailable (${t.message})")
                 }
-                runCatching { f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
-                runCatching { f.setInteger(MediaFormat.KEY_LATENCY, 1) }
-                c.setCallback(codecCallback, handler)
-                c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                Log.i(TAG, "async encoder configured: $mime ${width}x${height}@$fps")
-                return c to mime
-            } catch (t: Throwable) {
-                lastErr = t
-                runCatching { c?.release() }
-                Log.w(TAG, "encoder $mime unavailable (${t.message}), trying fallback")
             }
         }
         throw IllegalStateException("no video encoder available: ${lastErr?.message}", lastErr)
@@ -162,19 +167,25 @@ class EncoderOut(
         }
     }
 
-    /** 请求一个关键帧（对端丢包/刚连接时）。 */
+    /** 请求一个关键帧（派发到编码线程串行调用，杜绝与 close 竞争）。 */
     fun requestIdr() {
         if (closed) return
-        runCatching {
-            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        handler.post {
+            if (closed) return@post
+            runCatching {
+                codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+            }
         }
     }
 
-    /** 调整码率（对端反馈驱动）。 */
+    /** 调整码率（派发到编码线程串行调用，杜绝与 close 竞争）。 */
     fun setBitrate(bps: Int) {
         if (closed) return
-        runCatching {
-            codec.setParameters(Bundle().apply { putInt(MediaFormat.KEY_BIT_RATE, bps) })
+        handler.post {
+            if (closed) return@post
+            runCatching {
+                codec.setParameters(Bundle().apply { putInt(MediaFormat.KEY_BIT_RATE, bps) })
+            }
         }
     }
 

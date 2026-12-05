@@ -9,6 +9,7 @@ import com.hayeco.flipspaces.spatial.SpaceCommand
 import com.hayeco.flipspaces.spatial.SpaceSession
 import com.hayeco.flipspaces.streamlink.LinkSession
 import com.hayeco.flipspaces.streamlink.StreamOpus
+import com.hayeco.flipspaces.streamlink.StreamRs
 import com.hayeco.flipspaces.streamlink.Wire
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -87,9 +88,11 @@ class StreamOut(
         val audioOn: Boolean = false,
         val audioCodec: String = "pcm",
         val fecOn: Boolean = false,
+        val fecMode: String = LinkSession.FEC_XOR,
         val fecStride: Int = Wire.FEC_INTERLEAVE_STRIDE,
         val renderPath: String = "EGL直出",
         val poseDirect: Boolean = false,
+        val wirelessPredictMs: Float = 0f,
     )
 
     interface Listener {
@@ -124,6 +127,8 @@ class StreamOut(
     @Volatile private var maxRttMs = 0f
     @Volatile private var peerBatteryPct = -1
     @Volatile private var negotiatedAudioCodec = LinkSession.CODEC_AUDIO_PCM
+    @Volatile private var activeFecMode = LinkSession.FEC_XOR
+    @Volatile private var currentPredictMs = 18f
     private var lastReportedStatsMs = 0L
     private var prevImuCount = 0L
 
@@ -133,6 +138,9 @@ class StreamOut(
     private val txVideoDg = DatagramPacket(txVideoPkt, txVideoPkt.size)
     private val txFecPkt = ByteArray(Wire.HEADER + Wire.FEC_TAIL + Wire.MAX_FRAGMENT)
     private val txFecDg = DatagramPacket(txFecPkt, txFecPkt.size)
+    private val txRsFlat = ByteArray((Wire.RS_DATA_MAX + Wire.RS_PARITY_MAX) * Wire.RS_SHARD_SIZE)
+    private val txRsPkt = ByteArray(Wire.HEADER + Wire.RS_TAIL + Wire.RS_SHARD_SIZE)
+    private val txRsDg = DatagramPacket(txRsPkt, txRsPkt.size)
     private val txAudioPkt = ByteArray(Wire.HEADER + Wire.AUDIO_TAIL + Wire.AUDIO_OPUS_PCM_BYTES)
     private val txAudioDg = DatagramPacket(txAudioPkt, txAudioPkt.size)
 
@@ -175,6 +183,7 @@ class StreamOut(
         prevImuCount = 0L
         val wantAudio = mediaProjection != null
         val wantAudioCodec = if (wantAudio && StreamOpus.available) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
+        val wantFecMode = if (enableFec && StreamRs.available) LinkSession.FEC_RS else LinkSession.FEC_XOR
         val (reqW, reqH) = requestedSize()
         val probeW = if (reqW > 0) reqW else width
         val probeH = if (reqH > 0) reqH else height
@@ -193,12 +202,21 @@ class StreamOut(
             preferredCodec = wantCodec,
             preferAudio = wantAudio,
             preferredAudioCodec = wantAudioCodec,
+            preferredFecMode = wantFecMode,
         )
         session = s
         listener?.onText("connecting to $host (${wantCodec.uppercase()})...")
         val err = s.connect(host)
         if (err != null) throw RuntimeException("link: $err")
         if (closed) return
+
+        activeFecMode = if (enableFec && s.negotiatedFecMode == LinkSession.FEC_RS && StreamRs.available) {
+            LinkSession.FEC_RS
+        } else {
+            LinkSession.FEC_XOR
+        }
+        val initRttMs = (s.rttNs / 1e6f).coerceIn(0f, 100f)
+        currentPredictMs = (initRttMs * 0.5f + 14f).coerceIn(8f, 45f)
 
         val (outW, outH) = resolveTargetSize(s)
         val outFps = s.peerFps.coerceIn(30, 120)
@@ -225,6 +243,7 @@ class StreamOut(
             height = outH,
             targetFps = outFps,
         ) { msg -> listener?.onText(msg) }
+        engine.setWirelessExtraDelayMs(currentPredictMs)
         if (!engine.start()) {
             engine.close()
             throw RuntimeException("EGL direct space engine start failed")
@@ -242,15 +261,19 @@ class StreamOut(
         if (mediaProjection != null && s.negotiatedAudio) {
             val useOpus = s.negotiatedAudioCodec == LinkSession.CODEC_AUDIO_OPUS
             val existingAudio = audioOut
-            if (existingAudio != null) {
+            if (existingAudio != null && existingAudio.activeOpus == useOpus) {
                 existingAudio.sendingEnabled = true
                 audioActive = true
                 negotiatedAudioCodec = if (existingAudio.activeOpus) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
             } else {
+                if (existingAudio != null) {
+                    runCatching { existingAudio.close() }
+                    audioOut = null
+                }
                 val aOut = AudioOut(
                     projection = mediaProjection,
                     useOpus = useOpus,
-                    onAudio = { data, len, ptsMs, isOpus -> sendAudio(data, len, ptsMs, isOpus) },
+                    onAudio = { data, len, ptsMs, audioMode -> sendAudio(data, len, ptsMs, audioMode) },
                     onError = { msg -> listener?.onText("音频跳过：$msg") },
                 )
                 if (aOut.start()) {
@@ -263,9 +286,11 @@ class StreamOut(
             audioOut?.sendingEnabled = false
         }
 
+        val fecTag = if (!enableFec) "OFF" else if (activeFecMode == LinkSession.FEC_RS) "RS(16+3)" else "交错XOR×4"
+        val audioTag = if (!audioActive) "OFF" else if (negotiatedAudioCodec == LinkSession.CODEC_AUDIO_OPUS) "OPUS RED" else "PCM"
         listener?.onText(
             "linked: ${s.peerName} (${outW}x${outH}@$outFps, ${s.negotiatedCodec}, EGL直出, " +
-                "FEC=${if (enableFec) "交错×4" else "OFF"}, Audio=${if (audioActive) negotiatedAudioCodec.uppercase() else "OFF"}); " +
+                "FEC=$fecTag, Audio=$audioTag, 预测+${"%.0f".format(currentPredictMs)}ms); " +
                 "rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
         )
         listener?.onStats(
@@ -282,9 +307,11 @@ class StreamOut(
                 audioOn = audioActive,
                 audioCodec = negotiatedAudioCodec,
                 fecOn = enableFec,
+                fecMode = activeFecMode,
                 fecStride = Wire.FEC_INTERLEAVE_STRIDE,
                 renderPath = "EGL直出",
                 poseDirect = false,
+                wirelessPredictMs = currentPredictMs,
             ),
         )
 
@@ -364,6 +391,9 @@ class StreamOut(
                                 liveRttMs = sample
                                 if (sample < minRttMs) minRttMs = sample
                                 if (sample > maxRttMs) maxRttMs = sample
+                                val targetPredict = (sample * 0.5f + 14f).coerceIn(8f, 45f)
+                                currentPredictMs = currentPredictMs * 0.7f + targetPredict * 0.3f
+                                spaceEngine?.setWirelessExtraDelayMs(currentPredictMs)
                             }
                         }
                     }
@@ -425,9 +455,11 @@ class StreamOut(
                 audioOn = audioActive,
                 audioCodec = negotiatedAudioCodec,
                 fecOn = enableFec,
+                fecMode = activeFecMode,
                 fecStride = Wire.FEC_INTERLEAVE_STRIDE,
                 renderPath = "EGL直出",
                 poseDirect = src?.usingDirectPose == true,
+                wirelessPredictMs = currentPredictMs,
             ),
         )
     }
@@ -497,6 +529,11 @@ class StreamOut(
         if (frags <= 0) return
         val id = frameId.getAndIncrement()
 
+        if (enableFec && activeFecMode == LinkSession.FEC_RS && frags >= 2 && StreamRs.available) {
+            sendFrameRs(sock, addr, frame, totalLen, id, frags, ptsMs, keyframe)
+            return
+        }
+
         val stride = when {
             frags >= 16 -> Wire.FEC_INTERLEAVE_STRIDE
             frags >= 6 -> 2
@@ -530,9 +567,10 @@ class StreamOut(
                 }
             }
 
-            // 2. 交错步长 stride 生成最多 stride 个 XOR 校验包（抗连续 4 包突发丢包）
-            if (enableFec && !closed) {
-                for (phase in 0 until stride) {
+            // 2. 动态步长 blockStride 生成 XOR 校验包（解决尾部不足 stride*2 时丢失校验保护漏洞）
+            if (enableFec && superCount >= 2 && !closed) {
+                val blockStride = minOf(stride, superCount / 2).coerceAtLeast(1)
+                for (phase in 0 until blockStride) {
                     val gStart = superBase + phase
                     if (gStart >= frags) break
                     var gCount = 0
@@ -544,7 +582,7 @@ class StreamOut(
                         if (n > maxLen) maxLen = n
                         lenXor = lenXor xor n
                         gCount++
-                        idx += stride
+                        idx += blockStride
                     }
                     if (gCount >= 2 && maxLen > 0) {
                         val fecPayloadLen = Wire.FEC_TAIL + maxLen
@@ -554,7 +592,7 @@ class StreamOut(
                             seq.getAndIncrement(),
                             keyframe,
                             fecPayloadLen,
-                            rsv = stride,
+                            rsv = blockStride,
                         )
                         Wire.writeFecHeader(
                             txFecPkt,
@@ -576,7 +614,7 @@ class StreamOut(
                                 txFecPkt[parityBase + b] =
                                     ((txFecPkt[parityBase + b].toInt() and 0xFF) xor (frame[srcOff + b].toInt() and 0xFF)).toByte()
                             }
-                            kIdx += stride
+                            kIdx += blockStride
                         }
                         txFecDg.setData(txFecPkt, 0, Wire.HEADER + fecPayloadLen)
                         txFecDg.address = addr
@@ -590,13 +628,88 @@ class StreamOut(
         }
     }
 
-    private fun sendAudio(data: ByteArray, length: Int, ptsMs: Long, isOpus: Boolean) {
+    private fun sendFrameRs(
+        sock: DatagramSocket,
+        addr: InetAddress,
+        frame: ByteArray,
+        totalLen: Int,
+        id: Int,
+        frags: Int,
+        ptsMs: Long,
+        keyframe: Boolean,
+    ) {
+        var blockStart = 0
+        var paceCounter = 0
+        while (blockStart < frags && !closed) {
+            val rem = frags - blockStart
+            val dataCount = if (rem == Wire.RS_DATA_MAX + 1) Wire.RS_DATA_MAX - 1 else minOf(Wire.RS_DATA_MAX, rem)
+
+            // 1. 发出本块内全部数据片
+            for (d in 0 until dataCount) {
+                if (closed) break
+                val f = blockStart + d
+                val fragOffset = f * Wire.MAX_FRAGMENT
+                val n = minOf(Wire.MAX_FRAGMENT, totalLen - fragOffset)
+                val payloadLen = Wire.VIDEO_TAIL + n
+                Wire.writePacketHeader(txVideoPkt, Wire.TYPE_VIDEO, seq.getAndIncrement(), keyframe, payloadLen)
+                Wire.writeVideoHeader(txVideoPkt, Wire.HEADER, id, f, frags, ptsMs)
+                System.arraycopy(frame, fragOffset, txVideoPkt, Wire.HEADER + Wire.VIDEO_TAIL, n)
+                txVideoDg.setData(txVideoPkt, 0, Wire.HEADER + payloadLen)
+                txVideoDg.address = addr
+                txVideoDg.port = Wire.PORT_STREAM
+                runCatching { sock.send(txVideoDg) }
+
+                val sOff = d * Wire.RS_SHARD_SIZE
+                txRsFlat[sOff] = (n and 0xFF).toByte()
+                txRsFlat[sOff + 1] = ((n ushr 8) and 0xFF).toByte()
+                System.arraycopy(frame, fragOffset, txRsFlat, sOff + 2, n)
+                if (n < Wire.MAX_FRAGMENT) {
+                    java.util.Arrays.fill(txRsFlat, sOff + 2 + n, sOff + Wire.RS_SHARD_SIZE, 0.toByte())
+                }
+
+                paceCounter++
+                if (frags > 24 && paceCounter % 8 == 0) {
+                    LockSupport.parkNanos(PACE_NANOS)
+                }
+            }
+
+            // 2. 原生 nanors Reed-Solomon 编码生成 1~3 个校验分片（任丢 1~3 包均可恢复）
+            if (dataCount >= 2 && !closed) {
+                val parityCount = when {
+                    dataCount >= 8 -> Wire.RS_PARITY_MAX
+                    dataCount >= 4 -> 2
+                    else -> 1
+                }
+                if (StreamRs.encode(dataCount, parityCount, Wire.RS_SHARD_SIZE, txRsFlat)) {
+                    val rsPayloadLen = Wire.RS_TAIL + Wire.RS_SHARD_SIZE
+                    for (pIdx in 0 until parityCount) {
+                        Wire.writePacketHeader(txRsPkt, Wire.TYPE_VIDEO_RS, seq.getAndIncrement(), keyframe, rsPayloadLen)
+                        Wire.writeRsHeader(txRsPkt, Wire.HEADER, id, blockStart, dataCount, pIdx, parityCount, frags, ptsMs)
+                        System.arraycopy(
+                            txRsFlat,
+                            (dataCount + pIdx) * Wire.RS_SHARD_SIZE,
+                            txRsPkt,
+                            Wire.HEADER + Wire.RS_TAIL,
+                            Wire.RS_SHARD_SIZE,
+                        )
+                        txRsDg.setData(txRsPkt, 0, Wire.HEADER + rsPayloadLen)
+                        txRsDg.address = addr
+                        txRsDg.port = Wire.PORT_STREAM
+                        runCatching { sock.send(txRsDg) }
+                    }
+                }
+            }
+
+            blockStart += dataCount
+        }
+    }
+
+    private fun sendAudio(data: ByteArray, length: Int, ptsMs: Long, audioMode: Int) {
         val sock = socket ?: return
         val addr = peer ?: return
         if (closed || length <= 0 || Wire.HEADER + Wire.AUDIO_TAIL + length > txAudioPkt.size) return
         val payloadLen = Wire.AUDIO_TAIL + length
-        val rsv = if (isOpus) Wire.AUDIO_FLAG_OPUS else 0
-        Wire.writePacketHeader(txAudioPkt, Wire.TYPE_AUDIO, audioSeq.getAndIncrement(), false, payloadLen, rsv = rsv)
+        Wire.writePacketHeader(txAudioPkt, Wire.TYPE_AUDIO, audioSeq.getAndIncrement(), false, payloadLen, rsv = audioMode)
         Wire.writeAudioHeader(txAudioPkt, Wire.HEADER, ptsMs)
         System.arraycopy(data, 0, txAudioPkt, Wire.HEADER + Wire.AUDIO_TAIL, length)
         txAudioDg.setData(txAudioPkt, 0, Wire.HEADER + payloadLen)

@@ -10,12 +10,12 @@ import com.hayeco.flipspaces.streamlink.Wire
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 1.6.52 / 1.7.0: Edge S Pro 端的异步低延迟视频解码器。
- * - 使用 [MediaCodec.Callback] 事件驱动送帧与上屏渲染（零 2ms 轮询延迟）；
- * - 精准维护待解码 + 硬解在途队列深度 [onQueueDepth] 驱动发送端实时调码率。
+ * 1.6.52 / 1.7.1: Edge S Pro 端的异步低延迟视频解码器。
+ * - 将所有 `MediaCodec` 生命周期（`configure` / `feed` / `Callback` / `stop` / `release`）严格收敛到
+ *   单一 [handler] 线程串行执行，彻底消除持锁 `stop()` 与回调线程互等的 AB-BA 死锁；
+ * - 事件驱动零 2ms 轮询延迟，精准上报在途队列深度驱动发送端自适应调码率。
  */
 class DecoderIn(
     width: Int,
@@ -28,30 +28,28 @@ class DecoderIn(
 
     private val thread = HandlerThread("stream-decoder").apply { start() }
     private val handler = Handler(thread.looper)
-    private val codecLock = Any()
-    private val inFlight = AtomicInteger(0)
+
+    // 以下字段仅在 stream-decoder 单线程读写（无锁零竞态）
+    private var inFlight = 0
     private val freeInputs = ArrayDeque<Int>()
     private val pendingFrames = ArrayDeque<PendingFrame>()
-    @Volatile private var closed = false
     private var codec: MediaCodec? = null
     private var curW = 0
     private var curH = 0
     private var curMime = ""
 
+    @Volatile private var closed = false
+
     private val codecCallback = object : MediaCodec.Callback() {
         override fun onInputBufferAvailable(c: MediaCodec, index: Int) {
-            var depthToReport = -1
-            synchronized(codecLock) {
-                if (closed || codec !== c) return
-                val pending = pendingFrames.pollFirst()
-                if (pending == null) {
-                    freeInputs.addLast(index)
-                    return
-                }
-                submitInputLocked(c, index, pending)
-                depthToReport = totalQueueLocked()
+            if (closed || codec !== c) return
+            val pending = pendingFrames.pollFirst()
+            if (pending == null) {
+                freeInputs.addLast(index)
+                return
             }
-            if (depthToReport >= 0) onQueueDepth(depthToReport)
+            submitInputOnThread(c, index, pending)
+            onQueueDepth(totalQueueOnThread().coerceIn(0, MAX_QUEUE))
         }
 
         override fun onOutputBufferAvailable(c: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
@@ -61,7 +59,7 @@ class DecoderIn(
             }
             val render = info.size > 0
             runCatching { c.releaseOutputBuffer(index, render) }
-            inFlight.updateAndGet { cur -> if (cur > 0) cur - 1 else 0 }
+            if (inFlight > 0) inFlight--
         }
 
         override fun onError(c: MediaCodec, e: MediaCodec.CodecException) {
@@ -77,20 +75,19 @@ class DecoderIn(
         configure(width, height, codecMime)
     }
 
-    /** 配置解码器（分辨率或编码格式变化时重建）。 */
+    /** 配置解码器（分辨率或编码格式变化时在解码线程无锁重建）。 */
     fun configure(w: Int, h: Int, mime: String = MediaFormat.MIMETYPE_VIDEO_HEVC) {
         if (closed) return
-        synchronized(codecLock) {
-            if (closed || (codec != null && curW == w && curH == h && curMime == mime)) return
-            runCatching { codec?.stop() }
-            runCatching { codec?.release() }
-            codec = null
-            freeInputs.clear()
-            pendingFrames.clear()
-            inFlight.set(0)
-            val f = MediaFormat.createVideoFormat(mime, w, h)
-            f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-            f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Wire.MAX_FRAME)
+        handler.post { configureOnThread(w, h, mime) }
+    }
+
+    private fun configureOnThread(w: Int, h: Int, mime: String) {
+        if (closed || (codec != null && curW == w && curH == h && curMime == mime)) return
+        releaseCodecOnThread()
+        val f = MediaFormat.createVideoFormat(mime, w, h)
+        f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Wire.MAX_FRAME)
+        runCatching {
             codec = MediaCodec.createDecoderByType(mime).apply {
                 setCallback(codecCallback, handler)
                 configure(f, output, null, 0)
@@ -100,46 +97,48 @@ class DecoderIn(
             curH = h
             curMime = mime
             Log.i(TAG, "async decoder configured: $mime ${w}x$h")
+        }.onFailure {
+            Log.w(TAG, "decoder configure($mime ${w}x$h) failed: ${it.message}")
+            releaseCodecOnThread()
         }
     }
 
-    /** 把一帧编码数据送入解码器；空闲 input buffer 直接硬解上屏，忙时短队缓存防丢关键帧。 */
+    /** 把一帧编码数据派发到解码线程立即入队；队满优先抛弃旧非关键帧保住延迟与 IDR 链。 */
     fun feed(frame: ByteArray, ptsMs: Long, keyframe: Boolean) {
         if (closed || frame.isEmpty()) return
-        var depthToReport = -1
-        synchronized(codecLock) {
-            val c = codec ?: return
-            val idx = freeInputs.pollFirst()
-            val item = PendingFrame(frame, ptsMs, keyframe)
-            if (idx != null) {
-                submitInputLocked(c, idx, item)
-                depthToReport = totalQueueLocked()
-            } else {
-                if (pendingFrames.size >= MAX_QUEUE) {
-                    // 优先抛弃队头非关键帧，保住新帧低延迟和 IDR 参考链
-                    val iter = pendingFrames.iterator()
-                    var dropped = false
-                    while (iter.hasNext()) {
-                        if (!iter.next().keyframe) {
-                            iter.remove()
-                            dropped = true
-                            break
-                        }
-                    }
-                    if (!dropped) pendingFrames.pollFirst()
-                    depthToReport = MAX_QUEUE
-                } else {
-                    depthToReport = totalQueueLocked() + 1
-                }
-                pendingFrames.addLast(item)
-            }
-        }
-        if (depthToReport >= 0) {
-            onQueueDepth(depthToReport.coerceIn(0, MAX_QUEUE))
-        }
+        handler.post { feedOnThread(frame, ptsMs, keyframe) }
     }
 
-    private fun submitInputLocked(c: MediaCodec, idx: Int, item: PendingFrame) {
+    private fun feedOnThread(frame: ByteArray, ptsMs: Long, keyframe: Boolean) {
+        if (closed) return
+        val c = codec ?: return
+        val idx = freeInputs.pollFirst()
+        val item = PendingFrame(frame, ptsMs, keyframe)
+        val depth = if (idx != null) {
+            submitInputOnThread(c, idx, item)
+            totalQueueOnThread()
+        } else {
+            if (pendingFrames.size >= MAX_QUEUE) {
+                val iter = pendingFrames.iterator()
+                var dropped = false
+                while (iter.hasNext()) {
+                    if (!iter.next().keyframe) {
+                        iter.remove()
+                        dropped = true
+                        break
+                    }
+                }
+                if (!dropped) pendingFrames.pollFirst()
+                MAX_QUEUE
+            } else {
+                pendingFrames.addLast(item)
+                totalQueueOnThread()
+            }
+        }
+        onQueueDepth(depth.coerceIn(0, MAX_QUEUE))
+    }
+
+    private fun submitInputOnThread(c: MediaCodec, idx: Int, item: PendingFrame) {
         val buf = runCatching { c.getInputBuffer(idx) }.getOrNull()
         if (buf == null) {
             runCatching { c.queueInputBuffer(idx, 0, 0, 0L, 0) }
@@ -154,10 +153,22 @@ class DecoderIn(
         buf.put(item.data)
         val flags = if (item.keyframe) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
         runCatching { c.queueInputBuffer(idx, 0, item.data.size, item.ptsMs * 1000L, flags) }
-            .onSuccess { inFlight.incrementAndGet() }
+            .onSuccess { inFlight++ }
     }
 
-    private fun totalQueueLocked(): Int = inFlight.get() + pendingFrames.size
+    private fun totalQueueOnThread(): Int = inFlight + pendingFrames.size
+
+    private fun releaseCodecOnThread() {
+        runCatching { codec?.stop() }
+        runCatching { codec?.release() }
+        codec = null
+        freeInputs.clear()
+        pendingFrames.clear()
+        inFlight = 0
+        curW = 0
+        curH = 0
+        curMime = ""
+    }
 
     fun close() {
         if (closed) return
@@ -165,14 +176,7 @@ class DecoderIn(
         val latch = CountDownLatch(1)
         handler.removeCallbacksAndMessages(null)
         val posted = handler.post {
-            synchronized(codecLock) {
-                runCatching { codec?.stop() }
-                runCatching { codec?.release() }
-                codec = null
-                freeInputs.clear()
-                pendingFrames.clear()
-                inFlight.set(0)
-            }
+            releaseCodecOnThread()
             latch.countDown()
         }
         if (posted) {

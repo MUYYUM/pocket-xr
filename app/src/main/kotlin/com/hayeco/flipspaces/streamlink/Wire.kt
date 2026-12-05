@@ -28,6 +28,7 @@ object Wire {
     const val TYPE_VIDEO_FEC = 7
     const val TYPE_CTRL = 8
     const val TYPE_POSE = 9
+    const val TYPE_VIDEO_RS = 10
 
     const val CTRL_RECENTER = 1
     const val CTRL_RENEGOTIATE = 2
@@ -37,8 +38,12 @@ object Wire {
     const val MAX_FRAME = 2 shl 20         // 一帧最大 2MB（兼容高码率 HEVC/AVC 关键帧）
     const val FEC_GROUP = 8                // 每 8 个视频分片生成 1 个 XOR 校验包
     const val FEC_INTERLEAVE_STRIDE = 4    // 交错 XOR 步长（可抗连续 4 包突发丢包）
+    const val RS_DATA_MAX = 16             // nanors 每块最多数据片数
+    const val RS_PARITY_MAX = 3            // nanors 每块最多校验片数
+    const val RS_SHARD_SIZE = MAX_FRAGMENT + 2
 
     const val AUDIO_FLAG_OPUS = 1
+    const val AUDIO_FLAG_OPUS_RED = 2
     const val AUDIO_OPUS_FRAME_SAMPLES = 480
     const val AUDIO_OPUS_PCM_BYTES = 1920  // 48kHz * 10ms * 2ch * 2B
     const val POSE_PAYLOAD_BYTES = 36      // tsUs(8) + qw,qx,qy,qz(16) + gx,gy,gz(12)
@@ -52,6 +57,9 @@ object Wire {
 
     /** XOR FEC 载荷：frame_id(4) + group_start(2) + group_count(2) + frags(2) + pts(4) + len_xor(2) + parity_data */
     const val FEC_TAIL = 16
+
+    /** nanors RS FEC 载荷：frame_id(4) + block_start(2) + data_count(2) + parity_idx(1) + parity_count(1) + frags(2) + pts(4) + shard */
+    const val RS_TAIL = 16
 
     /** 音频包载荷：pts(4) + 16-bit stereo PCM (48kHz, 5ms = 960B) */
     const val AUDIO_TAIL = 4
@@ -134,6 +142,39 @@ object Wire {
         putShortLE(dst, offset + 14, lenXor)
     }
 
+    /** 原位写入 16 字节 nanors RS FEC 头。 */
+    fun writeRsHeader(
+        dst: ByteArray,
+        offset: Int,
+        frameId: Int,
+        blockStart: Int,
+        dataCount: Int,
+        parityIdx: Int,
+        parityCount: Int,
+        frags: Int,
+        ptsMs: Long,
+    ) {
+        putIntLE(dst, offset, frameId)
+        putShortLE(dst, offset + 4, blockStart)
+        putShortLE(dst, offset + 6, dataCount)
+        dst[offset + 8] = parityIdx.toByte()
+        dst[offset + 9] = parityCount.toByte()
+        putShortLE(dst, offset + 10, frags)
+        putIntLE(dst, offset + 12, ptsMs.toInt())
+    }
+
+    fun rsHeader(
+        frameId: Int,
+        blockStart: Int,
+        dataCount: Int,
+        parityIdx: Int,
+        parityCount: Int,
+        frags: Int,
+        ptsMs: Long,
+    ): ByteArray = ByteArray(RS_TAIL).also {
+        writeRsHeader(it, 0, frameId, blockStart, dataCount, parityIdx, parityCount, frags, ptsMs)
+    }
+
     /** 原位写入 4 字节音频时间戳头。 */
     fun writeAudioHeader(dst: ByteArray, offset: Int, ptsMs: Long) {
         putIntLE(dst, offset, ptsMs.toInt())
@@ -157,6 +198,35 @@ object Wire {
         writePacketHeader(out, type, seq, keyframe, payload.size, rsv)
         System.arraycopy(payload, 0, out, HEADER, payload.size)
         return out
+    }
+
+    /** 零拷贝 UDP 包头解析结果视图。 */
+    class HeaderView(
+        var type: Int = 0,
+        var seq: Int = 0,
+        var keyframe: Boolean = false,
+        var rsv: Int = 0,
+        var payloadOffset: Int = 0,
+        var payloadLen: Int = 0,
+    )
+
+    /** 零堆分配解析 11 字节 UDP 包头并填充 [out]；格式不合法返回 false。 */
+    fun parseHeader(buf: ByteArray, size: Int, out: HeaderView): Boolean {
+        if (size < HEADER || size > buf.size) return false
+        val magic = (buf[0].toInt() and 0xFF) or ((buf[1].toInt() and 0xFF) shl 8)
+        if (magic != (MAGIC.toInt() and 0xFFFF)) return false
+        val len = (buf[7].toInt() and 0xFF) or ((buf[8].toInt() and 0xFF) shl 8)
+        if (len < 0 || HEADER + len > size) return false
+        out.type = buf[2].toInt() and 0xFF
+        out.seq = (buf[3].toInt() and 0xFF) or
+            ((buf[4].toInt() and 0xFF) shl 8) or
+            ((buf[5].toInt() and 0xFF) shl 16) or
+            ((buf[6].toInt() and 0xFF) shl 24)
+        out.keyframe = buf[9].toInt() != 0
+        out.rsv = buf[10].toInt() and 0xFF
+        out.payloadOffset = HEADER
+        out.payloadLen = len
+        return true
     }
 
     /** 解析一个 UDP 包；格式不对返回 null。 */

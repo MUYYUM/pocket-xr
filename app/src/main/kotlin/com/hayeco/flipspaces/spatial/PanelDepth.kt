@@ -328,7 +328,7 @@ internal class PanelDepth(private val context: Context) {
         val p = params
         // 1.6.34 / 1.7.0: 双缓冲 PBO 异步回读运动场与深度图，消除 GL 线程同步等待 GPU 冲刷造成的卡顿。
         sampleMotion(texId, surfaceW, surfaceH, nowMs)
-        if (depthPboPending) drainDepthPbo()
+        if (depthPboPending) drainDepthPbo(panelId)
         if (nowMs - lastSubmitMs < p.periodMs) return
         lastSubmitMs = nowMs
         // 1.6.47: the readback is the window's centre cropped to the model's own proportion, so the model never sees a
@@ -390,13 +390,13 @@ internal class PanelDepth(private val context: Context) {
         depthPboSlot = 1 - writeSlot
     }
 
-    private fun drainDepthPbo() {
+    private fun drainDepthPbo(expectedPanelId: Int) {
         depthPboPending = false
         val readIdx = 1 - depthPboSlot
         val pboId = depthPbo[readIdx]
         val w = pendingW
         val h = pendingH
-        if (pboId == 0 || w <= 0 || h <= 0) return
+        if (pboId == 0 || w <= 0 || h <= 0 || pendingPanelId != expectedPanelId) return
         val byteSize = w * h * 4
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pboId)
         val buf = runCatching {
@@ -693,6 +693,7 @@ internal class PanelDepth(private val context: Context) {
 
     private fun ensureMotionTarget() {
         if (mFbo != 0) return
+        releaseMotionTarget()
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
         mTex = ids[0]
@@ -897,6 +898,20 @@ internal class PanelDepth(private val context: Context) {
         colorTex = 0
         depthPboPending = false
         depthPboSlot = 0
+    }
+
+    private fun releaseMotionTarget() {
+        if (mFbo != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(mFbo), 0)
+        if (mTex != 0) GLES30.glDeleteTextures(1, intArrayOf(mTex), 0)
+        if (motionPbo[0] != 0 || motionPbo[1] != 0) {
+            GLES30.glDeleteBuffers(2, motionPbo, 0)
+            motionPbo[0] = 0
+            motionPbo[1] = 0
+        }
+        mFbo = 0
+        mTex = 0
+        motionPboPending = false
+        motionPboSlot = 0
     }
 
     // ---- the worker ----

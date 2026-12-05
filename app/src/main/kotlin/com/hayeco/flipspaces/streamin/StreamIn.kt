@@ -6,6 +6,7 @@ import com.hayeco.flipspaces.core.spatial.ImuReportType
 import com.hayeco.flipspaces.streamlink.FrameAssembler
 import com.hayeco.flipspaces.streamlink.LinkSession
 import com.hayeco.flipspaces.streamlink.StreamOpus
+import com.hayeco.flipspaces.streamlink.StreamRs
 import com.hayeco.flipspaces.streamlink.Wire
 import com.hayeco.flipspaces.streamout.WirelessImu
 import java.net.DatagramPacket
@@ -162,6 +163,7 @@ class StreamIn(
                     listener?.onStats(Stats(linked = false, imuSent = imuSentTotal.get()))
 
                     val wantAudioCodec = if (preferAudio && StreamOpus.available) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
+                    val wantFecMode = if (StreamRs.available) LinkSession.FEC_RS else LinkSession.FEC_XOR
                     val s = LinkSession(
                         name = "Edge S Pro (Pocket XR)",
                         pairCode = pairCode,
@@ -171,6 +173,7 @@ class StreamIn(
                         preferredCodec = wantCodec,
                         preferAudio = preferAudio,
                         preferredAudioCodec = wantAudioCodec,
+                        preferredFecMode = wantFecMode,
                     )
                     val err = s.accept(ss)
                     if (closed) break
@@ -190,6 +193,7 @@ class StreamIn(
                     peer = null
                     peerPort = Wire.PORT_STREAM
                     assembler.reset()
+                    poseDirectActive = false
                     seenKey = false
                     forceReconnect = false
                     decodedFrames.set(0)
@@ -271,8 +275,9 @@ class StreamIn(
     }
 
     private fun receiveLoop(sock: DatagramSocket, peerName: String, audioActive: Boolean) {
-        val buf = ByteArray(Wire.MAX_FRAGMENT + 64)
+        val buf = ByteArray(Wire.MAX_FRAGMENT + 128)
         val packet = DatagramPacket(buf, buf.size)
+        val hdr = Wire.HeaderView()
         var gotVideo = false
         var lastVideoMs = 0L
         lastStatsMs = System.currentTimeMillis()
@@ -291,10 +296,9 @@ class StreamIn(
             }
 
             val now = System.currentTimeMillis()
-            val p = Wire.parse(buf, packet.length)
-            if (p != null) {
-                when (p.type) {
-                    Wire.TYPE_VIDEO, Wire.TYPE_VIDEO_FEC -> {
+            if (Wire.parseHeader(buf, packet.length, hdr)) {
+                when (hdr.type) {
+                    Wire.TYPE_VIDEO, Wire.TYPE_VIDEO_FEC, Wire.TYPE_VIDEO_RS -> {
                         peer = packet.address
                         peerPort = packet.port
                         lastVideoMs = now
@@ -302,7 +306,14 @@ class StreamIn(
                             gotVideo = true
                             listener?.onVideoActive()
                         }
-                        val frame = assembler.push(p)
+                        val frame = assembler.pushRaw(
+                            hdr.type,
+                            hdr.keyframe,
+                            hdr.rsv,
+                            buf,
+                            hdr.payloadOffset,
+                            hdr.payloadLen,
+                        )
                         val rec = assembler.takeRecovered()
                         if (rec > 0) fecRecoveredTotal.addAndGet(rec)
                         val lost = assembler.takeLost()
@@ -326,15 +337,18 @@ class StreamIn(
                         }
                     }
                     Wire.TYPE_AUDIO -> {
-                        if (audioActive && p.payload.size > Wire.AUDIO_TAIL) {
-                            val isOpus = p.rsv == Wire.AUDIO_FLAG_OPUS
-                            audioIn?.feed(p.seq, p.payload.copyOfRange(Wire.AUDIO_TAIL, p.payload.size), isOpus)
+                        if (audioActive && hdr.payloadLen > Wire.AUDIO_TAIL) {
+                            val slice = buf.copyOfRange(
+                                hdr.payloadOffset + Wire.AUDIO_TAIL,
+                                hdr.payloadOffset + hdr.payloadLen,
+                            )
+                            audioIn?.feed(hdr.seq, slice, hdr.rsv)
                         }
                     }
                     Wire.TYPE_CLOCK -> {
                         peer = packet.address
                         peerPort = packet.port
-                        val t1 = if (p.payload.size >= 8) longAt(p.payload, 0) else 0L
+                        val t1 = if (hdr.payloadLen >= 8) longAt(buf, hdr.payloadOffset) else 0L
                         val resp = ByteArray(16)
                         putLong(resp, 0, t1)
                         putLong(resp, 8, System.nanoTime())

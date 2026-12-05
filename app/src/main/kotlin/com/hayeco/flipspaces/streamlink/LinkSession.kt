@@ -29,6 +29,7 @@ class LinkSession(
     private val controlPort: Int = Wire.PORT_CONTROL,
     private val preferAudio: Boolean = false,
     private val preferredAudioCodec: String = CODEC_AUDIO_PCM,
+    private val preferredFecMode: String = FEC_XOR,
 ) {
     var peerName: String = ""
         private set
@@ -43,6 +44,8 @@ class LinkSession(
     var negotiatedAudio: Boolean = false
         private set
     var negotiatedAudioCodec: String = CODEC_AUDIO_PCM
+        private set
+    var negotiatedFecMode: String = FEC_XOR
         private set
 
     /** 时钟同步结果（客户端）：与服务端时钟的偏移 ns（服务端 - 客户端），以及 RTT ns。服务端侧为 0。 */
@@ -88,6 +91,7 @@ class LinkSession(
                         .put("codec", preferredCodec)
                         .put("audio", preferAudio)
                         .put("audioCodec", preferredAudioCodec)
+                        .put("fecMode", preferredFecMode)
                         .put("w", width)
                         .put("h", height)
                         .put("fps", fps)
@@ -105,6 +109,7 @@ class LinkSession(
                 negotiatedCodec = j.optString("codec", CODEC_AVC)
                 negotiatedAudio = j.optBoolean("audio", false)
                 negotiatedAudioCodec = if (negotiatedAudio) j.optString("audioCodec", CODEC_AUDIO_PCM) else CODEC_AUDIO_PCM
+                negotiatedFecMode = if (j.optString("fecMode", FEC_XOR) == FEC_RS) FEC_RS else FEC_XOR
                 // 客户端先发时钟探测，等应答计算偏移
                 val t1 = System.nanoTime()
                 send(out, JSONObject().put("clock", t1).toString())
@@ -136,6 +141,8 @@ class LinkSession(
                 } else {
                     CODEC_AUDIO_PCM
                 }
+                val peerFec = j.optString("fecMode", FEC_XOR)
+                negotiatedFecMode = if (preferredFecMode == FEC_RS && peerFec == FEC_RS) FEC_RS else FEC_XOR
                 val reqW = j.optInt("w", 0)
                 val reqH = j.optInt("h", 0)
                 val finalW = if (reqW in 640..7680 && reqH in 360..4320) reqW else width
@@ -156,6 +163,7 @@ class LinkSession(
                         .put("codec", negotiatedCodec)
                         .put("audio", negotiatedAudio)
                         .put("audioCodec", negotiatedAudioCodec)
+                        .put("fecMode", negotiatedFecMode)
                         .toString(),
                 )
                 val clockJson = inp.readLine()?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -185,6 +193,8 @@ class LinkSession(
         const val CODEC_AVC = "avc"
         const val CODEC_AUDIO_PCM = "pcm"
         const val CODEC_AUDIO_OPUS = "opus"
+        const val FEC_XOR = "xor"
+        const val FEC_RS = "rs"
 
         fun mimeOf(codec: String): String =
             if (codec == CODEC_HEVC) android.media.MediaFormat.MIMETYPE_VIDEO_HEVC

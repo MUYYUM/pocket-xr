@@ -11,12 +11,12 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * 1.6.66 / 1.7.0: Edge S Pro（显示端）的低延迟音频播放器。
- * - 支持 48kHz Opus 96kbps + In-Band FEC 单包丢包无感恢复 + PLC 抖动掩蔽，同时无缝兼容裸 PCM；
- * - 队列上限 12 包，网络抖动溢出时主动丢弃最旧包以防延迟越积越大。
+ * 1.6.66 / 1.7.1: Edge S Pro（显示端）的低延迟音频播放器。
+ * - 支持 RFC 2198 Opus RED 带内上一帧真无损冗余恢复 + 超时 PLC 抖动掩蔽；
+ * - 严格按序号过滤超时迟到包（`seq <= lastSeq`），根治 PLC 后迟到包重音问题，同时兼容旧版纯 Opus 与 PCM。
  */
 class AudioIn(private val useOpus: Boolean = false) {
-    private class AudioChunk(val seq: Int, val data: ByteArray, val isOpus: Boolean)
+    private class AudioChunk(val seq: Int, val data: ByteArray, val audioMode: Int)
 
     @Volatile private var closed = false
     private val queue = ArrayBlockingQueue<AudioChunk>(MAX_QUEUE)
@@ -101,21 +101,57 @@ class AudioIn(private val useOpus: Boolean = false) {
                     }
                     continue
                 }
+                if (!shouldPlayAudioSeq(lastSeq, chunk.seq)) {
+                    // 丢弃超时 PLC 已填补后的迟到重复包，避免重音
+                    continue
+                }
                 plcStreak = 0
-                if (chunk.isOpus && dec != null) {
+                if (chunk.audioMode == Wire.AUDIO_FLAG_OPUS_RED && dec != null) {
                     activeOpus = true
-                    if (lastSeq != Int.MIN_VALUE && chunk.seq - lastSeq == 2) {
-                        val fecSamples = dec.decode(chunk.data, chunk.data.size, pcmBuf, Wire.AUDIO_OPUS_FRAME_SAMPLES, decodeFec = true)
-                        if (fecSamples > 0) {
-                            runCatching { t.write(pcmBuf, 0, fecSamples * Wire.AUDIO_CHANNELS * 2, AudioTrack.WRITE_BLOCKING) }
+                    val gap = if (lastSeq == Int.MIN_VALUE) 1 else (chunk.seq - lastSeq)
+                    val red = parseRedPacket(chunk.data, chunk.data.size)
+                    if (red != null) {
+                        val (curOff, curLen, prevOff, prevLen) = red
+                        if (gap > 2) {
+                            val plcSamples = dec.decode(null, 0, pcmBuf, Wire.AUDIO_OPUS_FRAME_SAMPLES, decodeFec = false)
+                            if (plcSamples > 0) {
+                                runCatching { t.write(pcmBuf, 0, plcSamples * Wire.AUDIO_CHANNELS * 2, AudioTrack.WRITE_BLOCKING) }
+                            }
                         }
+                        if (gap >= 2 && prevLen > 0) {
+                            val recSamples = dec.decode(
+                                chunk.data,
+                                prevLen,
+                                pcmBuf,
+                                Wire.AUDIO_OPUS_FRAME_SAMPLES,
+                                decodeFec = false,
+                                opusOffset = prevOff,
+                            )
+                            if (recSamples > 0) {
+                                runCatching { t.write(pcmBuf, 0, recSamples * Wire.AUDIO_CHANNELS * 2, AudioTrack.WRITE_BLOCKING) }
+                            }
+                        }
+                        val curSamples = dec.decode(
+                            chunk.data,
+                            curLen,
+                            pcmBuf,
+                            Wire.AUDIO_OPUS_FRAME_SAMPLES,
+                            decodeFec = false,
+                            opusOffset = curOff,
+                        )
+                        if (curSamples > 0) {
+                            runCatching { t.write(pcmBuf, 0, curSamples * Wire.AUDIO_CHANNELS * 2, AudioTrack.WRITE_BLOCKING) }
+                        }
+                        lastSeq = chunk.seq
                     }
+                } else if (chunk.audioMode == Wire.AUDIO_FLAG_OPUS && dec != null) {
+                    activeOpus = true
                     val samples = dec.decode(chunk.data, chunk.data.size, pcmBuf, Wire.AUDIO_OPUS_FRAME_SAMPLES, decodeFec = false)
                     if (samples > 0) {
                         runCatching { t.write(pcmBuf, 0, samples * Wire.AUDIO_CHANNELS * 2, AudioTrack.WRITE_BLOCKING) }
                     }
                     lastSeq = chunk.seq
-                } else if (!chunk.isOpus) {
+                } else if (chunk.audioMode == 0) {
                     activeOpus = false
                     runCatching { t.write(chunk.data, 0, chunk.data.size, AudioTrack.WRITE_BLOCKING) }
                     lastSeq = chunk.seq
@@ -123,20 +159,23 @@ class AudioIn(private val useOpus: Boolean = false) {
             }
         }, "stream-audio-in").apply { start() }
 
-        Log.i(TAG, "AudioIn started (${Wire.AUDIO_SAMPLE_RATE}Hz stereo, ${if (dec != null) "Opus FEC+PLC" else "PCM"})")
+        Log.i(TAG, "AudioIn started (${Wire.AUDIO_SAMPLE_RATE}Hz stereo, ${if (dec != null) "Opus RED+PLC" else "PCM"})")
         return true
     }
 
-    fun feed(seq: Int, data: ByteArray, isOpus: Boolean) {
+    fun feed(seq: Int, data: ByteArray, audioMode: Int) {
         if (closed || data.isEmpty()) return
-        val chunk = AudioChunk(seq, data, isOpus)
+        val chunk = AudioChunk(seq, data, audioMode)
         if (!queue.offer(chunk)) {
             queue.poll()
             queue.offer(chunk)
         }
     }
 
-    fun feed(pcm: ByteArray) = feed(0, pcm, false)
+    fun feed(seq: Int, data: ByteArray, isOpus: Boolean) =
+        feed(seq, data, if (isOpus) Wire.AUDIO_FLAG_OPUS else 0)
+
+    fun feed(pcm: ByteArray) = feed(0, pcm, 0)
 
     fun close() {
         if (closed) return
@@ -157,5 +196,19 @@ class AudioIn(private val useOpus: Boolean = false) {
         private const val TAG = "StreamAudioIn"
         private const val MAX_QUEUE = 12
         private const val MAX_PLC_FRAMES = 2
+
+        internal data class RedSlice(val curOff: Int, val curLen: Int, val prevOff: Int, val prevLen: Int)
+
+        internal fun shouldPlayAudioSeq(lastSeq: Int, seq: Int): Boolean =
+            lastSeq == Int.MIN_VALUE || seq > lastSeq
+
+        internal fun parseRedPacket(data: ByteArray, size: Int): RedSlice? {
+            if (size < 3 || size > data.size) return null
+            val curLen = (data[0].toInt() and 0xFF) or ((data[1].toInt() and 0xFF) shl 8)
+            if (curLen <= 0 || 2 + curLen > size) return null
+            val prevOff = 2 + curLen
+            val prevLen = size - prevOff
+            return RedSlice(curOff = 2, curLen = curLen, prevOff = prevOff, prevLen = prevLen)
+        }
     }
 }

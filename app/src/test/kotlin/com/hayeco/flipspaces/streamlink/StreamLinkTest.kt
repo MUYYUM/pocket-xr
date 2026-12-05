@@ -4,6 +4,7 @@ import android.app.Application
 import com.hayeco.flipspaces.GlassesAutoOpen
 import com.hayeco.flipspaces.core.spatial.ImuReport
 import com.hayeco.flipspaces.core.spatial.ImuReportType
+import com.hayeco.flipspaces.streamin.AudioIn
 import com.hayeco.flipspaces.streamout.ImuSocketSource
 import com.hayeco.flipspaces.streamout.StreamOut
 import org.junit.Assert.assertArrayEquals
@@ -504,5 +505,128 @@ class StreamLinkTest {
         assertArrayEquals(full, finalFrame!!.data)
         assertEquals(4, asm.takeRecovered())
         assertEquals(0, asm.takeLost())
+    }
+
+    @Test
+    fun zeroCopyHeaderRsFecLinkNegotiationAndAudioRedWorkCleanly() {
+        // 1. Wire.parseHeader + FrameAssembler.pushRaw zero-copy + trailing block XOR (35 frags, tail drop 33)
+        val hdr = Wire.HeaderView()
+        val totalFrags = 35
+        val len35 = 34 * Wire.MAX_FRAGMENT + 111
+        val full35 = ByteArray(len35) { (it * 19 + 5).toByte() }
+        val asmXor = FrameAssembler()
+        for (f in 0 until totalFrags) {
+            if (f == 33) continue // 尾块只有 3 片 (32, 33, 34), blockStride = minOf(4, 3/2) = 1
+            val off = f * Wire.MAX_FRAGMENT
+            val n = minOf(Wire.MAX_FRAGMENT, len35 - off)
+            val payload = Wire.videoHeader(77, f, totalFrags, 555L) + full35.copyOfRange(off, off + n)
+            val rawPkt = Wire.packet(Wire.TYPE_VIDEO, f, true, payload)
+            assertTrue(Wire.parseHeader(rawPkt, rawPkt.size, hdr))
+            assertNull(asmXor.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, rawPkt, hdr.payloadOffset, hdr.payloadLen))
+        }
+        // 生成尾块 (start=32, count=3, blockStride=1) XOR 校验包
+        var tailMax = 0
+        var tailLenXor = 0
+        for (f in 32 until 35) {
+            val n = minOf(Wire.MAX_FRAGMENT, len35 - f * Wire.MAX_FRAGMENT)
+            if (n > tailMax) tailMax = n
+            tailLenXor = tailLenXor xor n
+        }
+        val tailParity = ByteArray(tailMax)
+        for (f in 32 until 35) {
+            val off = f * Wire.MAX_FRAGMENT
+            val n = minOf(Wire.MAX_FRAGMENT, len35 - off)
+            for (b in 0 until n) tailParity[b] = ((tailParity[b].toInt() and 0xFF) xor (full35[off + b].toInt() and 0xFF)).toByte()
+        }
+        val tailFecRaw = Wire.packet(Wire.TYPE_VIDEO_FEC, 99, true, Wire.fecHeader(77, 32, 3, totalFrags, 555L, tailLenXor) + tailParity, rsv = 1)
+        assertTrue(Wire.parseHeader(tailFecRaw, tailFecRaw.size, hdr))
+        val done35 = asmXor.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, tailFecRaw, hdr.payloadOffset, hdr.payloadLen)
+        assertNotNull(done35)
+        assertArrayEquals(full35, done35!!.data)
+        assertEquals(1, asmXor.takeRecovered())
+        assertEquals(0, asmXor.takeLost())
+
+        // 2. LinkSession fecMode RS bilateral negotiation & fallback XOR
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srv = LinkSession("Edge", "PXRLINK", 3840, 1080, 60, LinkSession.CODEC_HEVC, port, true, LinkSession.CODEC_AUDIO_OPUS, LinkSession.FEC_RS)
+            val srvFut = pool.submit<String?> { srv.accept(ss) }
+            val cli = LinkSession("OnePlus", "PXRLINK", 0, 0, 120, LinkSession.CODEC_HEVC, port, true, LinkSession.CODEC_AUDIO_OPUS, LinkSession.FEC_RS)
+            assertNull(cli.connect("127.0.0.1"))
+            assertNull(srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals(LinkSession.FEC_RS, cli.negotiatedFecMode)
+            assertEquals(LinkSession.FEC_RS, srv.negotiatedFecMode)
+            pool.shutdownNow()
+        }
+
+        // 3. FrameAssembler TYPE_VIDEO_RS recovers 3 arbitrary missing shards (0, 5, 11) in an 12-frag frame
+        val rsFrags = 12
+        val rsLen = 11 * Wire.MAX_FRAGMENT + 500
+        val rsFull = ByteArray(rsLen) { (it * 31 + 11).toByte() }
+        val expectedShards = Array(rsFrags) { f ->
+            val shard = ByteArray(Wire.RS_SHARD_SIZE)
+            val off = f * Wire.MAX_FRAGMENT
+            val n = minOf(Wire.MAX_FRAGMENT, rsLen - off)
+            shard[0] = (n and 0xFF).toByte()
+            shard[1] = ((n ushr 8) and 0xFF).toByte()
+            System.arraycopy(rsFull, off, shard, 2, n)
+            shard
+        }
+        val mockRsSolver: (Int, Int, Int, ByteArray, ByteArray) -> Boolean = { dCnt, pCnt, sSize, flat, marks ->
+            var missing = 0
+            for (i in 0 until dCnt + pCnt) if (marks[i].toInt() != 0) missing++
+            if (missing <= pCnt) {
+                for (d in 0 until dCnt) {
+                    if (marks[d].toInt() != 0) {
+                        System.arraycopy(expectedShards[d], 0, flat, d * sSize, sSize)
+                    }
+                }
+                true
+            } else {
+                false
+            }
+        }
+        val asmRs = FrameAssembler(mockRsSolver)
+        val rsDrops = setOf(0, 5, 11)
+        for (f in 0 until rsFrags) {
+            if (f in rsDrops) continue
+            val off = f * Wire.MAX_FRAGMENT
+            val n = minOf(Wire.MAX_FRAGMENT, rsLen - off)
+            val raw = Wire.packet(Wire.TYPE_VIDEO, f, true, Wire.videoHeader(888, f, rsFrags, 1234L) + rsFull.copyOfRange(off, off + n))
+            assertTrue(Wire.parseHeader(raw, raw.size, hdr))
+            assertNull(asmRs.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, raw, hdr.payloadOffset, hdr.payloadLen))
+        }
+        var rsDone: FrameAssembler.Frame? = null
+        val dummyParity = ByteArray(Wire.RS_SHARD_SIZE) { 0x5A.toByte() }
+        for (pIdx in 0 until Wire.RS_PARITY_MAX) {
+            val rsPkt = Wire.packet(
+                Wire.TYPE_VIDEO_RS,
+                50 + pIdx,
+                true,
+                Wire.rsHeader(888, 0, rsFrags, pIdx, Wire.RS_PARITY_MAX, rsFrags, 1234L) + dummyParity,
+            )
+            assertTrue(Wire.parseHeader(rsPkt, rsPkt.size, hdr))
+            rsDone = asmRs.pushRaw(hdr.type, hdr.keyframe, hdr.rsv, rsPkt, hdr.payloadOffset, hdr.payloadLen)
+        }
+        assertNotNull(rsDone)
+        assertArrayEquals(rsFull, rsDone!!.data)
+        assertEquals(3, asmRs.takeRecovered())
+        assertEquals(0, asmRs.takeLost())
+
+        // 4. AudioIn RFC 2198 RED slice parser & PLC late-packet seq deduplication
+        val curData = byteArrayOf(1, 2, 3, 4, 5)
+        val prevData = byteArrayOf(9, 8, 7)
+        val redPayload = byteArrayOf(5, 0) + curData + prevData
+        val redSlice = AudioIn.parseRedPacket(redPayload, redPayload.size)
+        assertNotNull(redSlice)
+        assertEquals(2, redSlice!!.curOff)
+        assertEquals(5, redSlice.curLen)
+        assertEquals(7, redSlice.prevOff)
+        assertEquals(3, redSlice.prevLen)
+        assertTrue(AudioIn.shouldPlayAudioSeq(Int.MIN_VALUE, 10))
+        assertFalse(AudioIn.shouldPlayAudioSeq(12, 12))
+        assertFalse(AudioIn.shouldPlayAudioSeq(12, 11))
+        assertTrue(AudioIn.shouldPlayAudioSeq(12, 13))
     }
 }

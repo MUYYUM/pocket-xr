@@ -17,8 +17,6 @@ Java_com_hayeco_flipspaces_streamlink_StreamOpus_nativeCreateEncoder(
     opus_encoder_ctl(enc, OPUS_SET_BITRATE(bitrateBps));
     opus_encoder_ctl(enc, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
     opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(5));
-    opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(1));
-    opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(5));
     return (jlong)(intptr_t)enc;
 }
 

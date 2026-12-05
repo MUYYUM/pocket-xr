@@ -179,6 +179,15 @@ vec2 warped(vec2 uv) {
     }
     if (!hit) zHit = prevD;
     highp float x = clamp(uv.x + uWarp.z * shiftAt(zHit, hold), 0.0, 1.0);
+    // 1.7.1: 深度陡坎背景侧微偏，减轻 6~10 档强立体前景边缘像素拉伸与色溢
+    highp float eps = max(uDispTexel.x * 0.5, 0.0022);
+    highp float dL = sampleDepthAt(vec2(clamp(x - eps, 0.0, 1.0), uv.y), dispOff);
+    highp float dR = sampleDepthAt(vec2(clamp(x + eps, 0.0, 1.0), uv.y), dispOff);
+    highp float cliff = abs(dL - dR);
+    if (cliff > 0.18 && zHit < 0.45 * (dL + dR)) {
+        highp float bgDir = dL > dR ? 1.0 : -1.0;
+        x = clamp(x + bgDir * eps * 1.35, 0.0, 1.0);
+    }
     return vec2(x, uv.y);
 }
 """
@@ -194,8 +203,8 @@ $ROUND
 $DEPTH_WARP
 void main() {
     vec2 uv = warped(vUv);
-    vec2 dx = dFdx(uv);
-    vec2 dy = dFdy(uv);
+    vec2 dx = clamp(dFdx(uv), vec2(-0.008), vec2(0.008));
+    vec2 dy = clamp(dFdy(uv), vec2(-0.008), vec2(0.008));
     vec4 c = texture(uSampler, uv + dx * -0.375 + dy * 0.125)
         + texture(uSampler, uv + dx * 0.125 + dy * 0.375)
         + texture(uSampler, uv + dx * 0.375 + dy * -0.125)

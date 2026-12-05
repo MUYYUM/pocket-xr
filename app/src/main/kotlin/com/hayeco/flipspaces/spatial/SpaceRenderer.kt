@@ -1908,6 +1908,9 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var delayRows = 0
     private var delayRowPose = false
 
+    /** 1.7.1: 无线串流模式附带的 RTT + 编解码额外预测延迟补偿（有线模式保持 0）。 */
+    @Volatile var wirelessExtraDelayMs: Float = 0f
+
     private fun glassesDelayMs(): Double {
         val sbs = stereo == StereoMode.SIDE_BY_SIDE
         val period = displayPeriodNs.takeIf { it > 0L } ?: com.hayeco.flipspaces.core.spatial.ModeGlassesDelay.REF_PERIOD_NS
@@ -1934,7 +1937,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 Log.i(tag, line)
             }
         }
-        return com.hayeco.flipspaces.core.spatial.ModeGlassesDelay.ms(predict, calibrated, sbs, period, displayRows, rowPose)
+        return com.hayeco.flipspaces.core.spatial.ModeGlassesDelay.ms(predict, calibrated, sbs, period, displayRows, rowPose) +
+            wirelessExtraDelayMs.toDouble().coerceIn(0.0, 60.0)
     }
 
     /**
