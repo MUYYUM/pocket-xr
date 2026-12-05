@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * - 支持 RFC 2198 Opus RED 带内上一帧真无损冗余恢复 + 超时 PLC 抖动掩蔽；
  * - 严格按序号过滤超时迟到包（`seq <= lastSeq`），根治 PLC 后迟到包重音问题，同时兼容旧版纯 Opus 与 PCM。
  */
-class AudioIn(private val useOpus: Boolean = false) {
+class AudioIn(val useOpus: Boolean = false) {
     private class AudioChunk(val seq: Int, val data: ByteArray, val audioMode: Int)
 
     @Volatile private var closed = false

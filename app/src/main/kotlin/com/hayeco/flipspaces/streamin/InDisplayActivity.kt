@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.Build
@@ -26,6 +27,8 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -46,19 +49,27 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 /**
- * 1.6.52 / 1.6.67: Edge S Pro（显示端）控制台与眼镜纯画面投射。
- * - 手机触屏保留控制台，附带局域网 UDP 自动发现广播、5GHz WiFi Direct 建组、远程「回正视角」、以及「口袋黑屏防误触模式」；
- * - 插入 **VITURE Pro Gen1 (35CA:101D)** 时通过 [Presentation] 投射纯画面，自动抑制 [GlassesAutoOpen] 与 USB 弹窗；
- * - 镜腿按键切换 2D (1920×1080) ↔ 3D SBS (3840×1080) 时自动通知一加 11 快速重协商分辨率。
+ * 1.6.52 / 1.8.0: GOOVIS D4 Lite 与双屏手机（Edge S Pro 等）通用的无线串流显示端。
+ * - 支持多主机并发待机接入（如一加 11 + Windows 电脑）与 `<150ms` 无断线一键切换；
+ * - 支持 **GOOVIS D4 Lite (RK3588S)** 单屏直投模式：无外接副屏时自动全屏输出至主屏，支持遥控器/方向键焦点导航、左右键盲切主机、与悬浮 HUD 菜单；
+ * - 兼容双屏手机插入 **VITURE Pro Gen1 (35CA:101D)** 时通过 [Presentation] 投射纯画面与手机口袋黑屏防误触。
  */
 class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var glassesStatusView: TextView
     private lateinit var liveStatsView: TextView
+    private lateinit var hostsContainer: LinearLayout
     private lateinit var logView: TextView
     private lateinit var scrollView: ScrollView
+    private lateinit var contentScroll: ScrollView
     private lateinit var previewHolderView: FrameLayout
     private lateinit var previewSurfaceView: SurfaceView
     private lateinit var previewHintView: TextView
+    private lateinit var fullScreenSurfaceView: SurfaceView
+    private lateinit var boxBannerView: TextView
+    private lateinit var boxHudOverlay: FrameLayout
+    private lateinit var hudTitleView: TextView
+    private lateinit var hudHostsContainer: LinearLayout
+    private lateinit var hudFirstFocusBtn: Button
     private lateinit var pocketOverlay: FrameLayout
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -73,10 +84,29 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     @Volatile private var activeGlassesW: Int = 0
     @Volatile private var activeGlassesH: Int = 0
     private var previewSurface: Surface? = null
+    private var fullScreenSurface: Surface? = null
+    private var boxModeEnabled: Boolean = false
+    private var boxFullscreenActive: Boolean = false
+    private var forceShowConsole: Boolean = false
+    private var hasVideoFrame: Boolean = false
+    private var boxHudVisible: Boolean = false
+    private var currentHosts: List<StreamIn.HostInfo> = emptyList()
     private var pocketShieldOn: Boolean = false
     private var autoOpenedApplied: Boolean = false
     private var backCallback: OnBackInvokedCallback? = null
     private val logLines = ArrayList<String>()
+
+    private val hideBannerTask = Runnable {
+        if (::boxBannerView.isInitialized) {
+            boxBannerView.visibility = View.GONE
+        }
+    }
+
+    private val hideHudTask = Runnable {
+        if (boxFullscreenActive && hasVideoFrame) {
+            setBoxHudVisible(false)
+        }
+    }
 
     private val unlockPocketTask = Runnable {
         setPocketShield(false)
@@ -112,7 +142,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         StreamInKeepAliveService.start(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val cb = OnBackInvokedCallback {
-                if (!pocketShieldOn) finish()
+                if (!handleCustomBack()) finish()
             }
             backCallback = cb
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
@@ -121,23 +151,59 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         displayManager = getSystemService(DisplayManager::class.java)
         displayMonitor = DisplayMonitor(this)
 
+        val streamPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val hasTouch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        val defaultBox = isBoxDisplayDevice(Build.MANUFACTURER, Build.MODEL, Build.BOARD, hasTouch)
+        boxModeEnabled = if (streamPrefs.contains(KEY_BOX_FULLSCREEN)) {
+            streamPrefs.getBoolean(KEY_BOX_FULLSCREEN, defaultBox)
+        } else {
+            defaultBox
+        }
+
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
 
-        val rootWrap = FrameLayout(this)
+        val rootWrap = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
+
+        fullScreenSurfaceView = SurfaceView(this).apply {
+            visibility = View.GONE
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    fullScreenSurface = holder.surface
+                    updateActiveOutputSurface()
+                }
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    fullScreenSurface = holder.surface
+                    updateActiveOutputSurface()
+                }
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    fullScreenSurface = null
+                    updateActiveOutputSurface()
+                }
+            })
+            setOnClickListener {
+                if (boxFullscreenActive) {
+                    setBoxHudVisible(!boxHudVisible)
+                }
+            }
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0F1319"))
             setPadding(px(18), px(20), px(18), px(14))
         }
 
+        val devLabel = friendlyDeviceName()
         val title = TextView(this).apply {
-            text = "无线串流显示（眼镜端）"
+            text = "无线串流显示 · 多主机接收"
             textSize = 20f
             setTextColor(Color.parseColor("#E8EEF5"))
         }
         val sub = TextView(this).apply {
-            text = "手机屏保留控制台，支持同 WiFi 自动发现；连接眼镜后自动纯净投屏。IP：${localIpv4()}"
+            text = "设备：$devLabel | 支持同时接入手机与电脑并在底部一键切换。IP：${localIpv4()}"
             textSize = 12.5f
             setTextColor(Color.parseColor("#98A4B3"))
             setPadding(0, px(4), 0, px(12))
@@ -150,15 +216,26 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }
 
         glassesStatusView = TextView(this).apply {
-            text = "眼镜状态：检测中…"
+            text = "显示模式：检测中…"
             textSize = 13f
             setTextColor(Color.parseColor("#E8EEF5"))
         }
         liveStatsView = TextView(this).apply {
-            text = "等待一加 11 连接… | IMU: ${imuTag()}"
+            text = "等待主机（一加 11 / PC）接入… | IMU: ${imuTag()}"
             textSize = 12.5f
             setTextColor(Color.parseColor("#8AB4F8"))
-            setPadding(0, px(6), 0, px(10))
+            setPadding(0, px(6), 0, px(8))
+        }
+
+        val hostsTitle = TextView(this).apply {
+            text = "已接入主机（可同时连接手机与电脑，点选秒切）"
+            textSize = 12f
+            setTextColor(Color.parseColor("#98A4B3"))
+            setPadding(0, px(2), 0, px(4))
+        }
+        hostsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, px(8))
         }
 
         val btnRow1 = LinearLayout(this).apply {
@@ -187,7 +264,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val recenterBtn = makeBtn("回正视角", "#1E4D3B").apply {
             setOnClickListener {
                 if (session?.sendRecenter() == true) {
-                    appendLog("已向主机发送回正视角指令")
+                    appendLog("已向当前主机发送回正视角指令")
                 } else {
                     appendLog("尚未连接主机，无法回正视角")
                 }
@@ -203,15 +280,28 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
         card.addView(glassesStatusView)
         card.addView(liveStatsView)
+        card.addView(hostsTitle)
+        card.addView(hostsContainer)
         card.addView(btnRow1)
         card.addView(btnRow2)
 
-        val streamPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val boxModeSwitch = Switch(this).apply {
+            text = "GOOVIS D4 Lite / 单屏直投全屏模式（来流自动隐去控制台）"
+            isChecked = boxModeEnabled
+            setTextColor(Color.parseColor("#E8EEF5"))
+            setPadding(0, px(10), 0, px(4))
+            setOnCheckedChangeListener { _, checked ->
+                boxModeEnabled = checked
+                forceShowConsole = false
+                streamPrefs.edit().putBoolean(KEY_BOX_FULLSCREEN, checked).apply()
+                refreshDisplayTarget()
+            }
+        }
         val autoOpenSwitch = Switch(this).apply {
             text = "插上眼镜自动进入串流显示模式"
             isChecked = streamPrefs.getBoolean(KEY_AUTO_OPEN_DISPLAY, false)
             setTextColor(Color.parseColor("#E8EEF5"))
-            setPadding(0, px(10), 0, px(4))
+            setPadding(0, px(4), 0, px(4))
             setOnCheckedChangeListener { _, checked ->
                 streamPrefs.edit().putBoolean(KEY_AUTO_OPEN_DISPLAY, checked).apply()
             }
@@ -225,11 +315,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 streamPrefs.edit().putBoolean(KEY_AUTO_POCKET_SHIELD, checked).apply()
             }
         }
+        card.addView(boxModeSwitch)
         card.addView(autoOpenSwitch)
         card.addView(autoPocketSwitch)
 
         previewHintView = TextView(this).apply {
-            text = "手机预览窗口（未插眼镜时用于验证画面；插上眼镜后自动切为眼镜纯黑全屏）"
+            text = "预览窗口（手机调试时显示；接副屏眼镜或启用单屏全屏直投时自动切换全屏）"
             textSize = 11.5f
             setTextColor(Color.parseColor("#98A4B3"))
             setPadding(0, px(10), 0, px(4))
@@ -241,12 +332,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 previewSurface = holder.surface
                 updateActiveOutputSurface()
             }
-
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                 previewSurface = holder.surface
                 updateActiveOutputSurface()
             }
-
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 previewSurface = null
                 updateActiveOutputSurface()
@@ -283,10 +372,85 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         root.addView(previewHolderView, previewParams)
         root.addView(scrollView, logParams)
 
-        val contentScroll = ScrollView(this).apply {
+        contentScroll = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(Color.parseColor("#0F1319"))
             addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        // GOOVIS D4 Lite 全屏遥控器悬浮菜单（方向键选择，确认键执行，菜单/返回呼出）
+        boxHudOverlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#99000000"))
+            val hudCard = LinearLayout(this@InDisplayActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundRect("#E6161D26", px(14))
+                setPadding(px(18), px(16), px(18), px(16))
+            }
+            hudTitleView = TextView(this@InDisplayActivity).apply {
+                text = "GOOVIS D4 Lite / 全屏遥控菜单（左右方向键可快速切换主机）"
+                textSize = 13.5f
+                setTextColor(Color.parseColor("#E8EEF5"))
+                setPadding(0, 0, 0, px(8))
+            }
+            hudHostsContainer = LinearLayout(this@InDisplayActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 0, 0, px(10))
+            }
+            val hudActions = LinearLayout(this@InDisplayActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            hudFirstFocusBtn = makeBtn("切换下一主机", "#2E6BE6").apply {
+                setOnClickListener {
+                    val next = session?.switchNextHost()
+                    showBoxBanner(if (next != null) "已切换主机：${next.name}" else "当前只有 1 台主机")
+                    resetHudAutoHide()
+                }
+            }
+            val hudRecenterBtn = makeBtn("回正视角", "#1E4D3B").apply {
+                setOnClickListener {
+                    session?.sendRecenter()
+                    showBoxBanner("已发送回正视角")
+                    resetHudAutoHide()
+                }
+            }
+            val hudConsoleBtn = makeBtn("完整控制台", "#253041").apply {
+                setOnClickListener {
+                    forceShowConsole = true
+                    setBoxHudVisible(false)
+                    applyFullscreenUiVisibility()
+                }
+            }
+            val hudHideBtn = makeBtn("隐藏菜单", "#2B3442").apply {
+                setOnClickListener { setBoxHudVisible(false) }
+            }
+            val hudQuitBtn = makeBtn("退出", "#9E3B3B").apply {
+                setOnClickListener { finish() }
+            }
+            listOf(hudFirstFocusBtn, hudRecenterBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    if (idx > 0) leftMargin = px(8)
+                }
+                hudActions.addView(b, lp)
+            }
+            hudCard.addView(hudTitleView)
+            hudCard.addView(hudHostsContainer)
+            hudCard.addView(hudActions)
+            addView(
+                hudCard,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                    bottomMargin = px(28)
+                },
+            )
+            setOnClickListener { setBoxHudVisible(false) }
+        }
+
+        boxBannerView = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = roundRect("#CC18202B", px(10))
+            setPadding(px(16), px(8), px(16), px(8))
         }
 
         pocketOverlay = FrameLayout(this).apply {
@@ -315,16 +479,22 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
         }
 
+        rootWrap.addView(fullScreenSurfaceView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rootWrap.addView(contentScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootWrap.addView(boxHudOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootWrap.addView(
+            boxBannerView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = px(22)
+            },
+        )
         rootWrap.addView(pocketOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(rootWrap)
 
-        // 启动 StreamIn 前先探测当前已接入眼镜的初始分辨率，消除手机预览与眼镜 3840x1080 启动竞态
-        val initialGlasses = displayMonitor.snapshot()
-            .filter(DisplaySelector::isEligible)
-            .maxByOrNull { it.widthPx.toLong() * it.heightPx }
-        val initW = initialGlasses?.widthPx ?: 1920
-        val initH = initialGlasses?.heightPx ?: 1080
+        // 先探测初始分辨率（外接副屏优先；若单屏直投开启则读主屏物理分辨率）
+        val initialSize = resolvePreferredInitialSize()
+        val initW = initialSize.first
+        val initH = initialSize.second
 
         session = StreamIn(
             pairCode = PAIR_CODE,
@@ -332,18 +502,20 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             initialHeight = initH,
             preferHevc = true,
             preferAudio = true,
+            deviceName = devLabel,
             batteryProvider = { readBatteryPct() },
         ).also {
             it.listener = this
             it.start()
         }
 
-        lanBroadcaster = LanDiscovery.Broadcaster("Edge S Pro") {
+        lanBroadcaster = LanDiscovery.Broadcaster(devLabel) {
             val gw = activeGlassesW
             val gh = activeGlassesH
             if (gw > 0 && gh > 0) Triple(gw, gh, true) else Triple(1920, 1080, false)
         }.also { it.start() }
 
+        renderHostChips(emptyList())
         displayManager.registerDisplayListener(displayListener, mainHandler)
         refreshDisplayTarget()
     }
@@ -353,8 +525,159 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         setIntent(intent)
         if (intent.getBooleanExtra("autoFromPlug", false)) {
             autoOpenedApplied = false
+            forceShowConsole = false
             refreshDisplayTarget()
         }
+    }
+
+    private fun resolvePreferredInitialSize(): Pair<Int, Int> {
+        val ext = displayMonitor.snapshot()
+            .filter(DisplaySelector::isEligible)
+            .maxByOrNull { it.widthPx.toLong() * it.heightPx }
+        if (ext != null) return ext.widthPx to ext.heightPx
+        if (boxModeEnabled) {
+            val mainDisp = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+            val m = mainDisp?.mode
+            if (m != null && m.physicalWidth > 0 && m.physicalHeight > 0) {
+                return m.physicalWidth to m.physicalHeight
+            }
+        }
+        return 1920 to 1080
+    }
+
+    private fun renderHostChips(hosts: List<StreamIn.HostInfo>) {
+        currentHosts = hosts
+        if (!::hostsContainer.isInitialized) return
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+
+        hostsContainer.removeAllViews()
+        if (hosts.isEmpty()) {
+            hostsContainer.addView(
+                TextView(this).apply {
+                    text = "暂无在线主机（手机点「开始串流」或电脑开启 Pocket XR 推流后即刻显示）"
+                    textSize = 11.5f
+                    setTextColor(Color.parseColor("#6E7B8B"))
+                },
+            )
+        } else {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            hosts.forEachIndexed { idx, h ->
+                val tag = if (h.active) "● 当前" else "○ 待机"
+                val chip = makeBtn("$tag  ${h.name} (${h.width}×${h.height})", if (h.active) "#1E6F4E" else "#232D3B").apply {
+                    textSize = 11.5f
+                    setOnClickListener {
+                        if (!h.active) {
+                            session?.switchToHost(h.ip)
+                            showBoxBanner("已切换主机：${h.name}")
+                        }
+                    }
+                }
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    if (idx > 0) leftMargin = px(6)
+                }
+                row.addView(chip, lp)
+            }
+            hostsContainer.addView(row)
+        }
+
+        if (::hudHostsContainer.isInitialized) {
+            hudHostsContainer.removeAllViews()
+            if (hosts.isEmpty()) {
+                hudHostsContainer.addView(
+                    TextView(this).apply {
+                        text = "等待主机接入…"
+                        textSize = 12f
+                        setTextColor(Color.parseColor("#98A4B3"))
+                    },
+                )
+            } else {
+                hosts.forEachIndexed { idx, h ->
+                    val tag = if (h.active) "● " else "○ "
+                    val chip = makeBtn("$tag${h.name}", if (h.active) "#1E6F4E" else "#253041").apply {
+                        textSize = 12f
+                        setOnClickListener {
+                            session?.switchToHost(h.ip)
+                            showBoxBanner("已切换主机：${h.name}")
+                            resetHudAutoHide()
+                        }
+                    }
+                    val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        if (idx > 0) leftMargin = px(8)
+                    }
+                    hudHostsContainer.addView(chip, lp)
+                }
+            }
+        }
+    }
+
+    private fun showBoxBanner(text: String) {
+        if (!::boxBannerView.isInitialized) return
+        boxBannerView.text = text
+        boxBannerView.visibility = View.VISIBLE
+        mainHandler.removeCallbacks(hideBannerTask)
+        mainHandler.postDelayed(hideBannerTask, 2_500L)
+    }
+
+    private fun setBoxHudVisible(visible: Boolean) {
+        boxHudVisible = visible
+        if (!::boxHudOverlay.isInitialized) return
+        boxHudOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+        mainHandler.removeCallbacks(hideHudTask)
+        if (visible) {
+            hudFirstFocusBtn.post { hudFirstFocusBtn.requestFocus() }
+            resetHudAutoHide()
+        }
+    }
+
+    private fun resetHudAutoHide() {
+        mainHandler.removeCallbacks(hideHudTask)
+        if (boxHudVisible && boxFullscreenActive && hasVideoFrame) {
+            mainHandler.postDelayed(hideHudTask, 8_000L)
+        }
+    }
+
+    private fun applyFullscreenUiVisibility() {
+        val immersive = boxFullscreenActive && hasVideoFrame && !forceShowConsole
+        contentScroll.visibility = if (immersive) View.GONE else View.VISIBLE
+        if (!immersive) {
+            setBoxHudVisible(false)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { ctl ->
+                if (immersive) {
+                    ctl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    ctl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                } else {
+                    ctl.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (immersive) {
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            } else {
+                View.SYSTEM_UI_FLAG_VISIBLE
+            }
+        }
+    }
+
+    private fun handleCustomBack(): Boolean {
+        if (pocketShieldOn) return true
+        if (boxHudVisible) {
+            setBoxHudVisible(false)
+            return true
+        }
+        if (boxFullscreenActive && hasVideoFrame && !forceShowConsole) {
+            setBoxHudVisible(true)
+            return true
+        }
+        return false
     }
 
     private fun setPocketShield(on: Boolean) {
@@ -367,7 +690,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (pocketShieldOn) return
+        if (handleCustomBack()) return
         super.onBackPressed()
     }
 
@@ -381,6 +704,37 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 KeyEvent.ACTION_UP -> mainHandler.removeCallbacks(volumeRecenterTask)
             }
             return true
+        }
+        if (boxFullscreenActive && hasVideoFrame && !forceShowConsole && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (!boxHudVisible) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        setBoxHudVisible(true)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val next = session?.switchNextHost()
+                        if (next != null && currentHosts.size >= 2) {
+                            showBoxBanner("已切换主机：${next.name}")
+                        } else {
+                            setBoxHudVisible(true)
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                        if (session?.sendRecenter() == true) {
+                            showBoxBanner("已发送回正视角")
+                        }
+                        return true
+                    }
+                }
+            } else {
+                resetHudAutoHide()
+                if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+                    setBoxHudVisible(false)
+                    return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -405,27 +759,53 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
         if (glasses == null || extDisplay == null) {
             if (presentation != null) {
-                appendLog("眼镜外接屏已断开，画面切回手机预览窗口")
+                appendLog("眼镜外接屏已断开，切回单屏模式")
             }
             dismissPresentation()
+            if (boxModeEnabled) {
+                val mainDisp = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+                val mode = mainDisp?.mode
+                val w = mode?.physicalWidth?.takeIf { it > 0 } ?: 1920
+                val h = mode?.physicalHeight?.takeIf { it > 0 } ?: 1080
+                boxFullscreenActive = true
+                activeGlassesDisplayId = Display.DEFAULT_DISPLAY
+                activeGlassesW = w
+                activeGlassesH = h
+                fullScreenSurfaceView.visibility = View.VISIBLE
+                previewHolderView.visibility = View.GONE
+                val modeNote = if (w >= 3840) "3D SBS ($w×$h)" else "2D ($w×$h)"
+                previewHintView.text = "GOOVIS D4 Lite / 单屏直投模式 [$modeNote]：来流后自动全屏，按方向键/菜单呼出控制栏"
+                glassesStatusView.text = "显示模式：单屏全屏直投 [$modeNote | IMU：${imuTag()}]"
+                applyFullscreenUiVisibility()
+                updateActiveOutputSurface()
+                session?.requestResolutionSync(w, h)
+                return
+            }
+
+            boxFullscreenActive = false
+            fullScreenSurfaceView.visibility = View.GONE
             activeGlassesDisplayId = -1
             activeGlassesW = 0
             activeGlassesH = 0
             previewHolderView.visibility = View.VISIBLE
             previewHintView.text = "未检测到眼镜外接屏：当前在手机预览窗显示（支持 2D 1920×1080 / 3D 3840×1080）"
-            glassesStatusView.text = "眼镜状态：未连接外接屏（IMU：${imuTag()}）"
+            glassesStatusView.text = "显示模式：未连接外接屏（IMU：${imuTag()}）"
+            applyFullscreenUiVisibility()
             updateActiveOutputSurface()
             return
         }
 
+        boxFullscreenActive = false
+        fullScreenSurfaceView.visibility = View.GONE
         val w = glasses.widthPx
         val h = glasses.heightPx
         val prevW = activeGlassesW
         val prevH = activeGlassesH
         val modeNote = if (w >= 3840) "3D SBS ($w×$h)" else "2D 平屏 ($w×$h)"
-        glassesStatusView.text = "眼镜状态：已连接 ${glasses.name} [$modeNote]"
+        glassesStatusView.text = "显示模式：外接屏 ${glasses.name} [$modeNote]"
         previewHolderView.visibility = View.GONE
-        previewHintView.text = "已投屏至眼镜 ($modeNote)：眼镜切 2D/3D 会自动通知主机重协商；可点「口袋黑屏防误触」"
+        previewHintView.text = "已投屏至外接眼镜 ($modeNote)：眼镜切 2D/3D 会自动通知主机重协商；可点「口袋黑屏防误触」"
+        applyFullscreenUiVisibility()
 
         if (presentation != null && activeGlassesDisplayId == glasses.id && prevW == w && prevH == h) {
             updateActiveOutputSurface()
@@ -439,9 +819,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val p = GlassesStreamPresentation(this, extDisplay) { updateActiveOutputSurface() }
         presentation = p
         runCatching { p.show() }
-            .onSuccess { appendLog("已打开眼镜 Presentation：${glasses.name} ($w×$h)") }
+            .onSuccess { appendLog("已打开外接屏 Presentation：${glasses.name} ($w×$h)") }
             .onFailure {
-                appendLog("打开眼镜 Presentation 失败：${it.message}")
+                appendLog("打开外接屏 Presentation 失败：${it.message}")
                 presentation = null
             }
         updateActiveOutputSurface()
@@ -469,6 +849,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val outW = if (activeGlassesW > 0) activeGlassesW else 3840
             val outH = if (activeGlassesH > 0) activeGlassesH else 1080
             s.setOutputSurface(pres.surface, outW, outH)
+        } else if (boxFullscreenActive && fullScreenSurface?.isValid == true) {
+            val outW = if (activeGlassesW > 0) activeGlassesW else 1920
+            val outH = if (activeGlassesH > 0) activeGlassesH else 1080
+            s.setOutputSurface(fullScreenSurface, outW, outH)
         } else {
             val prev = previewSurface
             if (prev != null && prev.isValid) {
@@ -481,21 +865,25 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     private fun restartStreamSession() {
         session?.close()
-        val initW = if (activeGlassesW > 0) activeGlassesW else 1920
-        val initH = if (activeGlassesH > 0) activeGlassesH else 1080
+        hasVideoFrame = false
+        renderHostChips(emptyList())
+        val (initW, initH) = resolvePreferredInitialSize()
+        val devLabel = friendlyDeviceName()
         session = StreamIn(
             pairCode = PAIR_CODE,
             initialWidth = initW,
             initialHeight = initH,
             preferHevc = true,
             preferAudio = true,
+            deviceName = devLabel,
             batteryProvider = { readBatteryPct() },
         ).also {
             it.listener = this
             it.start()
         }
+        applyFullscreenUiVisibility()
         updateActiveOutputSurface()
-        appendLog("已重置串流监听 (${initW}×${initH})，本机 IP：${localIpv4()}")
+        appendLog("已重置多主机监听 (${initW}×${initH})，本机 IP：${localIpv4()}")
     }
 
     private fun startP2pGroup() {
@@ -579,7 +967,21 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     }
 
     override fun onVideoActive() {
-        runOnUiThread { appendLog("首帧视频已解码上屏") }
+        runOnUiThread {
+            hasVideoFrame = true
+            appendLog("首帧视频已解码上屏")
+            applyFullscreenUiVisibility()
+        }
+    }
+
+    override fun onHostsChanged(hosts: List<StreamIn.HostInfo>) {
+        runOnUiThread {
+            renderHostChips(hosts)
+            if (hosts.isEmpty()) {
+                hasVideoFrame = false
+                applyFullscreenUiVisibility()
+            }
+        }
     }
 
     override fun onStats(stats: StreamIn.Stats) {
@@ -589,11 +991,19 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val audioMode = if (stats.audioOn) stats.audioCodec.uppercase() else "OFF"
             val depthTag = if (stats.bitDepth == 10) " 10bit" else ""
             val nackTag = if (stats.nackSent > 0) " | NACK ${stats.nackSent}" else ""
+            val hostsTag = if (stats.hostCount > 1) " [${stats.hostCount}台接入]" else ""
             liveStatsView.text = if (stats.linked) {
-                "已连接 ${stats.peerName} | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
+                "已连接 ${stats.peerName}$hostsTag | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
                     "FEC恢复 ${stats.fecRecovered}$nackTag | 丢帧 ${stats.lostFrames} | 音频 $audioMode | $imuMode ${stats.imuHz}Hz ($ht)"
             } else {
-                "等待一加 11 连接… | 本机 IP：${localIpv4()} | IMU 已发 ${stats.imuSent} ($ht)"
+                if (hasVideoFrame) {
+                    hasVideoFrame = false
+                    applyFullscreenUiVisibility()
+                }
+                "等待主机连接… | 本机 IP：${localIpv4()} | IMU 已发 ${stats.imuSent} ($ht)"
+            }
+            if (::hudTitleView.isInitialized && stats.linked) {
+                hudTitleView.text = "${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}（方向键左右切源）"
             }
         }
     }
@@ -613,9 +1023,24 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             text = label
             textSize = 12f
             isAllCaps = false
+            isFocusable = true
+            isFocusableInTouchMode = false
             setTextColor(Color.parseColor("#E8EEF5"))
-            background = roundRect(hexBg, px10)
+            background = focusableRect(hexBg, px10)
             setPadding(px10, px10, px10, px10)
+        }
+    }
+
+    private fun focusableRect(hex: String, radiusPx: Int): StateListDrawable {
+        val focused = GradientDrawable().apply {
+            setColor(Color.parseColor(hex))
+            cornerRadius = radiusPx.toFloat()
+            setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(2), Color.parseColor("#7CC4FF"))
+        }
+        val normal = roundRect(hex, radiusPx)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(), normal)
         }
     }
 
@@ -640,7 +1065,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         return if (out.isEmpty()) "未知" else out.joinToString(", ")
     }
 
-    /** 投射到 VITURE Pro Gen1 眼镜外接屏上的纯净无遮挡视频画面。 */
+    /** 投射到外接眼镜屏幕上的纯净无遮挡视频画面。 */
     private class GlassesStreamPresentation(
         outerContext: Context,
         display: Display,
@@ -662,12 +1087,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     surface = holder.surface
                     onSurfaceReady()
                 }
-
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                     surface = holder.surface
                     onSurfaceReady()
                 }
-
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
                     surface = null
                     onSurfaceReady()
@@ -683,9 +1106,26 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val PREFS_NAME = "stream_prefs"
         private const val KEY_AUTO_OPEN_DISPLAY = "auto_open_stream_display"
         private const val KEY_AUTO_POCKET_SHIELD = "auto_pocket_shield"
+        private const val KEY_BOX_FULLSCREEN = "box_fullscreen_mode"
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L
         private const val VOLUME_HOLD_RECENTER_MS = 600L
+
+        internal fun isBoxDisplayDevice(
+            manufacturer: String,
+            model: String,
+            board: String,
+            hasTouchscreen: Boolean,
+        ): Boolean {
+            if (!hasTouchscreen) return true
+            val blob = "$manufacturer $model $board".lowercase(java.util.Locale.ROOT)
+            return blob.contains("goovis") || blob.contains("d4") || blob.contains("rk3588")
+        }
+
+        internal fun friendlyDeviceName(): String {
+            val m = Build.MODEL.orEmpty().trim()
+            return m.ifEmpty { "Pocket XR Display" }
+        }
     }
 }

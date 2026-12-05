@@ -96,24 +96,36 @@ class DecoderIn(
         }
         releaseCodecOnThread()
         applySurfaceFrameRate(output, fps)
-        val f = MediaFormat.createVideoFormat(mime, w, h)
-        f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Wire.MAX_FRAME)
-        runCatching {
-            codec = MediaCodec.createDecoderByType(mime).apply {
-                setCallback(codecCallback, handler)
-                configure(f, output, null, 0)
-                start()
+        var lastErr: Throwable? = null
+        for (lowLatency in listOf(true, false)) {
+            var created: MediaCodec? = null
+            try {
+                val f = MediaFormat.createVideoFormat(mime, w, h)
+                if (lowLatency) {
+                    f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                }
+                f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Wire.MAX_FRAME)
+                created = MediaCodec.createDecoderByType(mime).apply {
+                    setCallback(codecCallback, handler)
+                    configure(f, output, null, 0)
+                    start()
+                }
+                codec = created
+                curW = w
+                curH = h
+                curMime = mime
+                curFps = fps
+                Log.i(TAG, "async decoder configured: $mime ${w}x$h @${fps}fps (lowLatency=$lowLatency)")
+                return
+            } catch (t: Throwable) {
+                lastErr = t
+                runCatching { created?.stop() }
+                runCatching { created?.release() }
+                Log.w(TAG, "decoder configure($mime ${w}x$h lowLatency=$lowLatency) failed: ${t.message}")
             }
-            curW = w
-            curH = h
-            curMime = mime
-            curFps = fps
-            Log.i(TAG, "async decoder configured: $mime ${w}x$h @${fps}fps")
-        }.onFailure {
-            Log.w(TAG, "decoder configure($mime ${w}x$h) failed: ${it.message}")
-            releaseCodecOnThread()
         }
+        Log.w(TAG, "decoder configure($mime ${w}x$h) failed completely: ${lastErr?.message}")
+        releaseCodecOnThread()
     }
 
     private fun applySurfaceFrameRate(surface: Surface, fps: Int) {

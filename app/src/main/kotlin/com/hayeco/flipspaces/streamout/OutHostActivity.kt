@@ -565,8 +565,10 @@ class OutHostActivity : Activity() {
         val fecLabel = if (!s.fecOn) "关" else if (s.fecMode == LinkSession.FEC_RS) "RS(16+${s.rsParity})" else "交错XOR×${s.fecStride}"
         val nackTag = if (s.nackRetransmitted > 0) " | NACK补片 ${s.nackRetransmitted}" else ""
         val depthTag = if (s.bitDepth == 10) " 10bit" else ""
-        liveStatsView.setTextColor(Color.parseColor(if (s.audioSilentWarning) "#F6AD55" else "#8AB4F8"))
-        liveStatsView.text = if (s.connected) {
+        liveStatsView.setTextColor(Color.parseColor(if (s.audioSilentWarning) "#F6AD55" else if (s.standby) "#FBBF24" else "#8AB4F8"))
+        liveStatsView.text = if (s.connected && s.standby) {
+            "已连接 ${s.peerName} [待机中 · 显示端正在看其他主机] | RTT ${"%.1f".format(s.rttMs)}ms$batText"
+        } else if (s.connected) {
             "已连接 ${s.peerName} | ${s.width}×${s.height} ${s.codec.uppercase()}$depthTag ${s.fps}/${s.targetFps}fps (${s.renderPath}) | " +
                 "${"%.1f".format(s.bitrateMbps)}Mbps | $fecLabel$nackTag | RTT ${"%.1f".format(s.rttMs)}ms | 预测+${"%.0f".format(s.wirelessPredictMs)}ms | $imuTag ${s.imuHz}Hz | 丢包 ${s.lostPackets}$audioTag$batText"
         } else if (st.running) {

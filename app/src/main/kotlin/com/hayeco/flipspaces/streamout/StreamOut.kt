@@ -99,6 +99,7 @@ class StreamOut(
         val nackRetransmitted: Int = 0,
         val bitDepth: Int = 8,
         val audioSilentWarning: Boolean = false,
+        val standby: Boolean = false,
     )
 
     interface Listener {
@@ -138,6 +139,7 @@ class StreamOut(
     @Volatile private var currentRsParity = 1
     @Volatile private var nackRetransmittedTotal = 0
     @Volatile private var audioSilentWarning = false
+    @Volatile private var standbyPaused = false
     @Volatile private var currentPredictMs = 18f
     private val adaptiveRs = AdaptiveRsController()
     private val nackCacheLock = Any()
@@ -208,6 +210,7 @@ class StreamOut(
         nackRetransmittedTotal = 0
         currentRsParity = 1
         audioSilentWarning = false
+        standbyPaused = false
         adaptiveRs.reset()
         synchronized(nackCacheLock) {
             for (slot in historySlots) slot.id = -1
@@ -459,6 +462,21 @@ class StreamOut(
                                 listener?.onText("显示端切换分辨率，正在快速重协商…")
                                 return
                             }
+                            Wire.CTRL_STANDBY -> {
+                                if (!standbyPaused) {
+                                    standbyPaused = true
+                                    audioOut?.sendingEnabled = false
+                                    listener?.onText("显示端已切至其他主机，本机进入低功耗待机（心跳保持）")
+                                }
+                            }
+                            Wire.CTRL_ACTIVE -> {
+                                if (standbyPaused) {
+                                    standbyPaused = false
+                                    audioOut?.sendingEnabled = audioActive
+                                    encoder?.requestIdr()
+                                    listener?.onText("显示端已切回本机，已恢复推流")
+                                }
+                            }
                         }
                     }
                 }
@@ -515,6 +533,7 @@ class StreamOut(
                 nackRetransmitted = nackRetransmittedTotal,
                 bitDepth = negotiatedBitDepth,
                 audioSilentWarning = audioSilentWarning,
+                standby = standbyPaused,
             ),
         )
     }
@@ -592,7 +611,7 @@ class StreamOut(
     ) {
         val sock = socket ?: return
         val addr = peer ?: return
-        if (closed || size <= 0) return
+        if (closed || size <= 0 || standbyPaused) return
 
         val csdLen = csdPrefix?.size ?: 0
         val totalLen = csdLen + size

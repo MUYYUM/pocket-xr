@@ -33,6 +33,8 @@ object Wire {
 
     const val CTRL_RECENTER = 1
     const val CTRL_RENEGOTIATE = 2
+    const val CTRL_STANDBY = 3
+    const val CTRL_ACTIVE = 4
 
     const val HEADER = 11
     const val MAX_FRAGMENT = 1200          // 一个 UDP 分片的载荷上限（留头空间）

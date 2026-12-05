@@ -50,6 +50,8 @@ class LinkSession(
         private set
     var negotiatedBitDepth: Int = 8
         private set
+    var peerIp: String = ""
+        private set
 
     /** 时钟同步结果（客户端）：与服务端时钟的偏移 ns（服务端 - 客户端），以及 RTT ns。服务端侧为 0。 */
     var clockOffsetNs: Long = 0L
@@ -81,6 +83,7 @@ class LinkSession(
     }
 
     private fun handshake(s: Socket, client: Boolean): String? {
+        peerIp = s.inetAddress?.hostAddress.orEmpty()
         try {
             val out = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
             val inp = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))

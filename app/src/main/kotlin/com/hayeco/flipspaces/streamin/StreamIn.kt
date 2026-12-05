@@ -1,5 +1,7 @@
 package com.hayeco.flipspaces.streamin
 
+import android.os.Build
+import android.util.Log
 import android.view.Surface
 import com.hayeco.flipspaces.core.spatial.ImuReport
 import com.hayeco.flipspaces.core.spatial.ImuReportType
@@ -14,14 +16,17 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 1.6.52 / 1.6.66: Edge S Pro 端的串流显示会话。
- * - 常驻 TCP/UDP 监听与 6s 空闲自动重连；
- * - 支持热切换渲染 Surface（如手机预览 ↔ VITURE Pro Gen1 眼镜 Presentation 或 2D/3D 分辨率切换）而不断开 WiFi Direct；
- * - 集成 XOR FEC 单包无感恢复、48kHz 低延迟无线音频播放（[AudioIn]），以及 2MB UDP 大缓冲。
+ * 1.6.52 / 1.8.0: GOOVIS D4 Lite / Edge S Pro 端的并发多主机显示接收器。
+ * - 常驻 TCP `:9943` + UDP `:9944`：允许同时接入最多 4 台主机（如 一加 11 + Windows 电脑），
+ *   当前活跃主机直出解码上屏，其余主机保持 `CTRL_STANDBY` 低功耗待机与 `TYPE_CLOCK` 心跳；
+ * - 支持 `<150ms` 无断线一键切换信源（[switchToHost] / [switchNextHost]），并在主源掉线时自动切换至下一个待机源；
+ * - 集成零拷贝 RX、自适应 `nanors` RS FEC、选择性 NACK 单片重传与 `Surface.setFrameRate` 锁频。
  */
 class StreamIn(
     private val pairCode: String,
@@ -31,8 +36,23 @@ class StreamIn(
     private val fps: Int = 60,
     private val preferHevc: Boolean = true,
     private val preferAudio: Boolean = true,
+    private val deviceName: String = defaultDeviceName(),
     private val batteryProvider: () -> Int = { -1 },
 ) {
+    data class HostInfo(
+        val ip: String,
+        val name: String,
+        val width: Int,
+        val height: Int,
+        val fps: Int,
+        val codec: String,
+        val bitDepth: Int,
+        val audioOn: Boolean,
+        val audioCodec: String,
+        val active: Boolean,
+        val lastSeenMs: Long,
+    )
+
     data class Stats(
         val linked: Boolean,
         val peerName: String = "",
@@ -49,6 +69,7 @@ class StreamIn(
         val poseDirect: Boolean = false,
         val bitDepth: Int = 8,
         val nackSent: Int = 0,
+        val hostCount: Int = 0,
     )
 
     interface Listener {
@@ -56,19 +77,47 @@ class StreamIn(
         fun onError(text: String)
         fun onVideoActive() {}
         fun onStats(stats: Stats) {}
+        fun onHostsChanged(hosts: List<HostInfo>) {}
     }
 
+    private class HostSlot(
+        val ip: String,
+        var name: String,
+        var width: Int,
+        var height: Int,
+        var fps: Int,
+        var codec: String,
+        var mime: String,
+        var bitDepth: Int,
+        var audioOn: Boolean,
+        var audioCodec: String,
+        var udpAddr: InetAddress? = runCatching { InetAddress.getByName(ip) }.getOrNull(),
+        var udpPort: Int = Wire.PORT_STREAM,
+        var lastUdpMs: Long = System.currentTimeMillis(),
+        var lastStandbySentMs: Long = 0L,
+    )
+
     private val surfaceLock = Any()
+    private val hostLock = Any()
+    private val audioLock = Any()
+    private val ctrlExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "stream-in-ctrl").apply { isDaemon = true }
+    }
+
     @Volatile private var outputSurface: Surface? = initialOutput
     @Volatile private var targetWidth: Int = initialWidth
     @Volatile private var targetHeight: Int = initialHeight
 
     private var server: ServerSocket? = null
-    private var socket: DatagramSocket? = null
+    @Volatile private var socket: DatagramSocket? = null
     private var decoder: DecoderIn? = null
     private var audioIn: AudioIn? = null
+
+    private val hosts = ConcurrentHashMap<String, HostSlot>()
+    @Volatile private var activeHostIp: String? = null
     @Volatile private var activeMime: String = LinkSession.mimeOf(LinkSession.CODEC_HEVC)
     @Volatile private var activeCodecName: String = ""
+    @Volatile private var activePeerName: String = ""
     @Volatile private var streamWidth: Int = initialWidth
     @Volatile private var streamHeight: Int = initialHeight
     @Volatile private var streamFps: Int = fps.coerceIn(30, 120)
@@ -85,19 +134,86 @@ class StreamIn(
     private var feedbackMs = 0L
     private var lastIdrMs = 0L
     private var lastStatsMs = 0L
+    private var gotVideo = false
     private val decodedFrames = AtomicInteger(0)
     private val fecRecoveredTotal = AtomicInteger(0)
     private val lostTotal = AtomicInteger(0)
     private val nackSentTotal = AtomicInteger(0)
     private val imuSentTotal = AtomicLong(0L)
+    private val fallbackIdCounter = AtomicInteger(1)
     @Volatile private var poseDirectActive = false
     @Volatile private var negotiatedAudioCodecName = LinkSession.CODEC_AUDIO_PCM
+    @Volatile private var activeAudioOn = false
     private var prevImuSent = 0L
-    @Volatile private var forceReconnect = false
 
     var listener: Listener? = null
 
-    /** 热更新目标渲染 Surface 与当前眼镜分辨率（不断开当前会话与 P2P）。 */
+    /** 返回当前在线（活跃 + 待机）的全部主机列表，按接入 IP 稳定排序。 */
+    fun listHosts(): List<HostInfo> {
+        val activeIp = activeHostIp
+        return hosts.values
+            .map { s ->
+                HostInfo(
+                    ip = s.ip,
+                    name = s.name,
+                    width = s.width,
+                    height = s.height,
+                    fps = s.fps,
+                    codec = s.codec,
+                    bitDepth = s.bitDepth,
+                    audioOn = s.audioOn,
+                    audioCodec = s.audioCodec,
+                    active = s.ip == activeIp,
+                    lastSeenMs = s.lastUdpMs,
+                )
+            }
+            .sortedWith(compareByDescending<HostInfo> { it.active }.thenBy { it.ip })
+    }
+
+    /** 切换当前上屏显示的主机；旧主机进入低功耗待机并保持心跳。 */
+    fun switchToHost(ip: String): Boolean {
+        val prevIp: String?
+        val target: HostSlot
+        synchronized(hostLock) {
+            target = hosts[ip] ?: return false
+            prevIp = activeHostIp
+            if (prevIp == ip) {
+                ctrlExecutor.execute {
+                    sendCtrlToSlot(target, Wire.CTRL_ACTIVE)
+                    sendIdrToSlot(target)
+                }
+                return true
+            }
+            val prevSlot = prevIp?.let { hosts[it] }
+            if (prevSlot != null) {
+                ctrlExecutor.execute { sendCtrlToSlot(prevSlot, Wire.CTRL_STANDBY) }
+            }
+            activateHostLocked(target)
+        }
+        ctrlExecutor.execute {
+            sendCtrlToSlot(target, Wire.CTRL_ACTIVE)
+            sendIdrToSlot(target)
+        }
+        notifyHostsChanged()
+        listener?.onText("已切换至主机：${target.name} (${target.ip})")
+        return true
+    }
+
+    /** 切换到下一台待机主机，返回目标主机信息。 */
+    fun switchNextHost(): HostInfo? {
+        val ordered = hosts.values.sortedBy { it.ip }
+        if (ordered.size < 2) return ordered.firstOrNull()?.let { s ->
+            HostInfo(s.ip, s.name, s.width, s.height, s.fps, s.codec, s.bitDepth, s.audioOn, s.audioCodec, s.ip == activeHostIp, s.lastUdpMs)
+        }
+        val curIdx = ordered.indexOfFirst { it.ip == activeHostIp }
+        val next = ordered[(curIdx + 1) % ordered.size]
+        if (switchToHost(next.ip)) {
+            return HostInfo(next.ip, next.name, next.width, next.height, next.fps, next.codec, next.bitDepth, next.audioOn, next.audioCodec, true, next.lastUdpMs)
+        }
+        return null
+    }
+
+    /** 热更新目标渲染 Surface 与当前眼镜分辨率（不断开多主机监听）。 */
     fun setOutputSurface(surface: Surface?, width: Int, height: Int) {
         synchronized(surfaceLock) {
             val sameSurface = outputSurface === surface
@@ -123,26 +239,39 @@ class StreamIn(
         }
     }
 
-    /** 通知主机端（一加 11）按新的眼镜 2D/3D 分辨率快速重协商。 */
+    /** 通知当前活跃主机按新的 2D/3D 分辨率快速重协商。 */
     fun requestResolutionSync(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         targetWidth = width
         targetHeight = height
-        if (!linkedSession || (streamWidth == width && streamHeight == height)) return
-        Thread({
-            sendCtrlBlocking(Wire.CTRL_RENEGOTIATE)
-            forceReconnect = true
-            runCatching { socket?.close() }
-        }, "stream-in-reneg").start()
+        val slot = activeHostIp?.let { hosts[it] } ?: return
+        if (streamWidth == width && streamHeight == height) return
+        ctrlExecutor.execute { sendCtrlToSlot(slot, Wire.CTRL_RENEGOTIATE) }
     }
 
-    /** 请求主机端空间回正视角。 */
+    /** 请求当前活跃主机空间回正视角。 */
     fun sendRecenter(): Boolean {
-        if (!linkedSession || peer == null) return false
-        Thread({
-            sendCtrlBlocking(Wire.CTRL_RECENTER)
-        }, "stream-in-recenter").start()
+        val slot = activeHostIp?.let { hosts[it] }
+        if (!linkedSession || (slot == null && peer == null)) return false
+        ctrlExecutor.execute {
+            if (slot != null) sendCtrlToSlot(slot, Wire.CTRL_RECENTER)
+            else sendCtrlBlocking(Wire.CTRL_RECENTER)
+        }
         return true
+    }
+
+    private fun sendCtrlToSlot(slot: HostSlot, cmd: Int) {
+        val sock = socket ?: return
+        val addr = slot.udpAddr ?: runCatching { InetAddress.getByName(slot.ip) }.getOrNull() ?: return
+        val pkt = Wire.packet(Wire.TYPE_CTRL, 0, false, Wire.ctrlPayload(cmd))
+        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, slot.udpPort)) }
+    }
+
+    private fun sendIdrToSlot(slot: HostSlot) {
+        val sock = socket ?: return
+        val addr = slot.udpAddr ?: return
+        val pkt = Wire.packet(Wire.TYPE_IDR, 0, false, ByteArray(0))
+        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, slot.udpPort)) }
     }
 
     private fun sendCtrlBlocking(cmd: Int) {
@@ -156,208 +285,307 @@ class StreamIn(
     fun start() {
         Thread({
             runCatching {
+                val udpSock = DatagramSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(Wire.PORT_STREAM))
+                    soTimeout = 1000
+                    receiveBufferSize = UDP_RCV_BUF_BYTES
+                    sendBufferSize = UDP_SND_BUF_BYTES
+                }
+                socket = udpSock
                 val ss = ServerSocket().apply {
                     reuseAddress = true
                     bind(InetSocketAddress(Wire.PORT_CONTROL))
                 }
                 server = ss
-                val wantCodec = if (preferHevc) LinkSession.CODEC_HEVC else LinkSession.CODEC_AVC
-                while (!closed) {
-                    val advW = targetWidth
-                    val advH = targetHeight
-                    listener?.onText("listening on ${Wire.PORT_CONTROL} (${advW}x${advH}, $wantCodec)...")
-                    listener?.onStats(Stats(linked = false, imuSent = imuSentTotal.get()))
 
-                    val wantAudioCodec = if (preferAudio && StreamOpus.available) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
-                    val wantFecMode = if (StreamRs.available) LinkSession.FEC_RS else LinkSession.FEC_XOR
-                    val s = LinkSession(
-                        name = "Edge S Pro (Pocket XR)",
-                        pairCode = pairCode,
-                        width = advW,
-                        height = advH,
-                        fps = fps,
-                        preferredCodec = wantCodec,
-                        preferAudio = preferAudio,
-                        preferredAudioCodec = wantAudioCodec,
-                        preferredFecMode = wantFecMode,
-                        prefer10Bit = preferHevc,
-                    )
-                    val err = s.accept(ss)
-                    if (closed) break
-                    if (err != null) {
-                        listener?.onText("handshake rejected ($err); waiting...")
-                        continue
-                    }
+                Thread({ tcpAcceptLoop(ss) }, "stream-in-tcp").start()
 
-                    val sock = DatagramSocket(null).apply {
-                        reuseAddress = true
-                        bind(InetSocketAddress(Wire.PORT_STREAM))
-                        soTimeout = 1000
-                        receiveBufferSize = UDP_RCV_BUF_BYTES
-                        sendBufferSize = UDP_SND_BUF_BYTES
-                    }
-                    socket = sock
-                    peer = null
-                    peerPort = Wire.PORT_STREAM
-                    assembler.reset()
-                    poseDirectActive = false
-                    seenKey = false
-                    forceReconnect = false
-                    decodedFrames.set(0)
-                    fecRecoveredTotal.set(0)
-                    lostTotal.set(0)
-                    nackSentTotal.set(0)
-                    prevImuSent = imuSentTotal.get()
-
-                    val mime = LinkSession.mimeOf(s.negotiatedCodec)
-                    activeMime = mime
-                    activeCodecName = s.negotiatedCodec
-                    streamWidth = s.peerWidth
-                    streamHeight = s.peerHeight
-                    streamFps = s.peerFps.coerceIn(30, 120)
-                    negotiatedBitDepth = s.negotiatedBitDepth
-                    linkedSession = true
-
-                    var audioActive = false
-                    negotiatedAudioCodecName = s.negotiatedAudioCodec
-                    if (s.negotiatedAudio) {
-                        val useOpus = s.negotiatedAudioCodec == LinkSession.CODEC_AUDIO_OPUS
-                        val aIn = AudioIn(useOpus = useOpus)
-                        if (aIn.start()) {
-                            audioIn = aIn
-                            audioActive = true
-                        }
-                    }
-
-                    synchronized(surfaceLock) {
-                        val surf = outputSurface
-                        if (surf != null && surf.isValid) {
-                            decoder = DecoderIn(streamWidth, streamHeight, surf, mime, streamFps) { queue ->
-                                feedback(queue, 0)
-                            }
-                        }
-                    }
-
-                    listener?.onText(
-                        "linked: ${s.peerName} (${streamWidth}x${streamHeight}@${streamFps}fps, ${s.negotiatedCodec} ${negotiatedBitDepth}bit, " +
-                            "Audio=${if (audioActive) negotiatedAudioCodecName.uppercase() else "OFF"}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
-                    )
-                    listener?.onStats(
-                        Stats(
-                            linked = true,
-                            peerName = s.peerName,
-                            width = streamWidth,
-                            height = streamHeight,
-                            codec = activeCodecName,
-                            fps = 0,
-                            fecRecovered = 0,
-                            imuSent = imuSentTotal.get(),
-                            audioOn = audioActive,
-                            audioCodec = negotiatedAudioCodecName,
-                            poseDirect = poseDirectActive,
-                            bitDepth = negotiatedBitDepth,
-                            nackSent = 0,
-                        ),
-                    )
-
-                    WirelessImu.forward = { reports -> sendImu(reports) }
-                    receiveLoop(sock, s.peerName, audioActive)
-
-                    linkedSession = false
-                    WirelessImu.forward = null
-                    synchronized(surfaceLock) {
-                        runCatching { decoder?.close() }
-                        decoder = null
-                    }
-                    runCatching { audioIn?.close() }
-                    audioIn = null
-                    runCatching { sock.close() }
-                    socket = null
-                    peer = null
-                    listener?.onStats(Stats(linked = false, imuSent = imuSentTotal.get()))
-                    if (!closed) {
-                        listener?.onText("stream idle/disconnected; ready to reconnect")
-                    }
-                }
+                WirelessImu.forward = { reports -> sendImu(reports) }
+                listener?.onText("listening on ${Wire.PORT_CONTROL} (${targetWidth}x${targetHeight}, ${if (preferHevc) "hevc" else "avc"}, multi-host)...")
+                listener?.onStats(Stats(linked = false, imuSent = imuSentTotal.get(), hostCount = 0))
+                receiveLoop(udpSock)
             }.onFailure { t ->
                 if (!closed) listener?.onError("${t.javaClass.simpleName}: ${t.message}")
-                close()
             }
-        }, "stream-in-main").start()
+            close()
+        }, "stream-in-udp").start()
     }
 
-    private fun receiveLoop(sock: DatagramSocket, peerName: String, audioActive: Boolean) {
+    private fun tcpAcceptLoop(ss: ServerSocket) {
+        val wantCodec = if (preferHevc) LinkSession.CODEC_HEVC else LinkSession.CODEC_AVC
+        while (!closed) {
+            val advW = targetWidth
+            val advH = targetHeight
+            val wantAudioCodec = if (preferAudio && StreamOpus.available) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
+            val wantFecMode = if (StreamRs.available) LinkSession.FEC_RS else LinkSession.FEC_XOR
+            val s = LinkSession(
+                name = deviceName,
+                pairCode = pairCode,
+                width = advW,
+                height = advH,
+                fps = fps,
+                preferredCodec = wantCodec,
+                preferAudio = preferAudio,
+                preferredAudioCodec = wantAudioCodec,
+                preferredFecMode = wantFecMode,
+                prefer10Bit = preferHevc,
+            )
+            val err = s.accept(ss)
+            if (closed) break
+            if (err != null) {
+                listener?.onText("handshake rejected ($err); waiting...")
+                continue
+            }
+
+            val ip = s.peerIp.ifBlank { "host-${fallbackIdCounter.getAndIncrement()}" }
+            val slot = HostSlot(
+                ip = ip,
+                name = s.peerName.ifBlank { ip },
+                width = s.peerWidth,
+                height = s.peerHeight,
+                fps = s.peerFps.coerceIn(30, 120),
+                codec = s.negotiatedCodec,
+                mime = LinkSession.mimeOf(s.negotiatedCodec),
+                bitDepth = s.negotiatedBitDepth,
+                audioOn = s.negotiatedAudio,
+                audioCodec = s.negotiatedAudioCodec,
+                lastUdpMs = System.currentTimeMillis(),
+            )
+
+            var becameActive = false
+            synchronized(hostLock) {
+                if (!hosts.containsKey(ip) && hosts.size >= MAX_HOSTS) {
+                    val standbyVictim = hosts.values.firstOrNull { it.ip != activeHostIp }
+                    if (standbyVictim != null) hosts.remove(standbyVictim.ip)
+                }
+                val existing = hosts[ip]
+                if (existing != null) {
+                    existing.name = slot.name
+                    existing.width = slot.width
+                    existing.height = slot.height
+                    existing.fps = slot.fps
+                    existing.codec = slot.codec
+                    existing.mime = slot.mime
+                    existing.bitDepth = slot.bitDepth
+                    existing.audioOn = slot.audioOn
+                    existing.audioCodec = slot.audioCodec
+                    existing.lastUdpMs = System.currentTimeMillis()
+                    if (activeHostIp == ip || activeHostIp == null) {
+                        activateHostLocked(existing)
+                        becameActive = true
+                    }
+                } else {
+                    hosts[ip] = slot
+                    if (activeHostIp == null || activeHostIp == ip) {
+                        activateHostLocked(slot)
+                        becameActive = true
+                    }
+                }
+            }
+
+            if (becameActive) {
+                listener?.onText(
+                    "linked: ${slot.name} (${slot.width}x${slot.height}@${slot.fps}fps, ${slot.codec} ${slot.bitDepth}bit, " +
+                        "Audio=${if (slot.audioOn) slot.audioCodec.uppercase() else "OFF"}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
+                )
+            } else {
+                listener?.onText("新主机已待机接入：${slot.name} (${slot.ip})，可随时一键切换")
+                ctrlExecutor.execute { sendCtrlToSlot(slot, Wire.CTRL_STANDBY) }
+            }
+            notifyHostsChanged()
+            maybeReportStats(System.currentTimeMillis(), force = true)
+        }
+    }
+
+    private fun activateHostLocked(slot: HostSlot) {
+        activeHostIp = slot.ip
+        activePeerName = slot.name
+        activeMime = slot.mime
+        activeCodecName = slot.codec
+        streamWidth = slot.width
+        streamHeight = slot.height
+        streamFps = slot.fps
+        negotiatedBitDepth = slot.bitDepth
+        negotiatedAudioCodecName = slot.audioCodec
+        activeAudioOn = false
+        linkedSession = true
+        peer = slot.udpAddr
+        peerPort = slot.udpPort
+        gotVideo = false
+        poseDirectActive = false
+        seenKey = false
+        decodedFrames.set(0)
+        fecRecoveredTotal.set(0)
+        lostTotal.set(0)
+        nackSentTotal.set(0)
+        assembler.reset()
+
+        synchronized(audioLock) {
+            val wantOpus = slot.audioCodec == LinkSession.CODEC_AUDIO_OPUS
+            val curAudio = audioIn
+            if (slot.audioOn) {
+                if (curAudio != null && curAudio.useOpus == wantOpus) {
+                    activeAudioOn = true
+                } else {
+                    runCatching { curAudio?.close() }
+                    audioIn = null
+                    val aIn = AudioIn(useOpus = wantOpus)
+                    if (aIn.start()) {
+                        audioIn = aIn
+                        activeAudioOn = true
+                    }
+                }
+            } else {
+                runCatching { curAudio?.close() }
+                audioIn = null
+            }
+        }
+
+        synchronized(surfaceLock) {
+            val surf = outputSurface
+            if (surf != null && surf.isValid) {
+                val curDec = decoder
+                if (curDec != null) {
+                    curDec.configure(streamWidth, streamHeight, activeMime, streamFps)
+                } else {
+                    decoder = DecoderIn(streamWidth, streamHeight, surf, activeMime, streamFps) { queue ->
+                        feedback(queue, 0)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun deactivateAllLocked() {
+        activeHostIp = null
+        activePeerName = ""
+        linkedSession = false
+        gotVideo = false
+        activeAudioOn = false
+        peer = null
+        assembler.reset()
+        synchronized(surfaceLock) {
+            runCatching { decoder?.close() }
+            decoder = null
+        }
+        synchronized(audioLock) {
+            runCatching { audioIn?.close() }
+            audioIn = null
+        }
+    }
+
+    private fun notifyHostsChanged() {
+        val snap = listHosts()
+        listener?.onHostsChanged(snap)
+    }
+
+    private fun receiveLoop(sock: DatagramSocket) {
         val buf = ByteArray(Wire.MAX_FRAGMENT + 128)
         val packet = DatagramPacket(buf, buf.size)
         val hdr = Wire.HeaderView()
-        var gotVideo = false
-        var lastVideoMs = 0L
         lastStatsMs = System.currentTimeMillis()
+        var lastPruneMs = lastStatsMs
 
-        while (!closed && !forceReconnect) {
+        while (!closed) {
             try {
                 sock.receive(packet)
             } catch (_: Exception) {
-                if (closed || forceReconnect) break
+                if (closed) break
                 val now = System.currentTimeMillis()
-                maybeReportStats(peerName, audioActive, now)
-                if (gotVideo && now - lastVideoMs > IDLE_RECONNECT_MS) {
-                    break
-                }
+                pruneIdleHosts(now)
+                maybeReportStats(now)
                 continue
             }
 
             val now = System.currentTimeMillis()
+            val senderAddr = packet.address
+            val senderIp = senderAddr?.hostAddress.orEmpty()
+            val senderPort = packet.port
+
+            var slot = hosts[senderIp]
+            if (slot == null && senderIp.isNotEmpty() && hosts.size == 1) {
+                // 兼容仅靠单机旧握手或 NAT 回环的场景
+                val lone = hosts.values.firstOrNull()
+                if (lone != null && lone.udpAddr?.hostAddress == senderIp) {
+                    slot = lone
+                }
+            }
+            if (slot != null) {
+                slot.udpAddr = senderAddr
+                slot.udpPort = senderPort
+                slot.lastUdpMs = now
+                if (slot.ip == activeHostIp) {
+                    peer = senderAddr
+                    peerPort = senderPort
+                }
+            }
+
             if (Wire.parseHeader(buf, packet.length, hdr)) {
                 when (hdr.type) {
+                    Wire.TYPE_CLOCK -> {
+                        val t1 = if (hdr.payloadLen >= 8) longAt(buf, hdr.payloadOffset) else 0L
+                        val resp = ByteArray(16)
+                        putLong(resp, 0, t1)
+                        putLong(resp, 8, System.nanoTime())
+                        val pkt = Wire.packet(Wire.TYPE_CLOCK, 0, false, resp)
+                        runCatching { sock.send(DatagramPacket(pkt, pkt.size, senderAddr, senderPort)) }
+                    }
                     Wire.TYPE_VIDEO, Wire.TYPE_VIDEO_FEC, Wire.TYPE_VIDEO_RS -> {
-                        peer = packet.address
-                        peerPort = packet.port
-                        lastVideoMs = now
-                        if (!gotVideo) {
-                            gotVideo = true
-                            listener?.onVideoActive()
-                        }
-                        val frame = assembler.pushRaw(
-                            hdr.type,
-                            hdr.keyframe,
-                            hdr.rsv,
-                            buf,
-                            hdr.payloadOffset,
-                            hdr.payloadLen,
-                        )
-                        val rec = assembler.takeRecovered()
-                        if (rec > 0) fecRecoveredTotal.addAndGet(rec)
-                        val lost = assembler.takeLost()
-                        if (lost > 0) {
-                            lostTotal.addAndGet(lost)
-                            seenKey = false
-                            requestIdr()
-                            feedback(0, lost)
-                        }
-                        if (frame != null) {
-                            if (frame.keyframe) seenKey = true
-                            if (seenKey) {
-                                val dec = synchronized(surfaceLock) { decoder }
-                                if (dec != null) {
-                                    dec.feed(frame.data, frame.ptsMs, frame.keyframe)
-                                    decodedFrames.incrementAndGet()
-                                }
-                            } else {
-                                requestIdr()
+                        val isActivePacket = (activeHostIp != null && senderIp == activeHostIp) ||
+                            (activeHostIp == null && slot == null && senderAddr == peer)
+                        if (!isActivePacket) {
+                            if (slot != null && now - slot.lastStandbySentMs >= 2_000L) {
+                                slot.lastStandbySentMs = now
+                                val standbyPkt = Wire.packet(Wire.TYPE_CTRL, 0, false, Wire.ctrlPayload(Wire.CTRL_STANDBY))
+                                runCatching { sock.send(DatagramPacket(standbyPkt, standbyPkt.size, senderAddr, senderPort)) }
                             }
-                        } else if (seenKey || hdr.keyframe) {
-                            val (nackFid, nackCnt) = assembler.collectNackFrags(nackScratch)
-                            if (nackCnt > 0 && nackFid >= 0) {
-                                val payload = Wire.nackPayload(nackFid, nackScratch, nackCnt)
-                                val nackPkt = Wire.packet(Wire.TYPE_NACK, 0, false, payload)
-                                runCatching { sock.send(DatagramPacket(nackPkt, nackPkt.size, packet.address, packet.port)) }
-                                nackSentTotal.addAndGet(nackCnt)
+                        } else {
+                            if (!gotVideo) {
+                                gotVideo = true
+                                listener?.onVideoActive()
+                            }
+                            val frame = assembler.pushRaw(
+                                hdr.type,
+                                hdr.keyframe,
+                                hdr.rsv,
+                                buf,
+                                hdr.payloadOffset,
+                                hdr.payloadLen,
+                            )
+                            val rec = assembler.takeRecovered()
+                            if (rec > 0) fecRecoveredTotal.addAndGet(rec)
+                            val lost = assembler.takeLost()
+                            if (lost > 0) {
+                                lostTotal.addAndGet(lost)
+                                seenKey = false
+                                requestIdr()
+                                feedback(0, lost)
+                            }
+                            if (frame != null) {
+                                if (frame.keyframe) seenKey = true
+                                if (seenKey) {
+                                    val dec = synchronized(surfaceLock) { decoder }
+                                    if (dec != null) {
+                                        dec.feed(frame.data, frame.ptsMs, frame.keyframe)
+                                        decodedFrames.incrementAndGet()
+                                    }
+                                } else {
+                                    requestIdr()
+                                }
+                            } else if (seenKey || hdr.keyframe) {
+                                val (nackFid, nackCnt) = assembler.collectNackFrags(nackScratch)
+                                if (nackCnt > 0 && nackFid >= 0) {
+                                    val payload = Wire.nackPayload(nackFid, nackScratch, nackCnt)
+                                    val nackPkt = Wire.packet(Wire.TYPE_NACK, 0, false, payload)
+                                    runCatching { sock.send(DatagramPacket(nackPkt, nackPkt.size, senderAddr, senderPort)) }
+                                    nackSentTotal.addAndGet(nackCnt)
+                                }
                             }
                         }
                     }
                     Wire.TYPE_AUDIO -> {
-                        if (audioActive && hdr.payloadLen > Wire.AUDIO_TAIL) {
+                        if (activeAudioOn && senderIp == activeHostIp && hdr.payloadLen > Wire.AUDIO_TAIL) {
                             val slice = buf.copyOfRange(
                                 hdr.payloadOffset + Wire.AUDIO_TAIL,
                                 hdr.payloadOffset + hdr.payloadLen,
@@ -365,36 +593,78 @@ class StreamIn(
                             audioIn?.feed(hdr.seq, slice, hdr.rsv)
                         }
                     }
-                    Wire.TYPE_CLOCK -> {
-                        peer = packet.address
-                        peerPort = packet.port
-                        val t1 = if (hdr.payloadLen >= 8) longAt(buf, hdr.payloadOffset) else 0L
-                        val resp = ByteArray(16)
-                        putLong(resp, 0, t1)
-                        putLong(resp, 8, System.nanoTime())
-                        val pkt = Wire.packet(Wire.TYPE_CLOCK, 0, false, resp)
-                        runCatching { sock.send(DatagramPacket(pkt, pkt.size, packet.address, packet.port)) }
-                    }
                 }
             }
-            maybeReportStats(peerName, audioActive, now)
+            if (now - lastPruneMs >= 1_000L) {
+                lastPruneMs = now
+                pruneIdleHosts(now)
+            }
+            maybeReportStats(now)
         }
     }
 
-    private fun maybeReportStats(peerName: String, audioActive: Boolean, now: Long) {
+    private fun pruneIdleHosts(now: Long) {
+        if (hosts.isEmpty()) return
+        var listChanged = false
+        var activeRemoved = false
+        val expiredIps = ArrayList<String>()
+        for ((ip, slot) in hosts) {
+            if (now - slot.lastUdpMs > IDLE_RECONNECT_MS) {
+                expiredIps += ip
+            }
+        }
+        if (expiredIps.isEmpty()) return
+        var failoverTarget: HostSlot? = null
+        synchronized(hostLock) {
+            for (ip in expiredIps) {
+                val removed = hosts.remove(ip)
+                if (removed != null) {
+                    listChanged = true
+                    listener?.onText("主机超时断开：${removed.name} ($ip)")
+                    if (ip == activeHostIp) {
+                        activeRemoved = true
+                    }
+                }
+            }
+            if (activeRemoved) {
+                val next = hosts.values.sortedBy { it.ip }.firstOrNull()
+                if (next != null) {
+                    activateHostLocked(next)
+                    failoverTarget = next
+                } else {
+                    deactivateAllLocked()
+                }
+            }
+        }
+        if (failoverTarget != null) {
+            val target = failoverTarget!!
+            ctrlExecutor.execute {
+                sendCtrlToSlot(target, Wire.CTRL_ACTIVE)
+                sendIdrToSlot(target)
+            }
+            listener?.onText("已自动切换至备用主机：${target.name} (${target.ip})")
+        }
+        if (listChanged) {
+            notifyHostsChanged()
+            maybeReportStats(now, force = true)
+        }
+    }
+
+    private fun maybeReportStats(now: Long, force: Boolean = false) {
         val elapsed = now - lastStatsMs
-        if (elapsed < 1000L) return
+        if (!force && elapsed < 1000L) return
+        val safeElapsed = elapsed.coerceAtLeast(1L)
         val frames = decodedFrames.getAndSet(0)
-        val curFps = ((frames * 1000L) / elapsed).toInt()
+        val curFps = if (elapsed >= 250L) ((frames * 1000L) / safeElapsed).toInt() else 0
         lastStatsMs = now
         val sentNow = imuSentTotal.get()
         val imuDelta = (sentNow - prevImuSent).coerceAtLeast(0L)
         prevImuSent = sentNow
-        val imuHz = ((imuDelta * 1000L) / elapsed).toInt()
+        val imuHz = if (elapsed >= 250L) ((imuDelta * 1000L) / safeElapsed).toInt() else 0
         listener?.onStats(
             Stats(
-                linked = true,
-                peerName = peerName,
+                linked = linkedSession && activeHostIp != null,
+                peerName = activePeerName,
                 width = streamWidth,
                 height = streamHeight,
                 codec = activeCodecName,
@@ -403,11 +673,12 @@ class StreamIn(
                 lostFrames = lostTotal.get(),
                 imuSent = sentNow,
                 imuHz = imuHz,
-                audioOn = audioActive,
+                audioOn = activeAudioOn,
                 audioCodec = negotiatedAudioCodecName,
                 poseDirect = poseDirectActive,
                 bitDepth = negotiatedBitDepth,
                 nackSent = nackSentTotal.get(),
+                hostCount = hosts.size,
             ),
         )
     }
@@ -482,16 +753,14 @@ class StreamIn(
     fun close() {
         if (closed) return
         closed = true
-        linkedSession = false
         WirelessImu.forward = null
+        synchronized(hostLock) {
+            hosts.clear()
+            deactivateAllLocked()
+        }
         runCatching { socket?.close() }
         runCatching { server?.close() }
-        synchronized(surfaceLock) {
-            runCatching { decoder?.close() }
-            decoder = null
-        }
-        runCatching { audioIn?.close() }
-        audioIn = null
+        runCatching { ctrlExecutor.shutdownNow() }
         socket = null
         server = null
     }
@@ -513,7 +782,13 @@ class StreamIn(
     companion object {
         private const val TAG = "StreamIn"
         private const val IDLE_RECONNECT_MS = 6_000L
+        private const val MAX_HOSTS = 4
         private const val UDP_RCV_BUF_BYTES = 2 * 1024 * 1024
         private const val UDP_SND_BUF_BYTES = 512 * 1024
+
+        internal fun defaultDeviceName(): String {
+            val m = Build.MODEL.orEmpty().trim()
+            return if (m.isEmpty()) "Pocket XR Display" else "$m (Pocket XR)"
+        }
     }
 }

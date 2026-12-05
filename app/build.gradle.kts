@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 1.7.3: Fix Round-7 RS tail NACK, StreamSpaceEngine AtomicBoolean/timeout, lock-free NACK send, StreamIn P-frame NACK guard; real-device debugged on OnePlus 11.
-        versionCode = 260
-        versionName = "1.7.3"
+        // 1.8.0: GOOVIS D4 Lite box mode + multi-host concurrent receiver & switching + DecoderIn non-low-latency fallback + Ctrl standby/active.
+        versionCode = 261
+        versionName = "1.8.0"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB

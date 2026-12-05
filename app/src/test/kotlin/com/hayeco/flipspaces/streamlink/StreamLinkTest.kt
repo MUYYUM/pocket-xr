@@ -6,6 +6,7 @@ import com.hayeco.flipspaces.core.spatial.ImuReport
 import com.hayeco.flipspaces.core.spatial.ImuReportType
 import com.hayeco.flipspaces.streamin.AudioIn
 import com.hayeco.flipspaces.streamin.DecoderIn
+import com.hayeco.flipspaces.streamin.InDisplayActivity
 import com.hayeco.flipspaces.streamout.AudioOut
 import com.hayeco.flipspaces.streamout.ImuSocketSource
 import com.hayeco.flipspaces.streamout.StreamOut
@@ -764,5 +765,35 @@ class StreamLinkTest {
         assertEquals(901, tailFid)
         assertEquals(4, tailCnt)
         assertArrayEquals(intArrayOf(12, 13, 14, 15), nackBuf.copyOf(tailCnt))
+    }
+
+    @Test
+    fun goovisD4LiteBoxDetectionMultiHostStandbyAndPeerIpWork() {
+        // 1. Wire 待机/恢复信令与 peerIp 记录
+        assertEquals(3, Wire.CTRL_STANDBY)
+        assertEquals(4, Wire.CTRL_ACTIVE)
+        val rec = Wire.parse(Wire.packet(Wire.TYPE_CTRL, 0, false, Wire.ctrlPayload(Wire.CTRL_STANDBY)), 12)
+        assertNotNull(rec)
+        assertEquals(Wire.CTRL_STANDBY, Wire.parseCtrl(rec!!.payload))
+
+        ServerSocket(0).use { ss ->
+            val port = ss.localPort
+            val pool = Executors.newSingleThreadExecutor()
+            val srv = LinkSession("GOOVIS D4 Lite", "PXRLINK", 1920, 1080, 60, LinkSession.CODEC_HEVC, port, true, LinkSession.CODEC_AUDIO_OPUS, LinkSession.FEC_RS)
+            val srvFut = pool.submit<String?> { srv.accept(ss) }
+            val cli = LinkSession("OnePlus 11", "PXRLINK", 0, 0, 60, LinkSession.CODEC_HEVC, port, true, LinkSession.CODEC_AUDIO_OPUS, LinkSession.FEC_RS)
+            assertNull(cli.connect("127.0.0.1"))
+            assertNull(srvFut.get(5, TimeUnit.SECONDS))
+            assertEquals("127.0.0.1", srv.peerIp)
+            assertEquals("127.0.0.1", cli.peerIp)
+            pool.shutdownNow()
+        }
+
+        // 2. GOOVIS D4 Lite / 无触屏盒子自动识别 vs 常规手机不误判
+        assertTrue(InDisplayActivity.isBoxDisplayDevice("GOOVIS", "D4 Lite", "rk3588s", hasTouchscreen = false))
+        assertTrue(InDisplayActivity.isBoxDisplayDevice("Rockchip", "GOOVIS-D4", "rk3588", hasTouchscreen = true))
+        assertTrue(InDisplayActivity.isBoxDisplayDevice("Generic", "Box", "unknown", hasTouchscreen = false))
+        assertFalse(InDisplayActivity.isBoxDisplayDevice("OnePlus", "PHB110", "kalama", hasTouchscreen = true))
+        assertFalse(InDisplayActivity.isBoxDisplayDevice("motorola", "edge s pro", "kona", hasTouchscreen = true))
     }
 }

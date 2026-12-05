@@ -229,7 +229,7 @@ class P2pLink(private val context: Context) {
 
     private fun pickBestPeer(list: List<WifiP2pDevice>): WifiP2pDevice? {
         if (list.isEmpty()) return null
-        val keywords = listOf("PX", "Pocket", "Edge", "moto")
+        val keywords = listOf("PX", "Pocket", "GOOVIS", "D4", "RK3588", "Edge", "moto")
         val namedAvailable = list.firstOrNull { dev ->
             dev.status == WifiP2pDevice.AVAILABLE &&
                 keywords.any { kw -> dev.deviceName?.contains(kw, ignoreCase = true) == true }
