@@ -22,8 +22,10 @@ object Depth3d {
      * 1.6.52: the top end raised from 0.037 to 0.055 — on the streamed host the depth read weak
      * ("no depth" reports), so the stronger steps are there to choose; the default moved to 6
      * (0.026 % of the width) for the same reason.
+     * 2.7.0: recalibrated for noticeably stronger binocular relief across all 12 steps
+     * (default level 5 = 3.2 %, user level 7 = 4.4 %, max level 11 = 7.5 %).
      */
-    private val STRENGTH = floatArrayOf(0.006f, 0.009f, 0.012f, 0.015f, 0.018f, 0.022f, 0.026f, 0.031f, 0.037f, 0.042f, 0.048f, 0.055f)
+    private val STRENGTH = floatArrayOf(0.010f, 0.014f, 0.018f, 0.022f, 0.027f, 0.032f, 0.038f, 0.044f, 0.051f, 0.059f, 0.067f, 0.075f)
 
     /** How much of the previous map is kept, 0 (none, flickers) to 0.88 (very smooth, lags behind motion). */
     private val SMOOTHING = floatArrayOf(0f, 0.2f, 0.4f, 0.6f, 0.75f, 0.88f)

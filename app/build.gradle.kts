@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 2.6.2: prompt & auto-apply Shizuku wm size reset when GOOVIS D4 Lite enters 3D mode.
-        versionCode = 279
-        versionName = "2.6.2"
+        // 2.7.0: upgraded AI 3D depth relief (fit-inside UV mapping, crisp guided bounds, 20-step POM stereo, host controls).
+        versionCode = 280
+        versionName = "2.7.0"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB

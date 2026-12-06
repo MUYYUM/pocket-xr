@@ -127,9 +127,9 @@ uniform vec4 uWarp;
 uniform vec4 uCrop;
 uniform highp float uDepthConv;
 /*
- * 1.6.65: 12-step horizontal Parallax Occlusion Mapping (POM) with adaptive convergence ([uDepthConv]).
- * Marches from z = 1.0 (nearest) down to 0.0 along the eye ray so foreground objects cleanly occlude
- * background without rubber-band silhouettes or disocclusion holes, and snaps steeply at depth cliffs.
+ * 2.7.0: 20-step horizontal Parallax Occlusion Mapping (POM) + 2-step binary refinement
+ * with adaptive convergence ([uDepthConv]), full foreground/background pop-out asymmetry tuned
+ * for noticeable stereo separation, and active-area UV mapping.
  */
 highp float sampleDepthAt(highp vec2 uv, highp vec2 dispOff) {
     highp vec2 cuv = mix(uCrop.xy, uCrop.zw, clamp(uv + dispOff, 0.0, 1.0));
@@ -140,8 +140,7 @@ highp float sampleDepthAt(highp vec2 uv, highp vec2 dispOff) {
     return d;
 }
 highp float shiftAt(highp float z, highp float hold) {
-    highp float dd = clamp((z - uDepthConv) * 1.25, -0.65, 0.65);
-    if (dd < 0.0) dd *= 0.75;
+    highp float dd = clamp((z - uDepthConv) * 1.65, -0.95, 0.90);
     return dd * uWarp.y * hold;
 }
 vec2 warped(vec2 uv) {
@@ -152,13 +151,13 @@ vec2 warped(vec2 uv) {
         highp vec2 px = vec2(mo.r * 65280.0 + mo.g * 255.0, mo.b * 65280.0 + mo.a * 255.0) - 32768.0;
         dispOff = -px * (1.0 / 64.0) * uDispTexel;
     }
-    highp float hold = clamp(min(uv.x, 1.0 - uv.x) / max(uWarp.y, 1e-4), 0.0, 1.0);
+    highp float hold = clamp(min(uv.x, 1.0 - uv.x) / clamp(uWarp.y * 0.85, 0.015, 0.045), 0.0, 1.0);
     highp float zHit = 0.0;
     highp float prevZ = 1.0;
     highp float prevD = 0.0;
     bool hit = false;
-    for (int i = 0; i < 12; i++) {
-        highp float z = 1.0 - float(i) * (1.0 / 11.0);
+    for (int i = 0; i < 20; i++) {
+        highp float z = 1.0 - float(i) * (1.0 / 19.0);
         highp float su = clamp(uv.x + uWarp.z * shiftAt(z, hold), 0.0, 1.0);
         highp float dScene = sampleDepthAt(vec2(su, uv.y), dispOff);
         if (dScene >= z) {
@@ -167,9 +166,25 @@ vec2 warped(vec2 uv) {
             } else if (dScene - prevD >= 0.22) {
                 zHit = dScene;
             } else {
-                highp float denom = (prevZ - prevD) - (z - dScene);
-                highp float t = abs(denom) > 1e-5 ? clamp((prevZ - prevD) / denom, 0.0, 1.0) : 1.0;
-                zHit = prevZ + t * (z - prevZ);
+                highp float lo = z;
+                highp float hi = prevZ;
+                highp float dLo = dScene;
+                highp float dHi = prevD;
+                for (int b = 0; b < 2; b++) {
+                    highp float mid = 0.5 * (lo + hi);
+                    highp float mu = clamp(uv.x + uWarp.z * shiftAt(mid, hold), 0.0, 1.0);
+                    highp float dMid = sampleDepthAt(vec2(mu, uv.y), dispOff);
+                    if (dMid >= mid) {
+                        lo = mid;
+                        dLo = dMid;
+                    } else {
+                        hi = mid;
+                        dHi = dMid;
+                    }
+                }
+                highp float denom = (hi - dHi) - (lo - dLo);
+                highp float t = abs(denom) > 1e-5 ? clamp((hi - dHi) / denom, 0.0, 1.0) : 1.0;
+                zHit = hi + t * (lo - hi);
             }
             hit = true;
             break;
@@ -179,14 +194,14 @@ vec2 warped(vec2 uv) {
     }
     if (!hit) zHit = prevD;
     highp float x = clamp(uv.x + uWarp.z * shiftAt(zHit, hold), 0.0, 1.0);
-    // 1.7.1: 深度陡坎背景侧微偏，减轻 6~10 档强立体前景边缘像素拉伸与色溢
+    // 2.7.0: 陡峭景深边缘背景侧轻量防拉丝偏置
     highp float eps = max(uDispTexel.x * 0.5, 0.0022);
     highp float dL = sampleDepthAt(vec2(clamp(x - eps, 0.0, 1.0), uv.y), dispOff);
     highp float dR = sampleDepthAt(vec2(clamp(x + eps, 0.0, 1.0), uv.y), dispOff);
     highp float cliff = abs(dL - dR);
-    if (cliff > 0.18 && zHit < 0.45 * (dL + dR)) {
+    if (cliff > 0.16 && zHit < 0.48 * (dL + dR)) {
         highp float bgDir = dL > dR ? 1.0 : -1.0;
-        x = clamp(x + bgDir * eps * 1.35, 0.0, 1.0);
+        x = clamp(x + bgDir * eps * 1.85, 0.0, 1.0);
     }
     return vec2(x, uv.y);
 }

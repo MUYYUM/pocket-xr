@@ -134,14 +134,37 @@ internal class PanelDepth(private val context: Context) {
             return 0.5f
         }
 
-        /** 排除上下 12% 影院黑边与左右 6% 边缘的自适应 p55 收敛面。 */
-        internal fun estimateConvergence(depth8: ByteArray, w: Int, h: Int): Float {
+        /** 2.7.0: 完整包含窗口画面的等比 Fit-Inside 映射范围 [p0, q0, p1, q1]，供模型输入与着色器精确互逆采样。 */
+        internal fun fitInsideCrop(texW: Int, texH: Int, modelW: Int, modelH: Int): FloatArray {
+            if (texW <= 0 || texH <= 0 || modelW <= 0 || modelH <= 0) {
+                return floatArrayOf(0f, 0f, 1f, 1f)
+            }
+            val ar = modelW.toFloat() / modelH
+            val war = texW.toFloat() / texH
+            return if (war < ar) {
+                val scaleX = (war / ar).coerceIn(0.15f, 1f)
+                val p0 = (1f - scaleX) * 0.5f
+                floatArrayOf(p0, 0f, 1f - p0, 1f)
+            } else {
+                val scaleY = (ar / war).coerceIn(0.15f, 1f)
+                val q0 = (1f - scaleY) * 0.5f
+                floatArrayOf(0f, q0, 1f, 1f - q0)
+            }
+        }
+
+        /** 排除 fit-inside 留白与上下 12% 影院黑边 / 左右 6% 边缘的自适应 p55 收敛面。 */
+        internal fun estimateConvergence(depth8: ByteArray, w: Int, h: Int, crop: FloatArray? = null): Float {
             if (w < 16 || h < 16 || w * h != depth8.size) return estimateConvergence(depth8)
-            val y0 = (h * 12) / 100
-            val y1 = (h * 88) / 100
-            val x0 = (w * 6) / 100
-            val x1 = (w * 94) / 100
-            if (y1 <= y0 || x1 <= x0) return estimateConvergence(depth8)
+            val u0 = crop?.getOrNull(0)?.coerceIn(0f, 0.9f) ?: 0f
+            val v0 = crop?.getOrNull(1)?.coerceIn(0f, 0.9f) ?: 0f
+            val u1 = crop?.getOrNull(2)?.coerceIn(u0 + 0.05f, 1f) ?: 1f
+            val v1 = crop?.getOrNull(3)?.coerceIn(v0 + 0.05f, 1f) ?: 1f
+            val uw = u1 - u0
+            val vh = v1 - v0
+            val y0 = ((v0 + vh * 0.12f) * h).toInt().coerceIn(0, h - 1)
+            val y1 = ((v0 + vh * 0.88f) * h).toInt().coerceIn(y0 + 1, h)
+            val x0 = ((u0 + uw * 0.06f) * w).toInt().coerceIn(0, w - 1)
+            val x1 = ((u0 + uw * 0.94f) * w).toInt().coerceIn(x0 + 1, w)
             val hist = IntArray(256)
             var count = 0
             for (y in y0 until y1) {
@@ -331,29 +354,21 @@ internal class PanelDepth(private val context: Context) {
         if (depthPboPending) drainDepthPbo(panelId)
         if (nowMs - lastSubmitMs < p.periodMs) return
         lastSubmitMs = nowMs
-        // 1.6.47: the readback is the window's centre cropped to the model's own proportion, so the model never sees a
-        // stretched picture (before, a portrait window inside a landscape one was flattened into the model's input, and
-        // the depth map's shapes no longer lined up with the picture's — the "blocks that do not match").
+        // 2.7.0: 用 Fit-Inside 将整幅画面（含竖屏/超宽屏）完整送入模型并用 CLAMP_TO_EDGE 延拓边缘，
+        // 使 Depth-Anything 能看到完整上下人物关系；同时 uCrop 存储与着色器 sampleDepthAt 严格互逆的区段。
         val gpu = DepthLite.has(p.modelW, p.modelH)
         val side = if (gpu) p.modelW else p.longSide
-        val ar = p.modelW.toFloat() / p.modelH
-        val war = texW.toFloat() / texH
-        var u0 = 0f
-        var u1 = 1f
-        var v0 = 0f
-        var v1 = 1f
-        // Landscape model aspect (ar > 1): width is always `side`, height scales proportionally.
         val w = side
         val h = (side.toLong() * p.modelH / p.modelW).toInt().coerceAtLeast(1)
-        if (war > ar) {
-            val cropW = texH * ar
-            u0 = (texW - cropW) / (2f * texW)
-            u1 = 1f - u0
-        } else {
-            val cropH = texW / ar
-            v0 = (texH - cropH) / (2f * texH)
-            v1 = 1f - v0
-        }
+        val cropRect = fitInsideCrop(texW, texH, p.modelW, p.modelH)
+        val p0 = cropRect[0]
+        val q0 = cropRect[1]
+        val p1 = cropRect[2]
+        val q1 = cropRect[3]
+        val sx = 1f / (p1 - p0).coerceAtLeast(1e-4f)
+        val sy = 1f / (q1 - q0).coerceAtLeast(1e-4f)
+        val tx = -p0 * sx
+        val ty = -q0 * sy
         ensureTarget(w, h)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         GLES30.glViewport(0, 0, w, h)
@@ -361,14 +376,14 @@ internal class PanelDepth(private val context: Context) {
         val prog = GlKit.flat
         GLES30.glUseProgram(prog.id)
         GLES30.glUniformMatrix4fv(prog.mvp, 1, false, GlKit.FULL_TARGET, 0)
-        // 1.6.47: only the window's centre (the model's proportion) is copied: [u0,u1] x [v0,v1] of the window onto the
-        // readback, so the model's input is the same shapes the window shows.
-        val m = floatArrayOf(u1 - u0, 0f, 0f, 0f, 0f, v1 - v0, 0f, 0f, 0f, 0f, 1f, 0f, u0, v0, 0f, 1f)
+        val m = floatArrayOf(sx, 0f, 0f, 0f, 0f, sy, 0f, 0f, 0f, 0f, 1f, 0f, tx, ty, 0f, 1f)
         GLES30.glUniformMatrix4fv(prog.tex, 1, false, m, 0)
         GLES30.glUniform4f(prog.tint, 1f, 1f, 1f, 1f)
         GlKit.applyRow(prog, null)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glUniform1i(prog.sampler, 0)
         GlKit.drawQuad()
         // 1.7.0: 异步回读到空闲 PBO，下一帧渲染开始时零阻塞取出像素，保持 crop 与运动基准原子对齐
@@ -383,7 +398,7 @@ internal class PanelDepth(private val context: Context) {
         pendingPanelId = panelId
         pendingW = w
         pendingH = h
-        pendingCrop = floatArrayOf(u0, v0, u1, v1)
+        pendingCrop = cropRect
         totalX.copyInto(pendingBaseX)
         totalY.copyInto(pendingBaseY)
         depthPboPending = true
@@ -1033,9 +1048,9 @@ internal class PanelDepth(private val context: Context) {
                 // the picture's edge, and the renderer's edge-aware taps that tried to do that instead cost half its
                 // frames (about 25 billion taps a second in stereo, an Adreno 650's texture units just about maxed out).
                 val depth = if (g != null) {
-                    DepthRefine.refineLow(req.rgb, req.w, req.h, disp, mw, mh, scratch)
+                    DepthRefine.refineLow(req.rgb, req.w, req.h, disp, mw, mh, req.crop, scratch)
                 } else {
-                    DepthRefine.refine(req.rgb, req.w, req.h, disp, mw, mh, scratch)
+                    DepthRefine.refine(req.rgb, req.w, req.h, disp, mw, mh, req.crop, scratch)
                 }
                 val tEnd = SystemClock.uptimeMillis()
                 lastInferMs = tRefine - tInfer
@@ -1057,7 +1072,7 @@ internal class PanelDepth(private val context: Context) {
                     // 1.6.20: a map that differs from the last one this much is a cut: the shader then eases it in faster.
                     val prev = latest
                     val cut = prev != null && prev.panelId == req.panelId && isSceneCut(map, prev.data)
-                    val targetConv = estimateConvergence(map, mapW, mapH)
+                    val targetConv = estimateConvergence(map, mapW, mapH, req.crop)
                     if (!convInit || prev == null || prev.panelId != req.panelId || cut) {
                         convEma = targetConv
                         convInit = true

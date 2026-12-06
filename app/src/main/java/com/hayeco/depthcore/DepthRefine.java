@@ -65,15 +65,45 @@ public final class DepthRefine {
     }
 
     static float[] normalise(float[] disp, Scratch s) {
+        return normalise(disp, 0, 0, 0f, 0f, 1f, 1f, s);
+    }
+
+    /**
+     * 2.7.0: 仅按有效内容裁剪框 [u0, u1] x [v0, v1] 统计最小/最大与 p2/p98，
+     * 避免竖屏或超宽屏幕贴边留白拖垮视差对比度。
+     */
+    static float[] normalise(float[] disp, int mw, int mh, float u0, float v0, float u1, float v1, Scratch s) {
         int n = disp.length;
-        // 1.6.25: p2/p98 from a 512-bin histogram instead of sorting every depth value: at the highest detail the sort was
-        // about a third of the refine (47-53 ms measured on the Edge S30), and the two points only set the contrast, where
-        // a bin's width cannot be seen.
-        float min = disp[0], max = disp[0];
-        for (int i = 1; i < n; i++) {
-            float v = disp[i];
-            if (v < min) min = v;
-            if (v > max) max = v;
+        boolean hasCrop = mw >= 8 && mh >= 8 && mw * mh == n && (u1 - u0) > 0.05f && (v1 - v0) > 0.05f;
+        int xStart = 0, xEnd = mw, yStart = 0, yEnd = mh;
+        if (hasCrop) {
+            xStart = Math.max(0, Math.min(mw - 1, (int) Math.floor(u0 * mw)));
+            xEnd = Math.max(xStart + 1, Math.min(mw, (int) Math.ceil(u1 * mw)));
+            yStart = Math.max(0, Math.min(mh - 1, (int) Math.floor(v0 * mh)));
+            yEnd = Math.max(yStart + 1, Math.min(mh, (int) Math.ceil(v1 * mh)));
+        }
+        int roiCount = hasCrop ? (xEnd - xStart) * (yEnd - yStart) : n;
+        boolean useRoi = hasCrop && roiCount >= 16 && roiCount < n;
+
+        float min = Float.POSITIVE_INFINITY, max = Float.NEGATIVE_INFINITY;
+        if (useRoi) {
+            for (int y = yStart; y < yEnd; y++) {
+                int row = y * mw;
+                for (int x = xStart; x < xEnd; x++) {
+                    float v = disp[row + x];
+                    if (v < min) min = v;
+                    if (v > max) max = v;
+                }
+            }
+        } else {
+            min = disp[0];
+            max = disp[0];
+            for (int i = 1; i < n; i++) {
+                float v = disp[i];
+                if (v < min) min = v;
+                if (v > max) max = v;
+            }
+            roiCount = n;
         }
         float range = max - min;
         float lo = min, hi = min + 1e-4f;
@@ -86,9 +116,24 @@ public final class DepthRefine {
                 Arrays.fill(hist, 0);
             }
             float k = (HIST_BINS - 1) / range;
-            for (int i = 0; i < n; i++) hist[(int) ((disp[i] - min) * k)]++;
-            lo = min + binAt(hist, (int) Math.floor(0.02 * (n - 1))) / k;
-            hi = min + binAt(hist, (int) Math.ceil(0.98 * (n - 1))) / k;
+            if (useRoi) {
+                for (int y = yStart; y < yEnd; y++) {
+                    int row = y * mw;
+                    for (int x = xStart; x < xEnd; x++) {
+                        int b = (int) ((disp[row + x] - min) * k);
+                        if (b < 0) b = 0; else if (b >= HIST_BINS) b = HIST_BINS - 1;
+                        hist[b]++;
+                    }
+                }
+            } else {
+                for (int i = 0; i < n; i++) {
+                    int b = (int) ((disp[i] - min) * k);
+                    if (b < 0) b = 0; else if (b >= HIST_BINS) b = HIST_BINS - 1;
+                    hist[b]++;
+                }
+            }
+            lo = min + binAt(hist, (int) Math.floor(0.02 * (roiCount - 1))) / k;
+            hi = min + binAt(hist, (int) Math.ceil(0.98 * (roiCount - 1))) / k;
             // 1.6.28: eased, not taken raw: each map's own pair rescaled the whole depth a little and the picture's parallax
             // pumped with it (the glasses: "the depth itself moves").
             if (Float.isNaN(s.lo)) {
@@ -150,8 +195,19 @@ public final class DepthRefine {
      * （PanelDepth 当场转成 8 位图，所以没问题）。
      */
     public static float[] refine(int[] rgb, int w, int h, float[] disp, int mw, int mh, Scratch s) {
+        return refine(rgb, w, h, disp, mw, mh, null, s);
+    }
+
+    public static float[] refine(int[] rgb, int w, int h, float[] disp, int mw, int mh, float[] crop, Scratch s) {
         int n = w * h;
-        float[] d01 = normalise(disp, s);
+        float u0 = 0f, v0 = 0f, u1 = 1f, v1 = 1f;
+        if (crop != null && crop.length >= 4) {
+            u0 = crop[0];
+            v0 = crop[1];
+            u1 = crop[2];
+            v1 = crop[3];
+        }
+        float[] d01 = normalise(disp, mw, mh, u0, v0, u1, v1, s);
         gauss3(d01, mw, mh, s);
 
         float[] luma = lumaOf(rgb, w, h, s);
@@ -175,55 +231,65 @@ public final class DepthRefine {
             float v = d[i] * (1f - mask[i]) + flat[i] * mask[i];
             merged[i] = v < 0f ? 0f : (v > 1f ? 1f : v);
         }
+        enhanceRelief(merged);
         return merged;
     }
 
-    /**
-     * 1.6.38: the same refine, but the guided passes run at the model's own resolution and the result is not upsampled —
-     * the warp shader's bilinear sampling does that. For a GPU map the CPU side then only normalises, blurs and guides
-     * the model's output (a tenth of the readback-res refine), which is what lets the phone sustain 30 Hz maps. The
-     * radii scale with the model width, so the filter covers the same part of the picture as [refine]'s.
-     *
-     * 1.6.47: the radii grew (mw/48 and mw/24 instead of mw/96 and mw/48): Depth-Anything is a ViT, and its depth comes
-     * out as a grid of 14-pixel patches, which a radius of 2 could not smooth — the glasses read the map as "blocks
-     * with mismatched depths". A radius of 5 now spans most of a patch, and the luma guide keeps the edges the picture
-     * has. The cost stays small (a few ms at 280x154).
-     *
-     * 1.6.49: the radii are back to mw/96 and mw/48. On the glasses the wider guided pass flattened the map where the
-     * picture's luma varies little (most of a video's background): its depth came out nearly one value, so the window
-     * read flat — "no 3D at all, whatever the settings". The ViT's patch grid is still smoothed (a 3 px radius spans
-     * most of a patch) and the luma guide still keeps the edges; the depth between them is the model's own.
-     *
-     * 1.6.50: the radii grow again, to mw/32 and mw/16. On the test phone's glasses the mw/96 map read as the model's
-     * 14 px ViT patches — every patch a step in the picture's shift, which at full strength read as "the picture
-     * bends, worse than before, and even at the least strength a little". The luma guide keeps the picture's edges;
-     * the guided pass now spans most of a patch row so the shift reads smooth.
-     */
+    /** 2.7.0: 单调三次 S 曲线浮雕增强，拉大前景人物与中远景背景的视觉纵深层级。 */
+    static void enhanceRelief(float[] d) {
+        for (int i = 0; i < d.length; i++) {
+            float v = d[i];
+            if (v <= 0f) {
+                d[i] = 0f;
+            } else if (v >= 1f) {
+                d[i] = 1f;
+            } else {
+                float sCurve = v * v * (3f - 2f * v);
+                float boosted = 0.62f * v + 0.38f * sCurve;
+                d[i] = boosted < 0f ? 0f : (boosted > 1f ? 1f : boosted);
+            }
+        }
+    }
+
     public static float[] refineLow(int[] rgb, int w, int h, float[] disp, int mw, int mh, Scratch s) {
-        float[] d01 = normalise(disp, s);
+        return refineLow(rgb, w, h, disp, mw, mh, null, s);
+    }
+
+    public static float[] refineLow(int[] rgb, int w, int h, float[] disp, int mw, int mh, float[] crop, Scratch s) {
+        float u0 = 0f, v0 = 0f, u1 = 1f, v1 = 1f;
+        if (crop != null && crop.length >= 4) {
+            u0 = crop[0];
+            v0 = crop[1];
+            u1 = crop[2];
+            v1 = crop[3];
+        }
+        float[] d01 = normalise(disp, mw, mh, u0, v0, u1, v1, s);
         gauss3(d01, mw, mh, s);
 
         float[] luma = lumaOfLow(rgb, w, h, mw, mh, s);
         float[] d = ensure(s.guided1, mw * mh);
         s.guided1 = d;
-        int r1 = Math.max(4, mw / 32);
-        d = guided(luma, d01, mw, mh, r1, 1e-3f, s, d);
-        float[] mask = textMask(luma, mw, mh, s);
+        // 2.7.0: 适中引导半径保留前景面部与物体轮廓的陡峭景深差，避免被过度抹平。
+        int r1 = Math.max(3, mw / 56);
+        d = guided(luma, d01, mw, mh, r1, 6e-4f, s, d);
+        float[] mask = textMaskWithThresholds(luma, mw, mh, 0.032f, 0.095f, s);
         float[] flat = d;
         if (s.maskMax > 0.02f) {
             flat = ensure(s.guided2, mw * mh);
             s.guided2 = flat;
-            int r2 = Math.max(8, mw / 16);
-            flat = guided(d, d, mw, mh, r2, 4e-3f, s, flat);
+            int r2 = Math.max(5, mw / 36);
+            flat = guided(d, d, mw, mh, r2, 3e-3f, s, flat);
         }
 
         int n = mw * mh;
         float[] merged = ensure(s.merged, n);
         s.merged = merged;
         for (int i = 0; i < n; i++) {
-            float v = d[i] * (1f - mask[i]) + flat[i] * mask[i];
+            float mwWeight = Math.min(0.55f, mask[i] * 0.55f);
+            float v = d[i] * (1f - mwWeight) + flat[i] * mwWeight;
             merged[i] = v < 0f ? 0f : (v > 1f ? 1f : v);
         }
+        enhanceRelief(merged);
         return merged;
     }
 
@@ -391,6 +457,10 @@ public final class DepthRefine {
 
     /** 高频能量（拉普拉斯绝对值的盒式平均），再按 t0/t1 软阈值成 0..1 的"这里可能是字"掩膜。 */
     static float[] textMask(float[] luma, int w, int h, Scratch s) {
+        return textMaskWithThresholds(luma, w, h, 0.012f, 0.050f, s);
+    }
+
+    static float[] textMaskWithThresholds(float[] luma, int w, int h, float t0, float t1, Scratch s) {
         int n = w * h;
         float[] e = ensure(s.energy, n);
         s.energy = e;
@@ -407,12 +477,12 @@ public final class DepthRefine {
         }
         s.box.run(e, e, w, h, 3);
 
-        final float t0 = 0.012f, t1 = 0.050f;
         float[] m = ensure(s.mask, n);
         s.mask = m;
         float max = 0f;
+        float span = Math.max(1e-4f, t1 - t0);
         for (int i = 0; i < n; i++) {
-            float v = (e[i] - t0) / (t1 - t0);
+            float v = (e[i] - t0) / span;
             v = v < 0f ? 0f : (v > 1f ? 1f : v);
             m[i] = v;
             if (v > max) max = v;

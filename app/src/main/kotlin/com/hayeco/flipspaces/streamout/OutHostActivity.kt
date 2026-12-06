@@ -469,6 +469,63 @@ class OutHostActivity : Activity() {
         quickRow2.addView(quickRefreshBtn, q2Mid2)
         quickRow2.addView(quickBlackOffBtn, q2End)
 
+        val spaceStore = com.hayeco.flipspaces.spatial.SpaceStore(this)
+        var ai3dOn = spaceStore.depth3dOn
+        var ai3dStrength = spaceStore.depthStrengthLevel.coerceIn(
+            com.hayeco.flipspaces.core.spatial.Depth3d.strengthLevels().first,
+            com.hayeco.flipspaces.core.spatial.Depth3d.strengthLevels().last,
+        )
+        fun strengthSummary(lvl: Int): String =
+            "立体：${lvl + 1}档 (${com.hayeco.flipspaces.core.spatial.Depth3d.strengthText(lvl)})"
+        val ai3dStrengthView = TextView(this).apply {
+            text = strengthSummary(ai3dStrength)
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#CBD5E1"))
+        }
+        val quickAi3dBtn = makeButton(if (ai3dOn) "AI 3D：开" else "AI 3D：关", if (ai3dOn) "#122E32" else "#1E293B").apply {
+            textSize = 12f
+            setOnClickListener {
+                ai3dOn = !ai3dOn
+                spaceStore.depth3dOn = ai3dOn
+                text = if (ai3dOn) "AI 3D：开" else "AI 3D：关"
+                background = roundRect(if (ai3dOn) "#122E32" else "#1E293B", px(10), if (ai3dOn) "#2DD4BF" else "#475569")
+            }
+        }
+        val ai3dMinusBtn = makeButton("立体 -", "#131C2B").apply {
+            textSize = 12f
+            setOnClickListener {
+                val minLvl = com.hayeco.flipspaces.core.spatial.Depth3d.strengthLevels().first
+                ai3dStrength = (spaceStore.depthStrengthLevel - 1).coerceAtLeast(minLvl)
+                spaceStore.depthStrengthLevel = ai3dStrength
+                ai3dStrengthView.text = strengthSummary(ai3dStrength)
+            }
+        }
+        val ai3dPlusBtn = makeButton("立体 +", "#131C2B").apply {
+            textSize = 12f
+            setOnClickListener {
+                val maxLvl = com.hayeco.flipspaces.core.spatial.Depth3d.strengthLevels().last
+                ai3dStrength = (spaceStore.depthStrengthLevel + 1).coerceAtMost(maxLvl)
+                spaceStore.depthStrengthLevel = ai3dStrength
+                ai3dStrengthView.text = strengthSummary(ai3dStrength)
+            }
+        }
+        val quickRow3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val p = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            p.topMargin = px(6)
+            layoutParams = p
+        }
+        val q3ToggleLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { rightMargin = px(6) }
+        val q3StepLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.72f).apply { rightMargin = px(6) }
+        val q3LabelLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f).apply { rightMargin = px(6) }
+        val q3StepEndLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.72f)
+        quickRow3.addView(quickAi3dBtn, q3ToggleLp)
+        quickRow3.addView(ai3dMinusBtn, q3StepLp)
+        quickRow3.addView(ai3dStrengthView, q3LabelLp)
+        quickRow3.addView(ai3dPlusBtn, q3StepEndLp)
+
         diagBtn = makeButton("无线链路诊断（硬件编码 / WiFi 锁 / RTT 抖动）", "#131A26").apply {
             textSize = 12f
             setOnClickListener {
@@ -505,6 +562,7 @@ class OutHostActivity : Activity() {
         card.addView(quickLabel)
         card.addView(quickRow1)
         card.addView(quickRow2)
+        card.addView(quickRow3)
         card.addView(diagBtn, padParams)
         card.addView(diagView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(6)
