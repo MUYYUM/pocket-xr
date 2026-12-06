@@ -130,6 +130,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var lastKnownPhysW: Int = 0
     private var lastSizeResetAttemptMs: Long = 0L
     private var sizeResetAttemptsInEpisode: Int = 0
+    private var requestedShizukuPerm: Boolean = false
     @Volatile private var gestureSuppressUntilMs: Long = 0L
     private var warnedLowDisplayVolume: Boolean = false
     private var lastPolledPhysW: Int = 0
@@ -250,6 +251,18 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }
     }
 
+    private val shizukuPermListener = rikka.shizuku.Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+        if (grantResult == PackageManager.PERMISSION_GRANTED) {
+            mainHandler.post {
+                sizeResetAttemptsInEpisode = 0
+                lastSizeResetAttemptMs = 0L
+                appendLog("已获 Shizuku 授权，切 3D 时将自动解除 GOOVIS 缩放")
+                showBoxBanner("Shizuku 已授权：切 3D 将自动恢复 3840×1080")
+                refreshDisplayTarget()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -257,6 +270,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         GlassesAutoOpen.streamDisplayActive = true
         SpaceActivity.alive()?.finish()
         HeadTracker.acquire(this)
+        runCatching { rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermListener) }
         StreamInKeepAliveService.onStopRequested = { runOnUiThread { if (!isFinishing) finish() } }
         StreamInKeepAliveService.start(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -953,6 +967,16 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         refreshDisplayTarget()
         mainHandler.removeCallbacks(displayPollTask)
         mainHandler.postDelayed(displayPollTask, DISPLAY_POLL_MS)
+        if (boxModeEnabled && !requestedShizukuPerm) {
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed && !requestedShizukuPerm &&
+                    ShizukuBridge.status(applicationContext) == ShizukuStatus.NO_PERMISSION
+                ) {
+                    requestedShizukuPerm = true
+                    ShizukuBridge.requestPermission()
+                }
+            }, 600L)
+        }
     }
 
     override fun onPause() {
@@ -1409,13 +1433,22 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     lastSizeResetAttemptMs = nowMs
                     Thread({
                         runCatching {
-                            if (ShizukuBridge.status(applicationContext) == ShizukuStatus.READY) {
-                                val res = ShizukuBridge.shell(listOf("wm", "size", "reset"), timeoutSeconds = 5)
-                                if (res.exitCode == 0) {
-                                    mainHandler.post { appendLog("已通过 Shizuku 自动解除 GOOVIS 缩放，恢复 3840×1080 3D") }
-                                    mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 450L)
-                                    mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 1_200L)
+                            when (ShizukuBridge.status(applicationContext)) {
+                                ShizukuStatus.READY -> {
+                                    val res = ShizukuBridge.shell(listOf("wm", "size", "reset"), timeoutSeconds = 5)
+                                    if (res.exitCode == 0) {
+                                        mainHandler.post { appendLog("已通过 Shizuku 自动解除 GOOVIS 缩放，恢复 3840×1080 3D") }
+                                        mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 450L)
+                                        mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 1_200L)
+                                    }
                                 }
+                                ShizukuStatus.NO_PERMISSION -> {
+                                    if (!requestedShizukuPerm) {
+                                        requestedShizukuPerm = true
+                                        mainHandler.post { ShizukuBridge.requestPermission() }
+                                    }
+                                }
+                                else -> Unit
                             }
                         }
                     }, "shizuku-wm-reset").apply { isDaemon = true; start() }
@@ -1812,6 +1845,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     }
 
     override fun onDestroy() {
+        runCatching { rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermListener) }
         HeadTracker.onImuSampleForGesture = null
         mainHandler.removeCallbacksAndMessages(null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
