@@ -1224,6 +1224,30 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         /** The glasses' 3D distance the Space draws for, metres, for a game's eye views ([com.hayeco.flipspaces.openxr.OpenXrRuntimeService]). */
         @Volatile var screenDistanceM: Float = com.hayeco.flipspaces.core.spatial.ScreenDistance.DEFAULT_M
+
+        /**
+         * 1.8.2: 无线无头直出 ([Display.INVALID_DISPLAY]) 时，3840×1080 一律按双目左右分屏 (SBS 3D) 渲染，
+         * 绝不因持久化的 `store.view == FLAT_2D` 或遗留的 32:9 EDID 退化成单目超宽画布（否则左眼看左半个界面、右眼看右半个）。
+         */
+        internal fun resolveWirelessUltrawide(
+            displayId: Int,
+            surfaceW: Int,
+            surfaceH: Int,
+            stereoState: Int?,
+            ultrawideRead: Int?,
+            kind: com.hayeco.flipspaces.core.spatial.WideKind,
+            view: com.hayeco.flipspaces.core.spatial.GlassesView,
+        ): Boolean {
+            if (displayId == android.view.Display.INVALID_DISPLAY) return false
+            return com.hayeco.flipspaces.core.spatial.WideCanvas.isCanvas(
+                surfaceW,
+                surfaceH,
+                stereoState,
+                ultrawideRead,
+                kind,
+                view,
+            )
+        }
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -1413,11 +1437,15 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             settingsCheckedMs = settingsNowMs
             HeadTracker.setStillLock(store.stillLock)
             HeadTracker.setDrawSmoothing(store.drawSmoothing)
-            // 1.2.8 (Discussion #24, a VITURE Beast in its 32:9 mode showed two copies): glasses other than XREAL's say
-            // nothing over a control link, so their wide mode is one canvas unless 3D is on ([com.hayeco.flipspaces.core.spatial.WideCanvas]).
-            val wideNow = com.hayeco.flipspaces.core.spatial.WideCanvas.isCanvas(
-                viewport.surfaceWidth, viewport.surfaceHeight, GlassesDisplayControl.stereoState, GlassesDisplayControl.ultrawideRead,
-                com.hayeco.flipspaces.core.spatial.WideCanvas.kind(store.model, store.glasses?.productId), store.view,
+            // 1.2.8 (Discussion #24) / 1.8.2: 无线无头直出 3840×1080 禁止退化成单目 Ultrawide 画布，保证双目各自完整成对渲染
+            val wideNow = resolveWirelessUltrawide(
+                spaceDisplayId,
+                viewport.surfaceWidth,
+                viewport.surfaceHeight,
+                GlassesDisplayControl.stereoState,
+                GlassesDisplayControl.ultrawideRead,
+                com.hayeco.flipspaces.core.spatial.WideCanvas.kind(store.model, store.glasses?.productId),
+                store.view,
             )
             if (wideNow != ultrawide) {
                 ultrawide = wideNow

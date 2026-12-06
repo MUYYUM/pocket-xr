@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 1.8.1: GOOVIS D4 Lite box auto-entry to InDisplayActivity + live IMU permission status refresh + Android 14 back callback.
-        versionCode = 262
-        versionName = "1.8.1"
+        // 1.8.2: Fix wireless 3840x1080 3D SBS degenerating to mono ultrawide canvas, add receiver 2D/3D mismatch hints.
+        versionCode = 263
+        versionName = "1.8.2"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB

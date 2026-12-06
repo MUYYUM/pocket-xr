@@ -89,6 +89,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var defaultBoxDevice: Boolean = false
     private var currentModeNote: String = ""
     private var isExternalDisplayActive: Boolean = false
+    private var lastMismatchShown: String? = null
+    private var lastMismatchSyncKey: String? = null
     private var boxFullscreenActive: Boolean = false
     private var forceShowConsole: Boolean = false
     private var hasVideoFrame: Boolean = false
@@ -1009,9 +1011,30 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val depthTag = if (stats.bitDepth == 10) " 10bit" else ""
             val nackTag = if (stats.nackSent > 0) " | NACK ${stats.nackSent}" else ""
             val hostsTag = if (stats.hostCount > 1) " [${stats.hostCount}台接入]" else ""
+            val mismatch = if (stats.linked) mismatchHint(stats.width, activeGlassesW) else null
+            if (!stats.linked) {
+                lastMismatchShown = null
+                lastMismatchSyncKey = null
+            } else if (mismatch != null) {
+                if (mismatch != lastMismatchShown) {
+                    lastMismatchShown = mismatch
+                    appendLog(mismatch)
+                    if (boxFullscreenActive) showBoxBanner(mismatch)
+                }
+                if (stats.width in 1..2560 && activeGlassesW >= 3840) {
+                    val syncKey = "${stats.peerName}:${stats.width}x${stats.height}->${activeGlassesW}x${activeGlassesH}"
+                    if (syncKey != lastMismatchSyncKey) {
+                        lastMismatchSyncKey = syncKey
+                        session?.requestResolutionSync(activeGlassesW, activeGlassesH)
+                    }
+                }
+            } else {
+                lastMismatchShown = null
+            }
             liveStatsView.text = if (stats.linked) {
-                "已连接 ${stats.peerName}$hostsTag | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
+                val base = "已连接 ${stats.peerName}$hostsTag | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
                     "FEC恢复 ${stats.fecRecovered}$nackTag | 丢帧 ${stats.lostFrames} | 音频 $audioMode | $imuMode ${stats.imuHz}Hz ($ht)"
+                if (mismatch != null) "$base\n$mismatch" else base
             } else {
                 if (hasVideoFrame) {
                     hasVideoFrame = false
@@ -1020,7 +1043,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 "等待主机连接… | 本机 IP：${localIpv4()} | IMU 已发 ${stats.imuSent} ($ht)"
             }
             if (::hudTitleView.isInitialized && stats.linked) {
-                hudTitleView.text = "${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}（方向键左右切源）"
+                val warnSuffix = if (mismatch != null) " | ⚠2D/3D错配" else ""
+                hudTitleView.text = "${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}$warnSuffix（方向键左右切源）"
             }
         }
     }
@@ -1145,6 +1169,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             hasSavedAutoOpen: Boolean,
             savedAutoOpen: Boolean,
         ): Boolean = if (!isBoxDevice) false else (!hasSavedAutoOpen || savedAutoOpen)
+
+        internal fun mismatchHint(streamW: Int, displayW: Int): String? = when {
+            streamW >= 3840 && displayW in 1..2560 ->
+                "提示：主机正在发 3D (3840×1080)，当前屏幕为 2D (${displayW}px) — 请长按眼镜切 3D 或在主机切 2D"
+            streamW in 1..2560 && displayW >= 3840 ->
+                "提示：当前眼镜为 3D (3840×1080)，主机仍在发 2D (${streamW}px) — 请在主机选自动/3D"
+            else -> null
+        }
 
         internal fun friendlyDeviceName(): String {
             val m = Build.MODEL.orEmpty().trim()

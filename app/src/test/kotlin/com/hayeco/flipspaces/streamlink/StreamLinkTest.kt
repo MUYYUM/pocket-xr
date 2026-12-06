@@ -1,9 +1,15 @@
 package com.hayeco.flipspaces.streamlink
 
 import android.app.Application
+import android.view.Display
 import com.hayeco.flipspaces.GlassesAutoOpen
+import com.hayeco.flipspaces.core.spatial.GlassesView
 import com.hayeco.flipspaces.core.spatial.ImuReport
 import com.hayeco.flipspaces.core.spatial.ImuReportType
+import com.hayeco.flipspaces.core.spatial.StereoMode
+import com.hayeco.flipspaces.core.spatial.ViewModeChoice
+import com.hayeco.flipspaces.core.spatial.WideKind
+import com.hayeco.flipspaces.spatial.SpaceRenderer
 import com.hayeco.flipspaces.streamin.AudioIn
 import com.hayeco.flipspaces.streamin.DecoderIn
 import com.hayeco.flipspaces.streamin.InDisplayActivity
@@ -801,5 +807,57 @@ class StreamLinkTest {
         assertTrue(InDisplayActivity.shouldLaunchStreamDisplayHome(isBoxDevice = true, hasSavedAutoOpen = true, savedAutoOpen = true))
         assertFalse(InDisplayActivity.shouldLaunchStreamDisplayHome(isBoxDevice = true, hasSavedAutoOpen = true, savedAutoOpen = false))
         assertFalse(InDisplayActivity.shouldLaunchStreamDisplayHome(isBoxDevice = false, hasSavedAutoOpen = true, savedAutoOpen = true))
+    }
+
+    @Test
+    fun wireless3dSbsNeverDegradesToMonoUltrawideAndDetectsMismatch() {
+        // 1. 无线无头直出 (INVALID_DISPLAY) 下即便 store.view == FLAT_2D，3840x1080 仍保持 SBS 3D 不退化成单目超宽画布
+        assertFalse(
+            SpaceRenderer.resolveWirelessUltrawide(
+                displayId = Display.INVALID_DISPLAY,
+                surfaceW = 3840,
+                surfaceH = 1080,
+                stereoState = null,
+                ultrawideRead = null,
+                kind = WideKind.BY_VIEW,
+                view = GlassesView.FLAT_2D,
+            ),
+        )
+        // 有线眼镜外接屏保留既有 32:9 超宽行为
+        assertTrue(
+            SpaceRenderer.resolveWirelessUltrawide(
+                displayId = 2,
+                surfaceW = 3840,
+                surfaceH = 1080,
+                stereoState = null,
+                ultrawideRead = null,
+                kind = WideKind.BY_VIEW,
+                view = GlassesView.FLAT_2D,
+            ),
+        )
+
+        // 2. StreamSpaceEngine 3840x1080 视口计划：左右半屏各 1920x1080 且带正常瞳距偏移
+        val plan = ViewModeChoice.plan(
+            GlassesView.SBS_3D,
+            listOf(Triple(3840, 1080, 60f)),
+            fastestAllowed = true,
+            wide = WideKind.SIDE_BY_SIDE,
+            glassesMenuOnly = true,
+        )
+        assertEquals(StereoMode.SIDE_BY_SIDE, plan.draws)
+        assertFalse(plan.canvas)
+        val eyes = ViewModeChoice.eyes(plan, 3840, 1080, 63f)
+        assertEquals(2, eyes.size)
+        assertEquals(0, eyes[0].x)
+        assertEquals(1920, eyes[0].width)
+        assertEquals(1920, eyes[1].x)
+        assertEquals(1920, eyes[1].width)
+        assertTrue(eyes[0].offset != eyes[1].offset)
+
+        // 3. 显示端 2D/3D 错配提示
+        assertNotNull(InDisplayActivity.mismatchHint(streamW = 3840, displayW = 1920))
+        assertNotNull(InDisplayActivity.mismatchHint(streamW = 1920, displayW = 3840))
+        assertNull(InDisplayActivity.mismatchHint(streamW = 3840, displayW = 3840))
+        assertNull(InDisplayActivity.mismatchHint(streamW = 1920, displayW = 1920))
     }
 }

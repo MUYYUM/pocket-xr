@@ -145,7 +145,7 @@ class StreamSpaceEngine(
                     wantedView,
                     listOf(Triple(width, height, fps.toFloat())),
                     fastestAllowed = true,
-                    wide = WideKind.BY_VIEW,
+                    wide = if (width >= 3840) WideKind.SIDE_BY_SIDE else WideKind.BY_VIEW,
                     glassesMenuOnly = true,
                 )
                 setViewPlan(plan)
