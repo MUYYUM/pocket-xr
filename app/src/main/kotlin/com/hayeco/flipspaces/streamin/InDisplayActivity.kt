@@ -38,7 +38,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.PorterDuff
 import com.hayeco.flipspaces.GlassesAutoOpen
 import com.hayeco.flipspaces.core.DisplaySelector
 import com.hayeco.flipspaces.platform.DisplayMonitor
@@ -1153,15 +1155,77 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private val onWidthChanged: () -> Unit = {},
     ) : FrameLayout(context) {
         private var twinEnabled = false
+        private var mirrorBitmap: Bitmap? = null
+        private var mirrorCanvas: Canvas? = null
+        private var lastMirrorVisible = false
+
+        init {
+            setWillNotDraw(false)
+        }
+
+        private fun hasVisibleUiChild(): Boolean {
+            for (i in 0 until childCount) {
+                if (getChildAt(i).visibility == View.VISIBLE) return true
+            }
+            return false
+        }
 
         fun setTwinMode(enabled: Boolean) {
             if (twinEnabled == enabled) return
             twinEnabled = enabled
-            // 1.8.5: HWUI RecordingCanvas 无法在同一帧对同一子 View RenderNode 平移重绘两次；
-            // 双目镜像开启时使用软件层绘制（视频 SurfaceView 在外层，完全不受影响），确保左右眼 UI 100% 同步。
-            setLayerType(if (enabled) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_NONE, null)
+            if (!enabled) releaseMirrorBuffer()
+            parent?.requestTransparentRegion(this)
             requestLayout()
             invalidate()
+        }
+
+        override fun onDescendantInvalidated(child: View, target: View) {
+            super.onDescendantInvalidated(child, target)
+            if (twinEnabled && width >= 3840) {
+                val nowVisible = hasVisibleUiChild()
+                val changed = nowVisible != lastMirrorVisible
+                if (changed) {
+                    lastMirrorVisible = nowVisible
+                    parent?.requestTransparentRegion(this)
+                }
+                if (nowVisible || changed) {
+                    invalidate()
+                }
+            }
+        }
+
+        override fun gatherTransparentRegion(region: android.graphics.Region?): Boolean {
+            val result = super.gatherTransparentRegion(region)
+            if (region != null && twinEnabled && width >= 3840 && hasVisibleUiChild()) {
+                // 1.8.6: SurfaceView 会把 3840 全宽标为透明穿透区，必须将右半屏 UI 区域从 TransparentRegion 扣回，
+                // 否则 SurfaceFlinger/HWC 会直接跳过右眼镜像的 Console 与 HUD 图层。
+                region.op(width / 2, 0, width, height, android.graphics.Region.Op.DIFFERENCE)
+            }
+            return result
+        }
+
+        override fun onDetachedFromWindow() {
+            releaseMirrorBuffer()
+            super.onDetachedFromWindow()
+        }
+
+        private fun releaseMirrorBuffer() {
+            mirrorCanvas = null
+            mirrorBitmap?.recycle()
+            mirrorBitmap = null
+        }
+
+        private fun ensureMirrorBuffer(w: Int, h: Int): Bitmap? {
+            if (w <= 0 || h <= 0) return null
+            val existing = mirrorBitmap
+            if (existing != null && !existing.isRecycled && existing.width == w && existing.height == h) {
+                return existing
+            }
+            releaseMirrorBuffer()
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            mirrorBitmap = bmp
+            mirrorCanvas = Canvas(bmp)
+            return bmp
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1212,11 +1276,23 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             super.dispatchDraw(canvas)
             canvas.restore()
 
-            canvas.save()
-            canvas.translate(halfW.toFloat(), 0f)
-            canvas.clipRect(0, 0, halfW, fullH)
-            super.dispatchDraw(canvas)
-            canvas.restore()
+            if (fullH <= 0) return
+            val hasVisible = hasVisibleUiChild()
+            if (hasVisible != lastMirrorVisible) {
+                lastMirrorVisible = hasVisible
+                post { parent?.requestTransparentRegion(this) }
+            }
+            if (!hasVisible) return
+
+            // 1.8.6: 保持外层硬件加速以避开 Android 8.29MB 软件层上限；仅在有可见 UI 时按单眼半宽 (1920×1080) 镜像到右眼。
+            val bmp = ensureMirrorBuffer(halfW, fullH) ?: return
+            val offscreen = mirrorCanvas ?: return
+            offscreen.drawColor(android.graphics.Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            offscreen.save()
+            offscreen.clipRect(0, 0, halfW, fullH)
+            super.dispatchDraw(offscreen)
+            offscreen.restore()
+            canvas.drawBitmap(bmp, halfW.toFloat(), 0f, null)
         }
     }
 
