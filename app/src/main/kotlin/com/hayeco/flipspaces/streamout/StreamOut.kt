@@ -479,10 +479,10 @@ class StreamOut(
                                 }
                             }
                             Wire.CTRL_ACTIVE -> {
+                                audioOut?.sendingEnabled = audioActive
+                                encoder?.requestIdr()
                                 if (standbyPaused) {
                                     standbyPaused = false
-                                    audioOut?.sendingEnabled = audioActive
-                                    encoder?.requestIdr()
                                     listener?.onText("显示端已切回本机，已恢复推流")
                                 }
                             }

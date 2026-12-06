@@ -24,6 +24,7 @@ class DecoderIn(
     private val output: Surface,
     codecMime: String = MediaFormat.MIMETYPE_VIDEO_HEVC,
     targetFps: Int = 60,
+    private val onRecoverNeeded: () -> Unit = {},
     private val onQueueDepth: (Int) -> Unit,
 ) {
     private class PendingFrame(val data: ByteArray, val ptsMs: Long, val keyframe: Boolean)
@@ -40,6 +41,7 @@ class DecoderIn(
     private var curH = 0
     private var curMime = ""
     private var curFps = targetFps.coerceIn(30, 120)
+    private var lastRecoverMs = 0L
 
     @Volatile private var closed = false
 
@@ -67,7 +69,17 @@ class DecoderIn(
         }
 
         override fun onError(c: MediaCodec, e: MediaCodec.CodecException) {
+            if (closed || codec !== c) return
             Log.w(TAG, "decoder async error: ${e.message}")
+            val w = curW
+            val h = curH
+            val mime = curMime
+            val fps = curFps
+            val now = System.currentTimeMillis()
+            if (now - lastRecoverMs < 500L || w <= 0 || h <= 0 || mime.isEmpty()) return
+            lastRecoverMs = now
+            configureOnThread(w, h, mime, fps, forceReset = true)
+            onRecoverNeeded()
         }
 
         override fun onOutputFormatChanged(c: MediaCodec, format: MediaFormat) {

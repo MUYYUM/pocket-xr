@@ -128,7 +128,7 @@ class StreamIn(
         val fecRecovered: AtomicInteger = AtomicInteger(0),
         val nackSent: AtomicInteger = AtomicInteger(0),
         @Volatile var liveFps: Int = 0,
-        val rxQueue: ArrayBlockingQueue<SlotPacket> = ArrayBlockingQueue(256),
+        val rxQueue: ArrayBlockingQueue<SlotPacket> = ArrayBlockingQueue(1024),
         var worker: Thread? = null,
         @Volatile var workerClosed: Boolean = false,
     )
@@ -243,7 +243,7 @@ class StreamIn(
     fun switchNextHost(): HostInfo? {
         val ordered = hosts.values.sortedBy { it.ip }
         if (ordered.size < 2) return ordered.firstOrNull()?.let { s ->
-            HostInfo(s.ip, s.name, s.width, s.height, s.fps, s.codec, s.bitDepth, s.audioOn, s.audioCodec, s.ip == activeHostIp, s.lastUdpMs)
+            HostInfo(s.ip, s.name, s.width, s.height, s.fps, s.codec, s.bitDepth, s.audioOn, s.audioCodec, s.ip == activeHostIp, s.lastUdpMs, s.liveFps, s.lostFrames.get())
         }
         val curIdx = ordered.indexOfFirst { it.ip == activeHostIp }
         val next = ordered[(curIdx + 1) % ordered.size]
@@ -270,14 +270,25 @@ class StreamIn(
                 }
                 runCatching { decoder?.close() }
                 decoder = null
+                lostTotal.set(0)
+                fecRecoveredTotal.set(0)
+                nackSentTotal.set(0)
                 for (slot in hostsSnap) {
                     runCatching { slot.slotDecoder?.close() }
                     slot.slotDecoder = null
                     slot.seenKey = false
                     slot.wallRecentered = false
+                    slot.assembler.reset()
+                    slot.lostFrames.set(0)
+                    slot.fecRecovered.set(0)
+                    slot.nackSent.set(0)
                     if (provider != null && !closed) {
+                        slot.workerClosed = false
+                        slot.rxQueue.clear()
                         ensureSlotDecoderLocked(slot, provider)
                         slotsToActivate += slot
+                    } else {
+                        stopSlotWorker(slot)
                     }
                 }
             }
@@ -299,7 +310,6 @@ class StreamIn(
             val active = activeHostIp
             ctrlExecutor.execute {
                 for (slot in hostsSnap) {
-                    stopSlotWorker(slot)
                     if (slot.ip != active) {
                         sendCtrlToSlot(slot, Wire.CTRL_STANDBY)
                     } else if (targetWidth >= 3000 && slot.width in 1 until 3000) {
@@ -401,7 +411,17 @@ class StreamIn(
             cur.configure(slot.width, slot.height, slot.mime, slot.fps, forceReset = forceReset)
             return cur
         }
-        val dec = DecoderIn(slot.width, slot.height, surf, slot.mime, slot.fps) { queue ->
+        val dec = DecoderIn(
+            slot.width,
+            slot.height,
+            surf,
+            slot.mime,
+            slot.fps,
+            onRecoverNeeded = {
+                slot.seenKey = false
+                ctrlExecutor.execute { sendIdrToSlot(slot) }
+            },
+        ) { queue ->
             feedbackSlot(slot, queue, 0)
         }
         slot.slotDecoder = dec
@@ -438,7 +458,17 @@ class StreamIn(
             decoder = null
             runCatching { oldDec?.close() }
             if (!closed && linkedSession && surface != null && surface.isValid) {
-                decoder = DecoderIn(streamWidth, streamHeight, surface, activeMime, streamFps) { queue ->
+                decoder = DecoderIn(
+                    streamWidth,
+                    streamHeight,
+                    surface,
+                    activeMime,
+                    streamFps,
+                    onRecoverNeeded = {
+                        seenKey = false
+                        ctrlExecutor.execute { requestIdr() }
+                    },
+                ) { queue ->
                     feedback(queue, 0)
                 }
                 seenKey = false
@@ -453,7 +483,7 @@ class StreamIn(
         targetWidth = width
         targetHeight = height
         val slot = activeHostIp?.let { hosts[it] } ?: return
-        if (streamWidth == width && streamHeight == height) return
+        if (!shouldRenegotiateForTarget(streamWidth, streamHeight, width, height, multiProvider != null)) return
         ctrlExecutor.execute { sendCtrlToSlot(slot, Wire.CTRL_RENEGOTIATE) }
     }
 
@@ -578,7 +608,15 @@ class StreamIn(
             synchronized(hostLock) {
                 if (!hosts.containsKey(ip) && hosts.size >= MAX_HOSTS) {
                     val standbyVictim = hosts.values.firstOrNull { it.ip != activeHostIp }
-                    if (standbyVictim != null) hosts.remove(standbyVictim.ip)
+                    if (standbyVictim != null) {
+                        hosts.remove(standbyVictim.ip)
+                        stopSlotWorker(standbyVictim)
+                        synchronized(surfaceLock) {
+                            runCatching { standbyVictim.slotDecoder?.close() }
+                            standbyVictim.slotDecoder = null
+                        }
+                        multiProvider?.releaseHost(standbyVictim.ip)
+                    }
                 }
                 val existing = hosts[ip]
                 if (existing != null) {
@@ -592,13 +630,18 @@ class StreamIn(
                     existing.audioOn = slot.audioOn
                     existing.audioCodec = slot.audioCodec
                     existing.lastUdpMs = System.currentTimeMillis()
+                    existing.assembler.reset()
+                    existing.rxQueue.clear()
+                    existing.workerClosed = false
+                    existing.lostFrames.set(0)
+                    existing.fecRecovered.set(0)
+                    existing.nackSent.set(0)
                     if (activeHostIp == ip || activeHostIp == null) {
                         activateHostLocked(existing)
                         becameActive = true
                     } else {
                         multiProvider?.let { p ->
                             synchronized(surfaceLock) {
-                                existing.rxQueue.clear()
                                 existing.seenKey = false
                                 existing.wallRecentered = false
                                 ensureSlotDecoderLocked(existing, p, forceReset = true)
@@ -700,7 +743,17 @@ class StreamIn(
                     if (curDec != null) {
                         curDec.configure(streamWidth, streamHeight, activeMime, streamFps, forceReset = true)
                     } else {
-                        decoder = DecoderIn(streamWidth, streamHeight, surf, activeMime, streamFps) { queue ->
+                        decoder = DecoderIn(
+                            streamWidth,
+                            streamHeight,
+                            surf,
+                            activeMime,
+                            streamFps,
+                            onRecoverNeeded = {
+                                seenKey = false
+                                ctrlExecutor.execute { requestIdr() }
+                            },
+                        ) { queue ->
                             feedback(queue, 0)
                         }
                     }
@@ -799,8 +852,10 @@ class StreamIn(
                                 val slice = buf.copyOfRange(hdr.payloadOffset, hdr.payloadOffset + hdr.payloadLen)
                                 val sp = SlotPacket(hdr.type, hdr.keyframe, hdr.rsv, slice, senderAddr, senderPort)
                                 if (!slot.rxQueue.offer(sp)) {
-                                    slot.rxQueue.poll()
-                                    slot.rxQueue.offer(sp)
+                                    slot.rxQueue.clear()
+                                    slot.seenKey = false
+                                    if (sp.keyframe) slot.rxQueue.offer(sp)
+                                    requestIdrForSlot(slot, sock, now)
                                 }
                             }
                         } else {
@@ -1125,6 +1180,20 @@ class StreamIn(
 
         internal fun effectiveAdvertiseSize(targetW: Int, targetH: Int, multiWallActive: Boolean): Pair<Int, Int> =
             if (multiWallActive && targetW >= 3000) 1920 to 1080 else targetW to targetH
+
+        internal fun shouldRenegotiateForTarget(
+            streamW: Int,
+            streamH: Int,
+            targetW: Int,
+            targetH: Int,
+            multiWallActive: Boolean,
+        ): Boolean {
+            if (targetW <= 0 || targetH <= 0) return false
+            val (effW, effH) = effectiveAdvertiseSize(targetW, targetH, multiWallActive)
+            return streamW != effW || streamHeightDiffers(streamH, effH)
+        }
+
+        private fun streamHeightDiffers(streamH: Int, effH: Int): Boolean = streamH != effH
 
         internal fun defaultDeviceName(): String {
             val m = Build.MODEL.orEmpty().trim()

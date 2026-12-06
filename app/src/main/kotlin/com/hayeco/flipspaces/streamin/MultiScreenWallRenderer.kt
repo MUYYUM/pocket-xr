@@ -87,6 +87,12 @@ object WallLayoutMath {
         val ndcTop: Float,
     )
 
+    fun wall3dFovDeg(preset: WallScalePreset): Float = when (preset) {
+        WallScalePreset.COMPACT -> 68f
+        WallScalePreset.STANDARD -> 62f
+        WallScalePreset.CINEMA -> 57f
+    }
+
     fun arcPanels(count: Int, radiusM: Float = 2.50f): List<ArcPanelPose> {
         val n = count.coerceIn(1, 4)
         return when (n) {
@@ -519,7 +525,6 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         val eyeAspect = eyeW.toFloat() / eyeH.coerceAtLeast(1)
 
         val curLayout = mode
-        val scaleFactor = scalePreset.factor
         if (curLayout == WallLayoutMode.WALL_3D) {
             val rawPose = HeadTracker.renderPose(System.nanoTime() + 16_000_000L, record = false)
                 ?: HeadTracker.poseAt(SystemClock.uptimeMillis())
@@ -533,7 +538,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                 Quat.IDENTITY
             }
             val headView = Mat4.rotation(relPose.conjugate())
-            val proj = ViewFrustum(eyeW, eyeH, 62f).projection(near = 0.05f, far = 25f)
+            val proj = ViewFrustum(eyeW, eyeH, WallLayoutMath.wall3dFovDeg(scalePreset)).projection(near = 0.05f, far = 25f)
             val panels = WallLayoutMath.arcPanels(visibleSlots.size)
 
             for (eyeIdx in 0 until eyeCount) {
@@ -545,8 +550,8 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                 for (i in visibleSlots.indices) {
                     val slot = visibleSlots[i]
                     val pose = panels[i]
-                    val pw = pose.width * scaleFactor
-                    val ph = pose.height * scaleFactor
+                    val pw = pose.width
+                    val ph = pose.height
                     val model = Mat4.translation(Vec3(pose.centerX, pose.centerY, pose.centerZ)) *
                         Mat4.rotation(Quat.fromYawPitch(pose.yawDeg, 0f)) *
                         scaleMat(pw, ph, 1f)
@@ -557,8 +562,8 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                     for (i in visibleSlots.indices) {
                         val slot = visibleSlots[i]
                         val pose = panels[i]
-                        val pw = pose.width * scaleFactor
-                        val ph = pose.height * scaleFactor
+                        val pw = pose.width
+                        val ph = pose.height
                         val bw = pw * 0.72f
                         val bh = bw * (56f / 448f)
                         val model = Mat4.translation(Vec3(pose.centerX, pose.centerY + ph * 0.5f + bh * 0.75f, pose.centerZ)) *

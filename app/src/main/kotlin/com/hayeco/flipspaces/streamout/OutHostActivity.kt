@@ -183,24 +183,28 @@ class OutHostActivity : Activity() {
             isChecked = savedHevc
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(6))
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(StreamOutService.KEY_HEVC, checked).apply() }
         }
         hevc10BitSwitch = Switch(this).apply {
             text = "HEVC 10-bit 高色深（减少暗场色带，自动兼容回退）"
             isChecked = savedHevc10Bit
             setTextColor(Color.parseColor("#C7D3E3"))
             setPadding(0, px(2), 0, px(6))
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(StreamOutService.KEY_HEVC_10BIT, checked).apply() }
         }
         fecSwitch = Switch(this).apply {
             text = "自适应 RS(16+1..3) + NACK 单片重传抗丢包"
             isChecked = savedFec
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(6))
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(StreamOutService.KEY_FEC, checked).apply() }
         }
         audioSwitch = Switch(this).apply {
             text = "同步无线音频到眼镜（开启后连接会弹系统内录框；关闭则全程零弹窗秒连）"
             isChecked = savedAudio
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(2))
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(StreamOutService.KEY_AUDIO, checked).apply() }
         }
         val audioTip = TextView(this).apply {
             text = "提示：内录音频时手机外放仍会发声；建议连蓝牙或调小音量，勿静音为 0"

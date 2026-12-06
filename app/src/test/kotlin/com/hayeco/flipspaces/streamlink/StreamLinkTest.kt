@@ -912,5 +912,17 @@ class StreamLinkTest {
         val hInfo = StreamIn.HostInfo("192.168.0.2", "Host", 1920, 1080, 60, "hevc", 8, false, "pcm", true, 0L)
         assertEquals(0, hInfo.liveFps)
         assertEquals(0, hInfo.lostFrames)
+
+        // 2.0.1: 多屏墙不与 refreshDisplayTarget(3840x1080) 互斥触发重协商，且 FOV 缩放无重叠
+        assertFalse(StreamIn.shouldRenegotiateForTarget(1920, 1080, 3840, 1080, multiWallActive = true))
+        assertTrue(StreamIn.shouldRenegotiateForTarget(3840, 1080, 3840, 1080, multiWallActive = true))
+        assertTrue(StreamIn.shouldRenegotiateForTarget(1920, 1080, 3840, 1080, multiWallActive = false))
+        assertFalse(StreamIn.shouldRenegotiateForTarget(3840, 1080, 3840, 1080, multiWallActive = false))
+        val compactFov = WallLayoutMath.wall3dFovDeg(WallScalePreset.COMPACT)
+        val standardFov = WallLayoutMath.wall3dFovDeg(WallScalePreset.STANDARD)
+        val cinemaFov = WallLayoutMath.wall3dFovDeg(WallScalePreset.CINEMA)
+        assertEquals(68f, compactFov, 0.01f)
+        assertEquals(62f, standardFov, 0.01f)
+        assertEquals(57f, cinemaFov, 0.01f)
     }
 }
