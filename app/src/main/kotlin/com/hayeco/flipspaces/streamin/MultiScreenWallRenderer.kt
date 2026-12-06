@@ -1,5 +1,10 @@
 package com.hayeco.flipspaces.streamin
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -8,6 +13,7 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
+import android.opengl.GLUtils
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
@@ -42,6 +48,22 @@ enum class WallLayoutMode(val label: String, val badge: String) {
         WALL_3D -> WALL_FLAT
         WALL_FLAT -> SINGLE_FOCUS
         SINGLE_FOCUS -> WALL_3D
+    }
+}
+
+/**
+ * Multi-screen panel size presets for 3D curved arc comfort tuning.
+ */
+enum class WallScalePreset(val label: String, val factor: Float) {
+    COMPACT("紧凑", 0.86f),
+    STANDARD("标准", 1.0f),
+    CINEMA("巨幕", 1.16f),
+    ;
+
+    fun next(): WallScalePreset = when (this) {
+        COMPACT -> STANDARD
+        STANDARD -> CINEMA
+        CINEMA -> COMPACT
     }
 }
 
@@ -182,6 +204,8 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         @Volatile var srcHeight: Int = 1080
         @Volatile var hasFrame: Boolean = false
         @Volatile var dirty: Boolean = false
+        var badgeTexId: Int = 0
+        var lastBadgeKey: String = ""
         val texMatrix = FloatArray(16).apply {
             android.opengl.Matrix.setIdentityM(this, 0)
         }
@@ -209,10 +233,16 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     private var uHasFrameLoc = -1
     private var uBorderColorLoc = -1
 
+    private var badgeProgram = 0
+    private var uBadgeMvpLoc = -1
+    private var uBadgeTexLoc = -1
+
     private val slots = LinkedHashMap<String, HostSlotTex>()
     @Volatile private var orderedIps: List<String> = emptyList()
     @Volatile private var activeIp: String? = null
+    @Volatile private var hostBadges: Map<String, String> = emptyMap()
     @Volatile private var mode: WallLayoutMode = WallLayoutMode.WALL_3D
+    @Volatile private var scalePreset: WallScalePreset = WallScalePreset.STANDARD
     @Volatile private var anchorPose: Quat = Quat.IDENTITY
     @Volatile private var anchorInit = false
     @Volatile private var running = false
@@ -245,6 +275,14 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
 
     fun setLayoutMode(next: WallLayoutMode) {
         mode = next
+    }
+
+    fun setScalePreset(next: WallScalePreset) {
+        scalePreset = next
+    }
+
+    override fun updateHostBadges(badges: Map<String, String>) {
+        hostBadges = badges
     }
 
     fun recenter() {
@@ -377,6 +415,10 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
             runCatching { removed.surface.release() }
             runCatching { removed.surfaceTexture.release() }
             runCatching { GLES30.glDeleteTextures(1, intArrayOf(removed.oesTexId), 0) }
+            if (removed.badgeTexId != 0) {
+                runCatching { GLES30.glDeleteTextures(1, intArrayOf(removed.badgeTexId), 0) }
+                removed.badgeTexId = 0
+            }
         }
     }
 
@@ -398,10 +440,15 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                     runCatching { s.surface.release() }
                     runCatching { s.surfaceTexture.release() }
                     runCatching { GLES30.glDeleteTextures(1, intArrayOf(s.oesTexId), 0) }
+                    if (s.badgeTexId != 0) {
+                        runCatching { GLES30.glDeleteTextures(1, intArrayOf(s.badgeTexId), 0) }
+                        s.badgeTexId = 0
+                    }
                 }
                 slots.clear()
             }
             if (program != 0) GLES30.glDeleteProgram(program)
+            if (badgeProgram != 0) GLES30.glDeleteProgram(badgeProgram)
             if (vao != 0) GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
             if (vbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(vbo), 0)
             destroyWindowSurfaceOnly()
@@ -472,6 +519,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         val eyeAspect = eyeW.toFloat() / eyeH.coerceAtLeast(1)
 
         val curLayout = mode
+        val scaleFactor = scalePreset.factor
         if (curLayout == WallLayoutMode.WALL_3D) {
             val rawPose = HeadTracker.renderPose(System.nanoTime() + 16_000_000L, record = false)
                 ?: HeadTracker.poseAt(SystemClock.uptimeMillis())
@@ -493,20 +541,38 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                 val eyeShiftX = if (!sbsOutput) 0f else if (eyeIdx == 0) -0.0315f else 0.0315f
                 val viewProj = proj * Mat4.translation(Vec3(-eyeShiftX, 0f, 0f)) * headView
 
+                GLES30.glUseProgram(program)
                 for (i in visibleSlots.indices) {
                     val slot = visibleSlots[i]
                     val pose = panels[i]
+                    val pw = pose.width * scaleFactor
+                    val ph = pose.height * scaleFactor
                     val model = Mat4.translation(Vec3(pose.centerX, pose.centerY, pose.centerZ)) *
                         Mat4.rotation(Quat.fromYawPitch(pose.yawDeg, 0f)) *
-                        scaleMat(pose.width, pose.height, 1f)
-                    val mvp = viewProj * model
-                    drawQuad(slot, mvp, eyeIdx, slot.ip == activeIp)
+                        scaleMat(pw, ph, 1f)
+                    drawQuad(slot, viewProj * model, eyeIdx, slot.ip == activeIp)
+                }
+                if (badgeProgram != 0) {
+                    GLES30.glUseProgram(badgeProgram)
+                    for (i in visibleSlots.indices) {
+                        val slot = visibleSlots[i]
+                        val pose = panels[i]
+                        val pw = pose.width * scaleFactor
+                        val ph = pose.height * scaleFactor
+                        val bw = pw * 0.72f
+                        val bh = bw * (56f / 448f)
+                        val model = Mat4.translation(Vec3(pose.centerX, pose.centerY + ph * 0.5f + bh * 0.75f, pose.centerZ)) *
+                            Mat4.rotation(Quat.fromYawPitch(pose.yawDeg, 0f)) *
+                            scaleMat(bw, bh, 1f)
+                        drawBadge(slot, viewProj * model, slot.ip == activeIp)
+                    }
                 }
             }
         } else {
             val tiles = WallLayoutMath.flatTiles(visibleSlots.size, eyeAspect)
             for (eyeIdx in 0 until eyeCount) {
                 GLES30.glViewport(eyeIdx * eyeW, 0, eyeW, eyeH)
+                GLES30.glUseProgram(program)
                 for (i in visibleSlots.indices) {
                     val slot = visibleSlots[i]
                     val tile = tiles[i]
@@ -516,6 +582,19 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                     val sy = tile.ndcTop - tile.ndcBottom
                     val mvp = Mat4.translation(Vec3(cx, cy, 0f)) * scaleMat(sx, sy, 1f)
                     drawQuad(slot, mvp, eyeIdx, slot.ip == activeIp)
+                }
+                if (badgeProgram != 0) {
+                    GLES30.glUseProgram(badgeProgram)
+                    for (i in visibleSlots.indices) {
+                        val slot = visibleSlots[i]
+                        val tile = tiles[i]
+                        val cx = (tile.ndcLeft + tile.ndcRight) * 0.5f
+                        val bw = (tile.ndcRight - tile.ndcLeft) * 0.62f
+                        val bh = (bw * eyeAspect) * (56f / 448f)
+                        val cy = tile.ndcTop - bh * 0.5f - 0.025f
+                        val mvp = Mat4.translation(Vec3(cx, cy, 0f)) * scaleMat(bw, bh, 1f)
+                        drawBadge(slot, mvp, slot.ip == activeIp)
+                    }
                 }
             }
         }
@@ -546,6 +625,62 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, slot.oesTexId)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    private fun drawBadge(slot: HostSlotTex, mvp: Mat4, isActive: Boolean) {
+        val rawText = hostBadges[slot.ip] ?: slot.ip
+        val label = (if (isActive) "★ $rawText" else rawText).take(34)
+        val key = "${if (isActive) 1 else 0}|$label"
+        if (slot.badgeTexId == 0) {
+            val arr = IntArray(1)
+            GLES30.glGenTextures(1, arr, 0)
+            slot.badgeTexId = arr[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, slot.badgeTexId)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        } else {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, slot.badgeTexId)
+        }
+        if (key != slot.lastBadgeKey) {
+            slot.lastBadgeKey = key
+            uploadBadgeBitmap(label, isActive)
+        }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, slot.badgeTexId)
+        GLES30.glUniformMatrix4fv(uBadgeMvpLoc, 1, false, mvp.m, 0)
+        GLES30.glUniform1i(uBadgeTexLoc, 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    private fun uploadBadgeBitmap(label: String, isActive: Boolean) {
+        val bmp = Bitmap.createBitmap(448, 56, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.TRANSPARENT)
+        val rect = RectF(2f, 2f, 446f, 54f)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isActive) Color.parseColor("#E60F2E2B") else Color.parseColor("#D9101722")
+            style = Paint.Style.FILL
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isActive) Color.parseColor("#2DD4BF") else Color.parseColor("#2A3B52")
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isActive) Color.parseColor("#F0FDFA") else Color.parseColor("#E2E8F0")
+            textSize = 22f
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = isActive
+        }
+        canvas.drawRoundRect(rect, 26f, 26f, bgPaint)
+        canvas.drawRoundRect(rect, 26f, 26f, borderPaint)
+        val fm = textPaint.fontMetrics
+        val baseline = 28f - (fm.ascent + fm.descent) * 0.5f
+        canvas.drawText(label, 224f, baseline, textPaint)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        bmp.recycle()
     }
 
     private fun scaleMat(sx: Float, sy: Float, sz: Float): Mat4 {
@@ -666,6 +801,44 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         uActiveLoc = GLES30.glGetUniformLocation(program, "uActive")
         uHasFrameLoc = GLES30.glGetUniformLocation(program, "uHasFrame")
         uBorderColorLoc = GLES30.glGetUniformLocation(program, "uBorderColor")
+
+        val bvs = compileShader(
+            GLES30.GL_VERTEX_SHADER,
+            """
+            #version 300 es
+            layout(location = 0) in vec2 aPos;
+            layout(location = 1) in vec2 aUv;
+            uniform mat4 uMvp;
+            out vec2 vTexCoord;
+            void main() {
+                gl_Position = uMvp * vec4(aPos, 0.0, 1.0);
+                vTexCoord = vec2(aUv.x, 1.0 - aUv.y);
+            }
+            """.trimIndent(),
+        )
+        val bfs = compileShader(
+            GLES30.GL_FRAGMENT_SHADER,
+            """
+            #version 300 es
+            precision mediump float;
+            in vec2 vTexCoord;
+            uniform sampler2D uTex;
+            out vec4 fragColor;
+            void main() {
+                vec4 c = texture(uTex, vTexCoord);
+                if (c.a <= 0.01) discard;
+                fragColor = c;
+            }
+            """.trimIndent(),
+        )
+        badgeProgram = GLES30.glCreateProgram()
+        GLES30.glAttachShader(badgeProgram, bvs)
+        GLES30.glAttachShader(badgeProgram, bfs)
+        GLES30.glLinkProgram(badgeProgram)
+        GLES30.glDeleteShader(bvs)
+        GLES30.glDeleteShader(bfs)
+        uBadgeMvpLoc = GLES30.glGetUniformLocation(badgeProgram, "uMvp")
+        uBadgeTexLoc = GLES30.glGetUniformLocation(badgeProgram, "uTex")
 
         val quad = floatArrayOf(
             // x,    y,   u,  v

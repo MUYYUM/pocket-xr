@@ -197,7 +197,7 @@ class OutHostActivity : Activity() {
             setPadding(0, px(2), 0, px(6))
         }
         audioSwitch = Switch(this).apply {
-            text = "同步无线音频到眼镜（48kHz Opus RED 无损防丢 / PCM）"
+            text = "同步无线音频到眼镜（开启后连接会弹系统内录框；关闭则全程零弹窗秒连）"
             isChecked = savedAudio
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(2))
@@ -391,6 +391,11 @@ class OutHostActivity : Activity() {
             val btn = makeButton("发现设备：${p.name} (${p.ip}) · $tagMode · $glassesState · 点此直连", "#131C2B").apply {
                 textSize = 12f
                 setOnClickListener {
+                    val cur = StreamOutService.state.value
+                    if (cur.running && cur.host == p.ip) {
+                        liveStatsView.text = "已连接到 ${p.name} (${p.ip})，无需重复连接"
+                        return@setOnClickListener
+                    }
                     hostInput.setText(p.ip)
                     resSpinner.setSelection(0)
                     beginStartFlow()
@@ -499,7 +504,11 @@ class OutHostActivity : Activity() {
                 projData = data,
             )
             if (!granted) {
-                liveStatsView.text = "系统内录授权已取消，已回退仅画面串流"
+                audioSwitch.isChecked = false
+                getSharedPreferences(StreamOutService.PREFS_NAME, MODE_PRIVATE).edit()
+                    .putBoolean(StreamOutService.KEY_AUDIO, false)
+                    .apply()
+                liveStatsView.text = "已取消系统内录授权并关闭无线音频（后续将零弹窗秒连）"
             }
         }
     }

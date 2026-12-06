@@ -82,6 +82,12 @@ class LinkSession(
         return handshake(s, client = false)
     }
 
+    /** 对已 accept 的客户端 Socket 执行服务端握手（确保使用连接瞬间的最新配置）。 */
+    fun handshakeServer(sock: Socket): String? = runCatching {
+        sock.soTimeout = 10_000
+        handshake(sock, client = false)
+    }.getOrElse { "handshake: ${it.message}" }
+
     private fun handshake(s: Socket, client: Boolean): String? {
         peerIp = s.inetAddress?.hostAddress.orEmpty()
         try {

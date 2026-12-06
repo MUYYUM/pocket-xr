@@ -142,6 +142,7 @@ class StreamOut(
     @Volatile private var audioSilentWarning = false
     @Volatile private var standbyPaused = false
     @Volatile private var currentPredictMs = 18f
+    @Volatile private var activeMaxBitrateBps = qualityPreset.maxBps
     private val adaptiveRs = AdaptiveRsController()
     private val nackCacheLock = Any()
     private class FrameHistorySlot {
@@ -259,7 +260,14 @@ class StreamOut(
         val outFps = s.peerFps.coerceIn(30, 120)
         val mime = LinkSession.mimeOf(s.negotiatedCodec)
         synchronized(bitrateLock) {
-            bitrate = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) qualityPreset.initHevcBps else qualityPreset.initAvcBps
+            val baseBps = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) qualityPreset.initHevcBps else qualityPreset.initAvcBps
+            if (outW <= 1920) {
+                activeMaxBitrateBps = (qualityPreset.maxBps * 0.55f).toInt().coerceAtLeast(qualityPreset.minBps)
+                bitrate = (baseBps * 0.55f).toInt().coerceAtLeast(qualityPreset.minBps)
+            } else {
+                activeMaxBitrateBps = qualityPreset.maxBps
+                bitrate = baseBps
+            }
         }
         val enc = EncoderOut(outW, outH, outFps, bitrate, mime, prefer10Bit = s.negotiatedBitDepth == 10) { buf, offset, size, csd, pts, key ->
             sendFrame(buf, offset, size, csd, pts, key)
@@ -591,7 +599,7 @@ class StreamOut(
                     now - lastLossMs >= BITRATE_UP_COOLDOWN_MS &&
                     now - lastBitrateUpMs >= BITRATE_UP_COOLDOWN_MS
                 ) {
-                    val next = (bitrate * 1.05f).toInt().coerceAtMost(qualityPreset.maxBps)
+                    val next = (bitrate * 1.05f).toInt().coerceAtMost(activeMaxBitrateBps)
                     lastBitrateUpMs = now
                     if (next > bitrate) {
                         bitrate = next

@@ -13,8 +13,10 @@ import com.hayeco.flipspaces.spatial.SpaceRenderer
 import com.hayeco.flipspaces.streamin.AudioIn
 import com.hayeco.flipspaces.streamin.DecoderIn
 import com.hayeco.flipspaces.streamin.InDisplayActivity
+import com.hayeco.flipspaces.streamin.StreamIn
 import com.hayeco.flipspaces.streamin.WallLayoutMath
 import com.hayeco.flipspaces.streamin.WallLayoutMode
+import com.hayeco.flipspaces.streamin.WallScalePreset
 import com.hayeco.flipspaces.streamout.AudioOut
 import com.hayeco.flipspaces.streamout.ImuSocketSource
 import com.hayeco.flipspaces.streamout.StreamOut
@@ -899,5 +901,16 @@ class StreamLinkTest {
                 assertEquals(16f / 9f, aspectRatio, 0.05f)
             }
         }
+
+        // 2.0.0: 多屏墙智能协商为 1920x1080（带宽减半）而单屏保留 3840x1080，以及缩放预设循环
+        assertEquals(1920 to 1080, StreamIn.effectiveAdvertiseSize(3840, 1080, multiWallActive = true))
+        assertEquals(3840 to 1080, StreamIn.effectiveAdvertiseSize(3840, 1080, multiWallActive = false))
+        assertEquals(1920 to 1080, StreamIn.effectiveAdvertiseSize(1920, 1080, multiWallActive = true))
+        assertEquals(WallScalePreset.STANDARD, WallScalePreset.COMPACT.next())
+        assertEquals(WallScalePreset.CINEMA, WallScalePreset.STANDARD.next())
+        assertEquals(WallScalePreset.COMPACT, WallScalePreset.CINEMA.next())
+        val hInfo = StreamIn.HostInfo("192.168.0.2", "Host", 1920, 1080, 60, "hevc", 8, false, "pcm", true, 0L)
+        assertEquals(0, hInfo.liveFps)
+        assertEquals(0, hInfo.lostFrames)
     }
 }

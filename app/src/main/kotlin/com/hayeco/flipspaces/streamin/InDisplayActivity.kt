@@ -74,6 +74,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var hudHostsContainer: LinearLayout
     private lateinit var hudFirstFocusBtn: Button
     private lateinit var hudLayoutBtn: Button
+    private lateinit var hudScaleBtn: Button
     private lateinit var consoleLayoutBtn: Button
     private lateinit var pocketOverlay: FrameLayout
     private lateinit var uiTwinWrap: SbsTwinViewGroup
@@ -105,6 +106,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var boxHudVisible: Boolean = false
     private var currentHosts: List<StreamIn.HostInfo> = emptyList()
     private var wallLayoutMode: WallLayoutMode = WallLayoutMode.WALL_3D
+    private var wallScalePreset: WallScalePreset = WallScalePreset.STANDARD
     private var wallRenderer: MultiScreenWallRenderer? = null
     private var wallAttachedSurface: Surface? = null
     private var wallAttachedW: Int = 0
@@ -184,6 +186,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         wallLayoutMode = runCatching {
             WallLayoutMode.valueOf(streamPrefs.getString(KEY_WALL_LAYOUT, WallLayoutMode.WALL_3D.name) ?: WallLayoutMode.WALL_3D.name)
         }.getOrDefault(WallLayoutMode.WALL_3D)
+        wallScalePreset = runCatching {
+            WallScalePreset.valueOf(streamPrefs.getString(KEY_WALL_SCALE, WallScalePreset.STANDARD.name) ?: WallScalePreset.STANDARD.name)
+        }.getOrDefault(WallScalePreset.STANDARD)
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -441,6 +446,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     resetHudAutoHide()
                 }
             }
+            hudScaleBtn = makeBtn("缩放：${wallScalePreset.label}", "#131C2B").apply {
+                setOnClickListener {
+                    cycleWallScalePreset(streamPrefs)
+                    resetHudAutoHide()
+                }
+            }
             val hudRecenterBtn = makeBtn("回正视角", "#131C2B").apply {
                 setOnClickListener {
                     wallRenderer?.recenter()
@@ -462,7 +473,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val hudQuitBtn = makeBtn("退出", "#7F1D1D").apply {
                 setOnClickListener { finish() }
             }
-            listOf(hudFirstFocusBtn, hudLayoutBtn, hudRecenterBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
+            listOf(hudFirstFocusBtn, hudLayoutBtn, hudScaleBtn, hudRecenterBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
                 val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) leftMargin = px(8)
                 }
@@ -611,7 +622,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             hosts.forEachIndexed { idx, h ->
                 val tag = if (h.active) (if (multiWallOn) "● 焦点" else "● 当前") else if (multiWallOn) "● 同屏" else "○ 待机"
                 val bgHex = if (h.active) "#0F2E2B" else if (multiWallOn) "#131C2B" else "#161F2E"
-                val chip = makeBtn("$tag  ${h.name} (${h.width}×${h.height})", bgHex).apply {
+                val fpsPart = if (h.liveFps > 0) " ${h.liveFps}fps" else ""
+                val chip = makeBtn("$tag  ${h.name} (${h.width}×${h.height}$fpsPart)", bgHex).apply {
                     textSize = 11.5f
                     setOnClickListener {
                         if (!h.active) {
@@ -646,7 +658,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 hosts.forEachIndexed { idx, h ->
                     val tag = if (h.active) "★ " else if (multiWallOn) "▣ " else "○ "
                     val bgHex = if (h.active) "#0F2E2B" else if (multiWallOn) "#131C2B" else "#161F2E"
-                    val chip = makeBtn("$tag${h.name}", bgHex).apply {
+                    val fpsPart = if (h.liveFps > 0) " · ${h.liveFps}fps" else ""
+                    val chip = makeBtn("$tag${h.name}$fpsPart", bgHex).apply {
                         textSize = 12f
                         setOnClickListener {
                             session?.switchToHost(h.ip)
@@ -773,6 +786,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                         val next = session?.switchNextHost()
                         if (next != null && currentHosts.size >= 2) {
                             showBoxBanner("已切换主机：${next.name}")
+                        } else {
+                            setBoxHudVisible(true)
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (wallLayoutMode != WallLayoutMode.SINGLE_FOCUS) {
+                            cycleWallScalePreset(getSharedPreferences(PREFS_NAME, MODE_PRIVATE))
                         } else {
                             setBoxHudVisible(true)
                         }
@@ -920,6 +941,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }.getOrElse { -1 }
     }
 
+    private fun cycleWallScalePreset(prefs: android.content.SharedPreferences) {
+        wallScalePreset = wallScalePreset.next()
+        prefs.edit().putString(KEY_WALL_SCALE, wallScalePreset.name).apply()
+        if (::hudScaleBtn.isInitialized) hudScaleBtn.text = "缩放：${wallScalePreset.label}"
+        wallRenderer?.setScalePreset(wallScalePreset)
+        showBoxBanner("3D 画面缩放：${wallScalePreset.label} (${(wallScalePreset.factor * 100).toInt()}%)")
+    }
+
     private fun cycleWallLayoutMode(prefs: android.content.SharedPreferences) {
         wallLayoutMode = wallLayoutMode.next()
         prefs.edit().putString(KEY_WALL_LAYOUT, wallLayoutMode.name).apply()
@@ -968,6 +997,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
             val wr = wallRenderer ?: MultiScreenWallRenderer().also { wallRenderer = it }
             wr.setLayoutMode(wallLayoutMode)
+            wr.setScalePreset(wallScalePreset)
             s.setMultiSurfaceProvider(wr)
             if (outSurface != null && outSurface.isValid) {
                 if (wallAttachedSurface !== outSurface || wallAttachedW != outW || wallAttachedH != outH) {
@@ -1438,6 +1468,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val KEY_AUTO_POCKET_SHIELD = "auto_pocket_shield"
         private const val KEY_BOX_FULLSCREEN = "box_fullscreen_mode"
         private const val KEY_WALL_LAYOUT = "wall_layout_mode"
+        private const val KEY_WALL_SCALE = "wall_scale_preset"
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L
