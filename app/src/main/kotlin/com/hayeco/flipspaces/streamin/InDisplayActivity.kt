@@ -38,6 +38,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.graphics.Canvas
 import com.hayeco.flipspaces.GlassesAutoOpen
 import com.hayeco.flipspaces.core.DisplaySelector
 import com.hayeco.flipspaces.platform.DisplayMonitor
@@ -71,6 +72,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var hudHostsContainer: LinearLayout
     private lateinit var hudFirstFocusBtn: Button
     private lateinit var pocketOverlay: FrameLayout
+    private lateinit var uiTwinWrap: SbsTwinViewGroup
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var displayManager: DisplayManager
@@ -91,6 +93,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var isExternalDisplayActive: Boolean = false
     private var lastMismatchShown: String? = null
     private var lastMismatchSyncKey: String? = null
+    private var forcedScaleWarning: String? = null
+    private var lastForcedWarnLogged: String? = null
     private var boxFullscreenActive: Boolean = false
     private var forceShowConsole: Boolean = false
     private var hasVideoFrame: Boolean = false
@@ -486,15 +490,18 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }
 
         rootWrap.addView(fullScreenSurfaceView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        rootWrap.addView(contentScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        rootWrap.addView(boxHudOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        rootWrap.addView(
-            boxBannerView,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = px(22)
-            },
-        )
-        rootWrap.addView(pocketOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        uiTwinWrap = SbsTwinViewGroup(this).apply {
+            addView(contentScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(boxHudOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(
+                boxBannerView,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                    topMargin = px(22)
+                },
+            )
+            addView(pocketOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        rootWrap.addView(uiTwinWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(rootWrap)
 
         // 先探测初始分辨率（外接副屏优先；若单屏直投开启则读主屏物理分辨率）
@@ -773,6 +780,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 val mode = mainDisp?.mode
                 val w = mode?.physicalWidth?.takeIf { it > 0 } ?: 1920
                 val h = mode?.physicalHeight?.takeIf { it > 0 } ?: 1080
+                val logicalW = logicalDisplayWidth()
+                uiTwinWrap.setTwinMode(w >= 3840 && logicalW >= 3840)
+                forcedScaleWarning = box3dScaleForcedWarning(w, logicalW)
                 boxFullscreenActive = true
                 activeGlassesDisplayId = Display.DEFAULT_DISPLAY
                 activeGlassesW = w
@@ -783,13 +793,22 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 currentModeNote = modeNote
                 isExternalDisplayActive = false
                 previewHintView.text = "GOOVIS D4 Lite / 单屏直投模式 [$modeNote]：来流后自动全屏，按方向键/菜单呼出控制栏"
-                glassesStatusView.text = "显示模式：单屏全屏直投 [$modeNote | IMU：${imuTag()}]"
+                val warnLine = forcedScaleWarning?.let { "\n$it" } ?: ""
+                glassesStatusView.text = "显示模式：单屏全屏直投 [$modeNote | IMU：${imuTag()}]$warnLine"
+                forcedScaleWarning?.let { msg ->
+                    if (msg != lastForcedWarnLogged) {
+                        lastForcedWarnLogged = msg
+                        appendLog(msg)
+                    }
+                }
                 applyFullscreenUiVisibility()
                 updateActiveOutputSurface()
                 session?.requestResolutionSync(w, h)
                 return
             }
 
+            uiTwinWrap.setTwinMode(false)
+            forcedScaleWarning = null
             boxFullscreenActive = false
             fullScreenSurfaceView.visibility = View.GONE
             activeGlassesDisplayId = -1
@@ -805,6 +824,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             return
         }
 
+        uiTwinWrap.setTwinMode(false)
+        forcedScaleWarning = null
         boxFullscreenActive = false
         fullScreenSurfaceView.visibility = View.GONE
         val w = glasses.widthPx
@@ -999,10 +1020,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     override fun onStats(stats: StreamIn.Stats) {
         runOnUiThread {
             val ht = imuTag()
+            val forcedWarn = forcedScaleWarning
             if (isExternalDisplayActive && currentModeNote.isNotEmpty()) {
                 glassesStatusView.text = "显示模式：外接屏 $currentModeNote | IMU：$ht"
             } else if (boxFullscreenActive && currentModeNote.isNotEmpty()) {
-                glassesStatusView.text = "显示模式：单屏全屏直投 [$currentModeNote | IMU：$ht]"
+                val warnLine = forcedWarn?.let { "\n$it" } ?: ""
+                glassesStatusView.text = "显示模式：单屏全屏直投 [$currentModeNote | IMU：$ht]$warnLine"
             } else {
                 glassesStatusView.text = "显示模式：未连接外接屏（IMU：$ht）"
             }
@@ -1106,6 +1129,79 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         return if (out.isEmpty()) "未知" else out.joinToString(", ")
     }
 
+    private fun logicalDisplayWidth(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val w = windowManager.currentWindowMetrics.bounds.width()
+                if (w > 0) return w
+            }
+        }
+        return resources.displayMetrics.widthPixels
+    }
+
+    /**
+     * 1.8.3: 在 3840×1080 双目全宽 3D 模式下，将子界面按单眼半宽 (1920px) 布局并镜像复制到右眼，
+     * 使控制台、悬浮遥控 HUD 与提示横幅不再横跨中缝被左右眼劈成两半。
+     */
+    private class SbsTwinViewGroup(context: Context) : FrameLayout(context) {
+        private var twinEnabled = false
+
+        fun setTwinMode(enabled: Boolean) {
+            if (twinEnabled == enabled) return
+            twinEnabled = enabled
+            requestLayout()
+            invalidate()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val fullW = MeasureSpec.getSize(widthMeasureSpec)
+            val fullH = MeasureSpec.getSize(heightMeasureSpec)
+            if (!twinEnabled || fullW < 3840) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                return
+            }
+            val eyeW = fullW / 2
+            val eyeWSpec = MeasureSpec.makeMeasureSpec(eyeW, MeasureSpec.EXACTLY)
+            val eyeHSpec = MeasureSpec.makeMeasureSpec(fullH, MeasureSpec.EXACTLY)
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility != View.GONE) {
+                    measureChildWithMargins(child, eyeWSpec, 0, eyeHSpec, 0)
+                }
+            }
+            setMeasuredDimension(fullW, fullH)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val fullW = right - left
+            if (!twinEnabled || fullW < 3840) {
+                super.onLayout(changed, left, top, right, bottom)
+                return
+            }
+            super.onLayout(changed, 0, 0, fullW / 2, bottom - top)
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            val fullW = width
+            val fullH = height
+            if (!twinEnabled || fullW < 3840) {
+                super.dispatchDraw(canvas)
+                return
+            }
+            val halfW = fullW / 2
+            canvas.save()
+            canvas.clipRect(0, 0, halfW, fullH)
+            super.dispatchDraw(canvas)
+            canvas.restore()
+
+            canvas.save()
+            canvas.translate(halfW.toFloat(), 0f)
+            canvas.clipRect(0, 0, halfW, fullH)
+            super.dispatchDraw(canvas)
+            canvas.restore()
+        }
+    }
+
     /** 投射到外接眼镜屏幕上的纯净无遮挡视频画面。 */
     private class GlassesStreamPresentation(
         outerContext: Context,
@@ -1177,6 +1273,13 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 "提示：当前眼镜为 3D (3840×1080)，主机仍在发 2D (${streamW}px) — 请在主机选自动/3D"
             else -> null
         }
+
+        internal fun box3dScaleForcedWarning(physicalW: Int, logicalW: Int): String? =
+            if (physicalW >= 3840 && logicalW in 1 until physicalW) {
+                "⚠ 检测到系统强制缩放 (${logicalW}→物理${physicalW})，3D 画面会被压在屏幕中央 960..2880！请执行 adb shell wm size reset 后重开 3D"
+            } else {
+                null
+            }
 
         internal fun friendlyDeviceName(): String {
             val m = Build.MODEL.orEmpty().trim()

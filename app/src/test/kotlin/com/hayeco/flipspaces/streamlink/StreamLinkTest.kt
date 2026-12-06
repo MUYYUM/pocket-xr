@@ -854,10 +854,13 @@ class StreamLinkTest {
         assertEquals(1920, eyes[1].width)
         assertTrue(eyes[0].offset != eyes[1].offset)
 
-        // 3. 显示端 2D/3D 错配提示
+        // 3. 显示端 2D/3D 错配提示 & D4 Lite 系统强制缩放告警
         assertNotNull(InDisplayActivity.mismatchHint(streamW = 3840, displayW = 1920))
         assertNotNull(InDisplayActivity.mismatchHint(streamW = 1920, displayW = 3840))
         assertNull(InDisplayActivity.mismatchHint(streamW = 3840, displayW = 3840))
         assertNull(InDisplayActivity.mismatchHint(streamW = 1920, displayW = 1920))
+        assertNotNull(InDisplayActivity.box3dScaleForcedWarning(physicalW = 3840, logicalW = 1920))
+        assertNull(InDisplayActivity.box3dScaleForcedWarning(physicalW = 3840, logicalW = 3840))
+        assertNull(InDisplayActivity.box3dScaleForcedWarning(physicalW = 1920, logicalW = 1920))
     }
 }
