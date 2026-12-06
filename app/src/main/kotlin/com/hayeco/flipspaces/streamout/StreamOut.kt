@@ -684,7 +684,7 @@ class StreamOut(
                 txVideoDg.port = Wire.PORT_STREAM
                 runCatching { sock.send(txVideoDg) }
                 paceCounter++
-                if (frags > 24 && paceCounter % Wire.FEC_GROUP == 0) {
+                if (frags > 40 && paceCounter % 16 == 0) {
                     LockSupport.parkNanos(PACE_NANOS)
                 }
             }
@@ -790,7 +790,7 @@ class StreamOut(
                 }
 
                 paceCounter++
-                if (frags > 24 && paceCounter % 8 == 0) {
+                if (frags > 40 && paceCounter % 16 == 0) {
                     LockSupport.parkNanos(PACE_NANOS)
                 }
             }
@@ -868,7 +868,7 @@ class StreamOut(
     companion object {
         private const val TAG = "StreamOut"
         private const val UDP_BUF_BYTES = 2 * 1024 * 1024
-        private const val PACE_NANOS = 120_000L
+        private const val PACE_NANOS = 40_000L
         private const val BITRATE_DOWN_COOLDOWN_MS = 600L
         private const val BITRATE_UP_COOLDOWN_MS = 2_000L
         private const val PEER_IDLE_TIMEOUT_MS = 8_000L

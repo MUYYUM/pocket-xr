@@ -73,6 +73,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var hudTitleView: TextView
     private lateinit var hudHostsContainer: LinearLayout
     private lateinit var hudFirstFocusBtn: Button
+    private lateinit var hudLayoutBtn: Button
+    private lateinit var consoleLayoutBtn: Button
     private lateinit var pocketOverlay: FrameLayout
     private lateinit var uiTwinWrap: SbsTwinViewGroup
 
@@ -102,6 +104,11 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var hasVideoFrame: Boolean = false
     private var boxHudVisible: Boolean = false
     private var currentHosts: List<StreamIn.HostInfo> = emptyList()
+    private var wallLayoutMode: WallLayoutMode = WallLayoutMode.WALL_3D
+    private var wallRenderer: MultiScreenWallRenderer? = null
+    private var wallAttachedSurface: Surface? = null
+    private var wallAttachedW: Int = 0
+    private var wallAttachedH: Int = 0
     private var pocketShieldOn: Boolean = false
     private var autoOpenedApplied: Boolean = false
     private var backCallback: OnBackInvokedCallback? = null
@@ -124,9 +131,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     }
 
     private val volumeRecenterTask = Runnable {
-        if (pocketShieldOn && session?.sendRecenter() == true) {
-            buzzOnce()
-            appendLog("口袋盲操：长按音量下已发送回正视角")
+        if (pocketShieldOn) {
+            wallRenderer?.recenter()
+            if (session?.sendRecenter() == true || wallRenderer != null) {
+                buzzOnce()
+                appendLog("口袋盲操：长按音量下已回正视角")
+            }
         }
     }
 
@@ -171,6 +181,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         } else {
             defaultBox
         }
+        wallLayoutMode = runCatching {
+            WallLayoutMode.valueOf(streamPrefs.getString(KEY_WALL_LAYOUT, WallLayoutMode.WALL_3D.name) ?: WallLayoutMode.WALL_3D.name)
+        }.getOrDefault(WallLayoutMode.WALL_3D)
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -204,45 +217,45 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0F1319"))
+            setBackgroundColor(Color.parseColor("#080C12"))
             setPadding(px(18), px(20), px(18), px(14))
         }
 
         val devLabel = friendlyDeviceName()
         val title = TextView(this).apply {
-            text = "无线串流显示 · 多主机接收"
+            text = "Pocket XR · 多屏同屏空间显示"
             textSize = 20f
-            setTextColor(Color.parseColor("#E8EEF5"))
+            setTextColor(Color.parseColor("#F1F5F9"))
         }
         val sub = TextView(this).apply {
-            text = "设备：$devLabel | 支持同时接入手机与电脑并在底部一键切换。IP：${localIpv4()}"
+            text = "设备：$devLabel · 多主机同屏并发渲染与 3D 弧形空间墙 · IP：${localIpv4()}"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#98A4B3"))
+            setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, px(4), 0, px(12))
         }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundRect("#181E27", px(14))
+            background = roundRect("#101722", px(14), "#223044")
             setPadding(px(16), px(14), px(16), px(14))
         }
 
         glassesStatusView = TextView(this).apply {
             text = "显示模式：检测中…"
             textSize = 13f
-            setTextColor(Color.parseColor("#E8EEF5"))
+            setTextColor(Color.parseColor("#F1F5F9"))
         }
         liveStatsView = TextView(this).apply {
-            text = "等待主机（一加 11 / PC）接入… | IMU: ${imuTag()}"
+            text = "等待主机（一加 11 / Edge S Pro / PC）接入… · IMU: ${imuTag()}"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#8AB4F8"))
+            setTextColor(Color.parseColor("#2DD4BF"))
             setPadding(0, px(6), 0, px(8))
         }
 
         val hostsTitle = TextView(this).apply {
-            text = "已接入主机（可同时连接手机与电脑，点选秒切）"
+            text = "已接入主机（支持同屏并发渲染与声音/焦点秒切）"
             textSize = 12f
-            setTextColor(Color.parseColor("#98A4B3"))
+            setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, px(2), 0, px(4))
         }
         hostsContainer = LinearLayout(this).apply {
@@ -253,13 +266,13 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val btnRow1 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val p2pBtn = makeBtn("WiFi Direct 建组 (5GHz)", "#2E6BE6").apply {
+        val p2pBtn = makeBtn("WiFi Direct 建组 (5GHz)", "#2563EB").apply {
             setOnClickListener { startP2pGroup() }
         }
-        val restartBtn = makeBtn("重置监听", "#253041").apply {
+        val restartBtn = makeBtn("重置监听", "#161F2E").apply {
             setOnClickListener { restartStreamSession() }
         }
-        val closeBtn = makeBtn("退出", "#9E3B3B").apply {
+        val closeBtn = makeBtn("退出", "#7F1D1D").apply {
             setOnClickListener { finish() }
         }
         val lpMain = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply { rightMargin = px(6) }
@@ -273,22 +286,25 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, px(8), 0, 0)
         }
-        val recenterBtn = makeBtn("回正视角", "#1E4D3B").apply {
+        consoleLayoutBtn = makeBtn("布局：${wallLayoutMode.label}", "#122E32").apply {
+            setOnClickListener { cycleWallLayoutMode(streamPrefs) }
+        }
+        val recenterBtn = makeBtn("回正视角", "#131C2B").apply {
             setOnClickListener {
-                if (session?.sendRecenter() == true) {
-                    appendLog("已向当前主机发送回正视角指令")
-                } else {
-                    appendLog("尚未连接主机，无法回正视角")
-                }
+                wallRenderer?.recenter()
+                val sent = session?.sendRecenter() == true
+                appendLog(if (sent || wallRenderer != null) "已本地+远端同步回正视角" else "尚未连接主机，无法回正视角")
             }
         }
-        val pocketBtn = makeBtn("口袋黑屏防误触", "#2B3442").apply {
+        val pocketBtn = makeBtn("口袋锁屏", "#161F2E").apply {
             setOnClickListener { setPocketShield(true) }
         }
-        val lpHalfLeft = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(6) }
-        val lpHalfRight = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
-        btnRow2.addView(recenterBtn, lpHalfLeft)
-        btnRow2.addView(pocketBtn, lpHalfRight)
+        val lpThirdLeft = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f).apply { rightMargin = px(6) }
+        val lpThirdMid = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { rightMargin = px(6) }
+        val lpThirdRight = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
+        btnRow2.addView(consoleLayoutBtn, lpThirdLeft)
+        btnRow2.addView(recenterBtn, lpThirdMid)
+        btnRow2.addView(pocketBtn, lpThirdRight)
 
         card.addView(glassesStatusView)
         card.addView(liveStatsView)
@@ -368,7 +384,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             setPadding(px(12), px(10), px(12), px(10))
         }
         scrollView = ScrollView(this).apply {
-            background = roundRect("#141921", px(12))
+            background = roundRect("#0B1018", px(12), "#1C2738")
             addView(logView)
             setOnTouchListener { v, _ ->
                 v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -386,23 +402,23 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
         contentScroll = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(Color.parseColor("#0F1319"))
+            setBackgroundColor(Color.parseColor("#080C12"))
             addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         // GOOVIS D4 Lite 全屏遥控器悬浮菜单（方向键选择，确认键执行，菜单/返回呼出）
         boxHudOverlay = FrameLayout(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#99000000"))
+            setBackgroundColor(Color.parseColor("#7A04070B"))
             val hudCard = LinearLayout(this@InDisplayActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundRect("#E6161D26", px(14))
+                background = roundRect("#E6101722", px(14), "#263449")
                 setPadding(px(18), px(16), px(18), px(16))
             }
             hudTitleView = TextView(this@InDisplayActivity).apply {
-                text = "GOOVIS D4 Lite / 全屏遥控菜单（左右方向键可快速切换主机）"
+                text = "GOOVIS D4 Lite · ${wallLayoutMode.label}（方向键选焦点 / 切换多屏布局）"
                 textSize = 13.5f
-                setTextColor(Color.parseColor("#E8EEF5"))
+                setTextColor(Color.parseColor("#F1F5F9"))
                 setPadding(0, 0, 0, px(8))
             }
             hudHostsContainer = LinearLayout(this@InDisplayActivity).apply {
@@ -412,34 +428,41 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val hudActions = LinearLayout(this@InDisplayActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
-            hudFirstFocusBtn = makeBtn("切换下一主机", "#2E6BE6").apply {
+            hudFirstFocusBtn = makeBtn("切换下一主机", "#2563EB").apply {
                 setOnClickListener {
                     val next = session?.switchNextHost()
-                    showBoxBanner(if (next != null) "已切换主机：${next.name}" else "当前只有 1 台主机")
+                    showBoxBanner(if (next != null) "已切换焦点主机：${next.name}" else "当前只有 1 台主机")
                     resetHudAutoHide()
                 }
             }
-            val hudRecenterBtn = makeBtn("回正视角", "#1E4D3B").apply {
+            hudLayoutBtn = makeBtn("布局：${wallLayoutMode.label}", "#122E32").apply {
                 setOnClickListener {
-                    session?.sendRecenter()
-                    showBoxBanner("已发送回正视角")
+                    cycleWallLayoutMode(streamPrefs)
                     resetHudAutoHide()
                 }
             }
-            val hudConsoleBtn = makeBtn("完整控制台", "#253041").apply {
+            val hudRecenterBtn = makeBtn("回正视角", "#131C2B").apply {
+                setOnClickListener {
+                    wallRenderer?.recenter()
+                    session?.sendRecenter()
+                    showBoxBanner("已同步回正视角")
+                    resetHudAutoHide()
+                }
+            }
+            val hudConsoleBtn = makeBtn("控制台", "#161F2E").apply {
                 setOnClickListener {
                     forceShowConsole = true
                     setBoxHudVisible(false)
                     applyFullscreenUiVisibility()
                 }
             }
-            val hudHideBtn = makeBtn("隐藏菜单", "#2B3442").apply {
+            val hudHideBtn = makeBtn("隐藏", "#1B2434").apply {
                 setOnClickListener { setBoxHudVisible(false) }
             }
-            val hudQuitBtn = makeBtn("退出", "#9E3B3B").apply {
+            val hudQuitBtn = makeBtn("退出", "#7F1D1D").apply {
                 setOnClickListener { finish() }
             }
-            listOf(hudFirstFocusBtn, hudRecenterBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
+            listOf(hudFirstFocusBtn, hudLayoutBtn, hudRecenterBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
                 val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) leftMargin = px(8)
                 }
@@ -462,8 +485,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         boxBannerView = TextView(this).apply {
             visibility = View.GONE
             textSize = 14f
-            setTextColor(Color.WHITE)
-            background = roundRect("#CC18202B", px(10))
+            setTextColor(Color.parseColor("#F1F5F9"))
+            background = roundRect("#D9101722", px(10), "#2DD4BF")
             setPadding(px(16), px(8), px(16), px(8))
         }
 
@@ -574,24 +597,26 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         fun px(v: Int) = (v * dp).toInt()
 
         hostsContainer.removeAllViews()
+        val multiWallOn = wallLayoutMode != WallLayoutMode.SINGLE_FOCUS
         if (hosts.isEmpty()) {
             hostsContainer.addView(
                 TextView(this).apply {
                     text = "暂无在线主机（手机点「开始串流」或电脑开启 Pocket XR 推流后即刻显示）"
                     textSize = 11.5f
-                    setTextColor(Color.parseColor("#6E7B8B"))
+                    setTextColor(Color.parseColor("#64748B"))
                 },
             )
         } else {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             hosts.forEachIndexed { idx, h ->
-                val tag = if (h.active) "● 当前" else "○ 待机"
-                val chip = makeBtn("$tag  ${h.name} (${h.width}×${h.height})", if (h.active) "#1E6F4E" else "#232D3B").apply {
+                val tag = if (h.active) (if (multiWallOn) "● 焦点" else "● 当前") else if (multiWallOn) "● 同屏" else "○ 待机"
+                val bgHex = if (h.active) "#0F2E2B" else if (multiWallOn) "#131C2B" else "#161F2E"
+                val chip = makeBtn("$tag  ${h.name} (${h.width}×${h.height})", bgHex).apply {
                     textSize = 11.5f
                     setOnClickListener {
                         if (!h.active) {
                             session?.switchToHost(h.ip)
-                            showBoxBanner("已切换主机：${h.name}")
+                            showBoxBanner("已切换焦点主机：${h.name}")
                         }
                     }
                 }
@@ -614,17 +639,18 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     TextView(this).apply {
                         text = "等待主机接入…"
                         textSize = 12f
-                        setTextColor(Color.parseColor("#98A4B3"))
+                        setTextColor(Color.parseColor("#94A3B8"))
                     },
                 )
             } else {
                 hosts.forEachIndexed { idx, h ->
-                    val tag = if (h.active) "● " else "○ "
-                    val chip = makeBtn("$tag${h.name}", if (h.active) "#1E6F4E" else "#253041").apply {
+                    val tag = if (h.active) "★ " else if (multiWallOn) "▣ " else "○ "
+                    val bgHex = if (h.active) "#0F2E2B" else if (multiWallOn) "#131C2B" else "#161F2E"
+                    val chip = makeBtn("$tag${h.name}", bgHex).apply {
                         textSize = 12f
                         setOnClickListener {
                             session?.switchToHost(h.ip)
-                            showBoxBanner("已切换主机：${h.name}")
+                            showBoxBanner("已切换焦点主机：${h.name}")
                             resetHudAutoHide()
                         }
                     }
@@ -753,8 +779,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                         return true
                     }
                     KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        if (session?.sendRecenter() == true) {
-                            showBoxBanner("已发送回正视角")
+                        wallRenderer?.recenter()
+                        if (session?.sendRecenter() == true || wallRenderer != null) {
+                            showBoxBanner("已同步回正视角")
                         }
                         return true
                     }
@@ -893,24 +920,77 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }.getOrElse { -1 }
     }
 
+    private fun cycleWallLayoutMode(prefs: android.content.SharedPreferences) {
+        wallLayoutMode = wallLayoutMode.next()
+        prefs.edit().putString(KEY_WALL_LAYOUT, wallLayoutMode.name).apply()
+        val label = "布局：${wallLayoutMode.label}"
+        if (::hudLayoutBtn.isInitialized) hudLayoutBtn.text = label
+        if (::consoleLayoutBtn.isInitialized) consoleLayoutBtn.text = label
+        if (::hudTitleView.isInitialized && currentHosts.isEmpty()) {
+            hudTitleView.text = "GOOVIS D4 Lite · ${wallLayoutMode.label}（方向键选焦点 / 切换多屏布局）"
+        }
+        renderHostChips(currentHosts)
+        updateActiveOutputSurface()
+        showBoxBanner("已切换显示布局：${wallLayoutMode.label}")
+        appendLog("已切换显示布局：${wallLayoutMode.label}")
+    }
+
     private fun updateActiveOutputSurface() {
         val s = session ?: return
         val pres = presentation
+        val outSurface: Surface?
+        val outW: Int
+        val outH: Int
         if (pres != null && pres.surface?.isValid == true) {
-            val outW = if (activeGlassesW > 0) activeGlassesW else 3840
-            val outH = if (activeGlassesH > 0) activeGlassesH else 1080
-            s.setOutputSurface(pres.surface, outW, outH)
+            outSurface = pres.surface
+            outW = if (activeGlassesW > 0) activeGlassesW else 3840
+            outH = if (activeGlassesH > 0) activeGlassesH else 1080
         } else if (boxFullscreenActive && fullScreenSurface?.isValid == true) {
-            val outW = if (activeGlassesW > 0) activeGlassesW else 1920
-            val outH = if (activeGlassesH > 0) activeGlassesH else 1080
-            s.setOutputSurface(fullScreenSurface, outW, outH)
+            outSurface = fullScreenSurface
+            outW = activeGlassesW.coerceAtLeast(fullScreenSurfaceView.width).takeIf { it > 0 } ?: 1920
+            outH = activeGlassesH.coerceAtLeast(fullScreenSurfaceView.height).takeIf { it > 0 } ?: 1080
         } else {
             val prev = previewSurface
             if (prev != null && prev.isValid) {
-                s.setOutputSurface(prev, 1920, 1080)
+                outSurface = prev
+                outW = 1920
+                outH = 1080
             } else {
-                s.setOutputSurface(null, 1920, 1080)
+                outSurface = null
+                outW = 1920
+                outH = 1080
             }
+        }
+
+        if (wallLayoutMode != WallLayoutMode.SINGLE_FOCUS) {
+            if (wallAttachedSurface == null) {
+                s.setOutputSurface(null, outW, outH)
+            }
+            val wr = wallRenderer ?: MultiScreenWallRenderer().also { wallRenderer = it }
+            wr.setLayoutMode(wallLayoutMode)
+            s.setMultiSurfaceProvider(wr)
+            if (outSurface != null && outSurface.isValid) {
+                if (wallAttachedSurface !== outSurface || wallAttachedW != outW || wallAttachedH != outH) {
+                    wr.attachOutput(outSurface, outW, outH)
+                    wallAttachedSurface = outSurface
+                    wallAttachedW = outW
+                    wallAttachedH = outH
+                }
+            } else if (wallAttachedSurface != null) {
+                wr.detachOutput()
+                wallAttachedSurface = null
+                wallAttachedW = 0
+                wallAttachedH = 0
+            }
+        } else {
+            if (wallAttachedSurface != null) {
+                wallRenderer?.detachOutput()
+                wallAttachedSurface = null
+                wallAttachedW = 0
+                wallAttachedH = 0
+            }
+            s.setMultiSurfaceProvider(null)
+            s.setOutputSurface(outSurface, outW, outH)
         }
     }
 
@@ -1000,8 +1080,13 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         lanBroadcaster?.close()
         lanBroadcaster = null
         dismissPresentation()
+        wallRenderer?.detachOutput()
+        wallAttachedSurface = null
+        session?.setMultiSurfaceProvider(null)
         session?.close()
         session = null
+        wallRenderer?.releaseAll()
+        wallRenderer = null
         p2p?.close()
         p2p = null
         HeadTracker.release()
@@ -1052,7 +1137,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val depthTag = if (stats.bitDepth == 10) " 10bit" else ""
             val nackTag = if (stats.nackSent > 0) " | NACK ${stats.nackSent}" else ""
             val hostsTag = if (stats.hostCount > 1) " [${stats.hostCount}台接入]" else ""
-            val mismatch = if (stats.linked) mismatchHint(stats.width, activeGlassesW) else null
+            val mismatch = if (stats.linked && wallLayoutMode == WallLayoutMode.SINGLE_FOCUS) mismatchHint(stats.width, activeGlassesW) else null
             if (!stats.linked) {
                 lastMismatchShown = null
                 lastMismatchSyncKey = null
@@ -1073,7 +1158,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 lastMismatchShown = null
             }
             liveStatsView.text = if (stats.linked) {
-                val base = "已连接 ${stats.peerName}$hostsTag | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
+                val base = "已连接 ${stats.peerName}$hostsTag · ${wallLayoutMode.badge} | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
                     "FEC恢复 ${stats.fecRecovered}$nackTag | 丢帧 ${stats.lostFrames} | 音频 $audioMode | $imuMode ${stats.imuHz}Hz ($ht)"
                 if (mismatch != null) "$base\n$mismatch" else base
             } else {
@@ -1085,7 +1170,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
             if (::hudTitleView.isInitialized && stats.linked) {
                 val warnSuffix = if (mismatch != null) " | ⚠2D/3D错配" else ""
-                hudTitleView.text = "${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}$warnSuffix（方向键左右切源）"
+                hudTitleView.text = "[${wallLayoutMode.badge}] ${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}$warnSuffix"
             }
         }
     }
@@ -1107,7 +1192,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             isAllCaps = false
             isFocusable = true
             isFocusableInTouchMode = false
-            setTextColor(Color.parseColor("#E8EEF5"))
+            setTextColor(Color.parseColor("#F1F5F9"))
             background = focusableRect(hexBg, px10)
             setPadding(px10, px10, px10, px10)
         }
@@ -1117,18 +1202,21 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val focused = GradientDrawable().apply {
             setColor(Color.parseColor(hex))
             cornerRadius = radiusPx.toFloat()
-            setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(2), Color.parseColor("#7CC4FF"))
+            setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(2), Color.parseColor("#38BDF8"))
         }
-        val normal = roundRect(hex, radiusPx)
+        val normal = roundRect(hex, radiusPx, "#263449")
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), focused)
             addState(intArrayOf(), normal)
         }
     }
 
-    private fun roundRect(hex: String, radiusPx: Int) = GradientDrawable().apply {
+    private fun roundRect(hex: String, radiusPx: Int, strokeHex: String? = null) = GradientDrawable().apply {
         setColor(Color.parseColor(hex))
         cornerRadius = radiusPx.toFloat()
+        if (strokeHex != null) {
+            setStroke((1 * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+        }
     }
 
     private fun localIpv4(): String {
@@ -1349,6 +1437,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val KEY_AUTO_OPEN_DISPLAY = "auto_open_stream_display"
         private const val KEY_AUTO_POCKET_SHIELD = "auto_pocket_shield"
         private const val KEY_BOX_FULLSCREEN = "box_fullscreen_mode"
+        private const val KEY_WALL_LAYOUT = "wall_layout_mode"
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L

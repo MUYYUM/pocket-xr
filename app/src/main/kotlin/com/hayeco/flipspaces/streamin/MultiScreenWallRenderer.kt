@@ -1,0 +1,709 @@
+package com.hayeco.flipspaces.streamin
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES30
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.Surface
+import com.hayeco.flipspaces.core.spatial.HeadView
+import com.hayeco.flipspaces.core.spatial.Mat4
+import com.hayeco.flipspaces.core.spatial.Quat
+import com.hayeco.flipspaces.core.spatial.Vec3
+import com.hayeco.flipspaces.core.spatial.ViewFrustum
+import com.hayeco.flipspaces.spatial.HeadTracker
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Multi-host presentation modes on GOOVIS D4 Lite / glasses display.
+ */
+enum class WallLayoutMode(val label: String, val badge: String) {
+    WALL_3D("3D 弧形多屏", "3D弧形"),
+    WALL_FLAT("多屏平铺", "平铺墙"),
+    SINGLE_FOCUS("单屏聚焦", "单屏"),
+    ;
+
+    fun next(): WallLayoutMode = when (this) {
+        WALL_3D -> WALL_FLAT
+        WALL_FLAT -> SINGLE_FOCUS
+        SINGLE_FOCUS -> WALL_3D
+    }
+}
+
+/**
+ * Pure geometry helpers for 3D curved arc panels and 2D flat tiled multi-screen walls.
+ */
+object WallLayoutMath {
+    data class ArcPanelPose(
+        val centerX: Float,
+        val centerY: Float,
+        val centerZ: Float,
+        val yawDeg: Float,
+        val width: Float,
+        val height: Float,
+    )
+
+    data class FlatTileRect(
+        val ndcLeft: Float,
+        val ndcBottom: Float,
+        val ndcRight: Float,
+        val ndcTop: Float,
+    )
+
+    fun arcPanels(count: Int, radiusM: Float = 2.50f): List<ArcPanelPose> {
+        val n = count.coerceIn(1, 4)
+        return when (n) {
+            1 -> {
+                val w = 1.62f
+                listOf(ArcPanelPose(0f, 0f, -radiusM, 0f, w, w * 9f / 16f))
+            }
+            2 -> {
+                val w = 1.06f
+                val h = w * 9f / 16f
+                val angles = floatArrayOf(-14.5f, 14.5f)
+                angles.map { deg ->
+                    val rad = Math.toRadians(deg.toDouble())
+                    ArcPanelPose(
+                        centerX = (radiusM * sin(rad)).toFloat(),
+                        centerY = 0f,
+                        centerZ = (-radiusM * cos(rad)).toFloat(),
+                        yawDeg = -deg,
+                        width = w,
+                        height = h,
+                    )
+                }
+            }
+            3 -> {
+                val w = 0.72f
+                val h = w * 9f / 16f
+                val angles = floatArrayOf(-17.2f, 0f, 17.2f)
+                angles.map { deg ->
+                    val rad = Math.toRadians(deg.toDouble())
+                    ArcPanelPose(
+                        centerX = (radiusM * sin(rad)).toFloat(),
+                        centerY = 0f,
+                        centerZ = (-radiusM * cos(rad)).toFloat(),
+                        yawDeg = -deg,
+                        width = w,
+                        height = h,
+                    )
+                }
+            }
+            else -> {
+                val w = 0.94f
+                val h = w * 9f / 16f
+                val angles = floatArrayOf(-13.5f, 13.5f)
+                val rows = floatArrayOf(0.31f, -0.31f)
+                buildList {
+                    for (rowY in rows) {
+                        for (deg in angles) {
+                            val rad = Math.toRadians(deg.toDouble())
+                            add(
+                                ArcPanelPose(
+                                    centerX = (radiusM * sin(rad)).toFloat(),
+                                    centerY = rowY,
+                                    centerZ = (-radiusM * cos(rad)).toFloat(),
+                                    yawDeg = -deg,
+                                    width = w,
+                                    height = h,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun flatTiles(count: Int, eyeAspect: Float = 16f / 9f): List<FlatTileRect> {
+        val n = count.coerceIn(1, 4)
+        val srcAspect = 16f / 9f
+        fun ndcBox(cx: Float, cy: Float, maxW: Float, maxH: Float): FlatTileRect {
+            // Convert normalized NDC width/height respecting eyeAspect: (wNdc * eyeAspect) / hNdc = srcAspect
+            val heightIfFullWidth = (maxW * eyeAspect) / srcAspect
+            val (w, h) = if (heightIfFullWidth <= maxH) {
+                maxW to heightIfFullWidth
+            } else {
+                (maxH * srcAspect / eyeAspect) to maxH
+            }
+            return FlatTileRect(cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f)
+        }
+        return when (n) {
+            1 -> listOf(ndcBox(0f, 0f, 1.82f, 1.72f))
+            2 -> listOf(
+                ndcBox(-0.48f, 0f, 0.90f, 1.60f),
+                ndcBox(0.48f, 0f, 0.90f, 1.60f),
+            )
+            3 -> listOf(
+                ndcBox(-0.47f, 0.45f, 0.88f, 0.82f),
+                ndcBox(0.47f, 0.45f, 0.88f, 0.82f),
+                ndcBox(0f, -0.45f, 0.88f, 0.82f),
+            )
+            else -> listOf(
+                ndcBox(-0.47f, 0.45f, 0.88f, 0.82f),
+                ndcBox(0.47f, 0.45f, 0.88f, 0.82f),
+                ndcBox(-0.47f, -0.45f, 0.88f, 0.82f),
+                ndcBox(0.47f, -0.45f, 0.88f, 0.82f),
+            )
+        }
+    }
+}
+
+/**
+ * Dedicated EGL14 + OpenGL ES 3.0 hardware compositor for simultaneous multi-host playback.
+ * Renders up to 4 concurrent MediaCodec OES SurfaceTextures in [WallLayoutMode.WALL_3D]
+ * (curved world-locked arc driven by local [HeadTracker] pose) or [WallLayoutMode.WALL_FLAT].
+ */
+class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
+    private val tag = "MultiWallGL"
+
+    private class HostSlotTex(
+        val ip: String,
+        val oesTexId: Int,
+        val surfaceTexture: SurfaceTexture,
+        val surface: Surface,
+    ) {
+        @Volatile var srcWidth: Int = 1920
+        @Volatile var srcHeight: Int = 1080
+        @Volatile var hasFrame: Boolean = false
+        @Volatile var dirty: Boolean = false
+        val texMatrix = FloatArray(16).apply {
+            android.opengl.Matrix.setIdentityM(this, 0)
+        }
+    }
+
+    private val glThread = HandlerThread("PocketXR-WallGL", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    private val glHandler = Handler(glThread.looper)
+
+    private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var eglConfig: EGLConfig? = null
+    private var eglPbuffer: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var outputSurface: Surface? = null
+    private var outWidth: Int = 0
+    private var outHeight: Int = 0
+
+    private var program = 0
+    private var vao = 0
+    private var vbo = 0
+    private var uMvpLoc = -1
+    private var uTexMatLoc = -1
+    private var uUVRangeLoc = -1
+    private var uActiveLoc = -1
+    private var uHasFrameLoc = -1
+    private var uBorderColorLoc = -1
+
+    private val slots = LinkedHashMap<String, HostSlotTex>()
+    @Volatile private var orderedIps: List<String> = emptyList()
+    @Volatile private var activeIp: String? = null
+    @Volatile private var mode: WallLayoutMode = WallLayoutMode.WALL_3D
+    @Volatile private var anchorPose: Quat = Quat.IDENTITY
+    @Volatile private var anchorInit = false
+    @Volatile private var running = false
+    @Volatile private var released = false
+
+    private var choreographer: Choreographer? = null
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running || released) return
+            drawFrameLocked()
+            choreographer?.postFrameCallback(this)
+        }
+    }
+
+    init {
+        val latch = CountDownLatch(1)
+        glHandler.post {
+            try {
+                initEglContextOnly()
+                initGlProgram()
+                choreographer = Choreographer.getInstance()
+            } catch (t: Throwable) {
+                Log.e(tag, "GL init failed: ${t.message}", t)
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(2, TimeUnit.SECONDS)
+    }
+
+    fun setLayoutMode(next: WallLayoutMode) {
+        mode = next
+    }
+
+    fun recenter() {
+        val latest = HeadTracker.renderPose(System.nanoTime(), record = false)
+            ?: HeadTracker.poseAt(SystemClock.uptimeMillis())
+            ?: return
+        anchorPose = latest
+        anchorInit = true
+    }
+
+    fun attachOutput(surface: Surface, width: Int, height: Int) {
+        if (released || width <= 0 || height <= 0) return
+        val latch = CountDownLatch(1)
+        glHandler.post {
+            try {
+                destroyWindowSurfaceOnly()
+                outWidth = width
+                outHeight = height
+                outputSurface = surface
+                val cfg = eglConfig ?: return@post
+                val attribs = intArrayOf(EGL14.EGL_NONE)
+                eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, cfg, surface, attribs, 0)
+                if (eglSurface == EGL14.EGL_NO_SURFACE) {
+                    Log.e(tag, "eglCreateWindowSurface failed: 0x${Integer.toHexString(EGL14.eglGetError())}")
+                    return@post
+                }
+                EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+                if (!running) {
+                    running = true
+                    choreographer?.postFrameCallback(frameCallback)
+                }
+            } catch (t: Throwable) {
+                Log.e(tag, "attachOutput failed: ${t.message}", t)
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(2, TimeUnit.SECONDS)
+    }
+
+    fun detachOutput() {
+        val latch = CountDownLatch(1)
+        glHandler.post {
+            running = false
+            choreographer?.removeFrameCallback(frameCallback)
+            destroyWindowSurfaceOnly()
+            latch.countDown()
+        }
+        latch.await(2, TimeUnit.SECONDS)
+    }
+
+    override fun acquireSurface(hostIp: String, width: Int, height: Int): Surface? {
+        if (released) return null
+        val existing = synchronized(slots) { slots[hostIp] }
+        if (existing != null) {
+            if (width > 0 && height > 0) {
+                existing.srcWidth = width
+                existing.srcHeight = height
+            }
+            return existing.surface
+        }
+        var created: Surface? = null
+        val latch = CountDownLatch(1)
+        glHandler.post {
+            try {
+                if (released || eglContext == EGL14.EGL_NO_CONTEXT) return@post
+                if (eglSurface == EGL14.EGL_NO_SURFACE) {
+                    val cur = if (eglPbuffer != EGL14.EGL_NO_SURFACE) eglPbuffer else EGL14.EGL_NO_SURFACE
+                    EGL14.eglMakeCurrent(eglDisplay, cur, cur, eglContext)
+                }
+                synchronized(slots) {
+                    slots[hostIp]?.let {
+                        if (width > 0 && height > 0) {
+                            it.srcWidth = width
+                            it.srcHeight = height
+                        }
+                        created = it.surface
+                        return@post
+                    }
+                    val texArr = IntArray(1)
+                    GLES30.glGenTextures(1, texArr, 0)
+                    val texId = texArr[0]
+                    GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+                    GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+                    GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+                    GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+                    GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+                    val st = SurfaceTexture(texId)
+                    if (width > 0 && height > 0) st.setDefaultBufferSize(width, height)
+                    val surf = Surface(st)
+                    val slotTex = HostSlotTex(hostIp, texId, st, surf).apply {
+                        if (width > 0 && height > 0) {
+                            srcWidth = width
+                            srcHeight = height
+                        }
+                    }
+                    st.setOnFrameAvailableListener({
+                        slotTex.dirty = true
+                        slotTex.hasFrame = true
+                    }, glHandler)
+                    slots[hostIp] = slotTex
+                    created = surf
+                }
+            } catch (t: Throwable) {
+                Log.e(tag, "acquireSurface($hostIp) failed: ${t.message}", t)
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(2, TimeUnit.SECONDS)
+        return created
+    }
+
+    override fun updateSourceGeometry(hostIp: String, width: Int, height: Int) {
+        synchronized(slots) {
+            slots[hostIp]?.let {
+                if (width > 0 && height > 0) {
+                    it.srcWidth = width
+                    it.srcHeight = height
+                }
+            }
+        }
+    }
+
+    override fun releaseHost(hostIp: String) {
+        glHandler.post {
+            val removed = synchronized(slots) { slots.remove(hostIp) } ?: return@post
+            runCatching { removed.surfaceTexture.setOnFrameAvailableListener(null) }
+            runCatching { removed.surface.release() }
+            runCatching { removed.surfaceTexture.release() }
+            runCatching { GLES30.glDeleteTextures(1, intArrayOf(removed.oesTexId), 0) }
+        }
+    }
+
+    override fun setHostState(orderedIps: List<String>, activeIp: String?) {
+        this.orderedIps = orderedIps
+        this.activeIp = activeIp
+    }
+
+    fun releaseAll() {
+        if (released) return
+        released = true
+        val latch = CountDownLatch(1)
+        glHandler.post {
+            running = false
+            choreographer?.removeFrameCallback(frameCallback)
+            synchronized(slots) {
+                for (s in slots.values) {
+                    runCatching { s.surfaceTexture.setOnFrameAvailableListener(null) }
+                    runCatching { s.surface.release() }
+                    runCatching { s.surfaceTexture.release() }
+                    runCatching { GLES30.glDeleteTextures(1, intArrayOf(s.oesTexId), 0) }
+                }
+                slots.clear()
+            }
+            if (program != 0) GLES30.glDeleteProgram(program)
+            if (vao != 0) GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
+            if (vbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(vbo), 0)
+            destroyWindowSurfaceOnly()
+            if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                if (eglPbuffer != EGL14.EGL_NO_SURFACE) {
+                    EGL14.eglDestroySurface(eglDisplay, eglPbuffer)
+                    eglPbuffer = EGL14.EGL_NO_SURFACE
+                }
+                if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(eglDisplay, eglContext)
+                EGL14.eglTerminate(eglDisplay)
+            }
+            eglDisplay = EGL14.EGL_NO_DISPLAY
+            eglContext = EGL14.EGL_NO_CONTEXT
+            latch.countDown()
+        }
+        latch.await(2, TimeUnit.SECONDS)
+        glThread.quitSafely()
+    }
+
+    private fun drawFrameLocked() {
+        val surface = eglSurface
+        if (surface == EGL14.EGL_NO_SURFACE || outWidth <= 0 || outHeight <= 0) return
+        if (!EGL14.eglMakeCurrent(eglDisplay, surface, surface, eglContext)) return
+
+        // Update any pending video textures cleanly on GL thread
+        val snapshot: List<HostSlotTex> = synchronized(slots) {
+            val order = orderedIps
+            val list = ArrayList<HostSlotTex>(slots.size)
+            for (ip in order) {
+                slots[ip]?.let { list.add(it) }
+            }
+            for ((ip, s) in slots) {
+                if (ip !in order) list.add(s)
+            }
+            list
+        }
+        for (s in snapshot) {
+            if (s.dirty) {
+                s.dirty = false
+                runCatching {
+                    s.surfaceTexture.updateTexImage()
+                    s.surfaceTexture.getTransformMatrix(s.texMatrix)
+                }
+            }
+        }
+
+        // Obsidian Glass backdrop #080C12
+        GLES30.glViewport(0, 0, outWidth, outHeight)
+        GLES30.glClearColor(0.031f, 0.047f, 0.071f, 1.0f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+
+        val visibleSlots = snapshot.take(4)
+        if (visibleSlots.isEmpty()) {
+            EGL14.eglSwapBuffers(eglDisplay, surface)
+            return
+        }
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glUseProgram(program)
+        GLES30.glBindVertexArray(vao)
+
+        val sbsOutput = outWidth >= 3000 && outWidth > outHeight * 2
+        val eyeCount = if (sbsOutput) 2 else 1
+        val eyeW = outWidth / eyeCount
+        val eyeH = outHeight
+        val eyeAspect = eyeW.toFloat() / eyeH.coerceAtLeast(1)
+
+        val curLayout = mode
+        if (curLayout == WallLayoutMode.WALL_3D) {
+            val rawPose = HeadTracker.renderPose(System.nanoTime() + 16_000_000L, record = false)
+                ?: HeadTracker.poseAt(SystemClock.uptimeMillis())
+            if (rawPose != null && !anchorInit) {
+                anchorPose = rawPose
+                anchorInit = true
+            }
+            val relPose = if (rawPose != null) {
+                HeadView.pose((anchorPose.conjugate() * rawPose).normalized(), 0f)
+            } else {
+                Quat.IDENTITY
+            }
+            val headView = Mat4.rotation(relPose.conjugate())
+            val proj = ViewFrustum(eyeW, eyeH, 62f).projection(near = 0.05f, far = 25f)
+            val panels = WallLayoutMath.arcPanels(visibleSlots.size)
+
+            for (eyeIdx in 0 until eyeCount) {
+                GLES30.glViewport(eyeIdx * eyeW, 0, eyeW, eyeH)
+                val eyeShiftX = if (!sbsOutput) 0f else if (eyeIdx == 0) -0.0315f else 0.0315f
+                val viewProj = proj * Mat4.translation(Vec3(-eyeShiftX, 0f, 0f)) * headView
+
+                for (i in visibleSlots.indices) {
+                    val slot = visibleSlots[i]
+                    val pose = panels[i]
+                    val model = Mat4.translation(Vec3(pose.centerX, pose.centerY, pose.centerZ)) *
+                        Mat4.rotation(Quat.fromYawPitch(pose.yawDeg, 0f)) *
+                        scaleMat(pose.width, pose.height, 1f)
+                    val mvp = viewProj * model
+                    drawQuad(slot, mvp, eyeIdx, slot.ip == activeIp)
+                }
+            }
+        } else {
+            val tiles = WallLayoutMath.flatTiles(visibleSlots.size, eyeAspect)
+            for (eyeIdx in 0 until eyeCount) {
+                GLES30.glViewport(eyeIdx * eyeW, 0, eyeW, eyeH)
+                for (i in visibleSlots.indices) {
+                    val slot = visibleSlots[i]
+                    val tile = tiles[i]
+                    val cx = (tile.ndcLeft + tile.ndcRight) * 0.5f
+                    val cy = (tile.ndcBottom + tile.ndcTop) * 0.5f
+                    val sx = tile.ndcRight - tile.ndcLeft
+                    val sy = tile.ndcTop - tile.ndcBottom
+                    val mvp = Mat4.translation(Vec3(cx, cy, 0f)) * scaleMat(sx, sy, 1f)
+                    drawQuad(slot, mvp, eyeIdx, slot.ip == activeIp)
+                }
+            }
+        }
+
+        GLES30.glBindVertexArray(0)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        EGL14.eglSwapBuffers(eglDisplay, surface)
+    }
+
+    private fun drawQuad(slot: HostSlotTex, mvp: Mat4, eyeIdx: Int, isActive: Boolean) {
+        val isSbsSource = slot.srcWidth >= 3000 || (slot.srcHeight > 0 && slot.srcWidth.toFloat() / slot.srcHeight > 2.4f)
+        val uMin = if (!isSbsSource) 0f else if (eyeIdx == 0) 0f else 0.5f
+        val uMax = if (!isSbsSource) 1f else if (eyeIdx == 0) 0.5f else 1.0f
+
+        GLES30.glUniformMatrix4fv(uMvpLoc, 1, false, mvp.m, 0)
+        GLES30.glUniformMatrix4fv(uTexMatLoc, 1, false, slot.texMatrix, 0)
+        GLES30.glUniform2f(uUVRangeLoc, uMin, uMax)
+        GLES30.glUniform1f(uActiveLoc, if (isActive) 1.0f else 0.0f)
+        GLES30.glUniform1f(uHasFrameLoc, if (slot.hasFrame) 1.0f else 0.0f)
+        if (isActive) {
+            // Obsidian Teal #2DD4BF
+            GLES30.glUniform3f(uBorderColorLoc, 0.176f, 0.831f, 0.749f)
+        } else {
+            // Subtle slate hairline #2C3A52
+            GLES30.glUniform3f(uBorderColorLoc, 0.173f, 0.227f, 0.322f)
+        }
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, slot.oesTexId)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    private fun scaleMat(sx: Float, sy: Float, sz: Float): Mat4 {
+        val m = Mat4.identity().m.copyOf()
+        m[0] = sx
+        m[5] = sy
+        m[10] = sz
+        return Mat4(m)
+    }
+
+    private fun initEglContextOnly() {
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val ver = IntArray(2)
+        EGL14.eglInitialize(eglDisplay, ver, 0, ver, 1)
+        val cfgAttribs = intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT_KHR
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+            EGL14.EGL_NONE,
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val numCfg = IntArray(1)
+        EGL14.eglChooseConfig(eglDisplay, cfgAttribs, 0, configs, 0, 1, numCfg, 0)
+        val cfg = configs[0] ?: throw IllegalStateException("No EGL ES3 config found")
+        eglConfig = cfg
+        val ctxAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
+        eglContext = EGL14.eglCreateContext(eglDisplay, cfg, EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
+        if (eglContext == EGL14.EGL_NO_CONTEXT) {
+            throw IllegalStateException("eglCreateContext failed: 0x${Integer.toHexString(EGL14.eglGetError())}")
+        }
+        val pbufAttribs = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
+        eglPbuffer = EGL14.eglCreatePbufferSurface(eglDisplay, cfg, pbufAttribs, 0)
+    }
+
+    private fun destroyWindowSurfaceOnly() {
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            val fallback = if (eglPbuffer != EGL14.EGL_NO_SURFACE) eglPbuffer else EGL14.EGL_NO_SURFACE
+            EGL14.eglMakeCurrent(eglDisplay, fallback, fallback, eglContext)
+            if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(eglDisplay, eglSurface)
+                eglSurface = EGL14.EGL_NO_SURFACE
+            }
+        }
+        outputSurface = null
+    }
+
+    private fun initGlProgram() {
+        val cur = if (eglPbuffer != EGL14.EGL_NO_SURFACE) eglPbuffer else EGL14.EGL_NO_SURFACE
+        EGL14.eglMakeCurrent(eglDisplay, cur, cur, eglContext)
+        val vs = compileShader(
+            GLES30.GL_VERTEX_SHADER,
+            """
+            #version 300 es
+            layout(location = 0) in vec2 aPos;
+            layout(location = 1) in vec2 aUv;
+            uniform mat4 uMvp;
+            uniform mat4 uTexMat;
+            uniform vec2 uUVRange;
+            out vec2 vLocalUv;
+            out vec2 vTexCoord;
+            void main() {
+                gl_Position = uMvp * vec4(aPos, 0.0, 1.0);
+                vLocalUv = aUv;
+                vec2 subUv = vec2(mix(uUVRange.x, uUVRange.y, aUv.x), aUv.y);
+                vTexCoord = (uTexMat * vec4(subUv, 0.0, 1.0)).xy;
+            }
+            """.trimIndent(),
+        )
+        val fs = compileShader(
+            GLES30.GL_FRAGMENT_SHADER,
+            """
+            #version 300 es
+            #extension GL_OES_EGL_image_external_essl3 : require
+            precision mediump float;
+            in vec2 vLocalUv;
+            in vec2 vTexCoord;
+            uniform samplerExternalOES uTex;
+            uniform float uActive;
+            uniform float uHasFrame;
+            uniform vec3 uBorderColor;
+            out vec4 fragColor;
+
+            float roundedBoxSdf(vec2 p, vec2 b, float r) {
+                vec2 d = abs(p) - b + vec2(r);
+                return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+            }
+
+            void main() {
+                vec2 aspectUv = (vLocalUv - 0.5) * vec2(1.777778, 1.0);
+                vec2 halfBox = vec2(0.888889, 0.5);
+                float dist = roundedBoxSdf(aspectUv, halfBox, 0.036);
+                float alpha = 1.0 - smoothstep(-0.005, 0.005, dist);
+                if (alpha <= 0.001) discard;
+
+                vec4 video = uHasFrame > 0.5
+                    ? texture(uTex, vTexCoord)
+                    : vec4(0.063, 0.090, 0.133, 1.0);
+                float borderW = uActive > 0.5 ? 0.014 : 0.007;
+                float borderMask = smoothstep(-borderW - 0.004, -borderW, dist);
+                vec3 rgb = mix(video.rgb, uBorderColor, borderMask * (uActive > 0.5 ? 0.92 : 0.65));
+                fragColor = vec4(rgb, alpha);
+            }
+            """.trimIndent(),
+        )
+        program = GLES30.glCreateProgram()
+        GLES30.glAttachShader(program, vs)
+        GLES30.glAttachShader(program, fs)
+        GLES30.glLinkProgram(program)
+        GLES30.glDeleteShader(vs)
+        GLES30.glDeleteShader(fs)
+
+        uMvpLoc = GLES30.glGetUniformLocation(program, "uMvp")
+        uTexMatLoc = GLES30.glGetUniformLocation(program, "uTexMat")
+        uUVRangeLoc = GLES30.glGetUniformLocation(program, "uUVRange")
+        uActiveLoc = GLES30.glGetUniformLocation(program, "uActive")
+        uHasFrameLoc = GLES30.glGetUniformLocation(program, "uHasFrame")
+        uBorderColorLoc = GLES30.glGetUniformLocation(program, "uBorderColor")
+
+        val quad = floatArrayOf(
+            // x,    y,   u,  v
+            -0.5f, -0.5f, 0f, 0f,
+             0.5f, -0.5f, 1f, 0f,
+            -0.5f,  0.5f, 0f, 1f,
+             0.5f,  0.5f, 1f, 1f,
+        )
+        val bb: FloatBuffer = ByteBuffer.allocateDirect(quad.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        bb.put(quad).position(0)
+
+        val vaoArr = IntArray(1)
+        val vboArr = IntArray(1)
+        GLES30.glGenVertexArrays(1, vaoArr, 0)
+        GLES30.glGenBuffers(1, vboArr, 0)
+        vao = vaoArr[0]
+        vbo = vboArr[0]
+        GLES30.glBindVertexArray(vao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, quad.size * 4, bb, GLES30.GL_STATIC_DRAW)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 16, 0)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 16, 8)
+        GLES30.glBindVertexArray(0)
+    }
+
+    private fun compileShader(type: Int, src: String): Int {
+        val sh = GLES30.glCreateShader(type)
+        GLES30.glShaderSource(sh, src)
+        GLES30.glCompileShader(sh)
+        val status = IntArray(1)
+        GLES30.glGetShaderiv(sh, GLES30.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            val log = GLES30.glGetShaderInfoLog(sh)
+            GLES30.glDeleteShader(sh)
+            throw IllegalStateException("Shader compile error: $log")
+        }
+        return sh
+    }
+}

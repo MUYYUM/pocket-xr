@@ -88,39 +88,39 @@ class OutHostActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0F1319"))
+            setBackgroundColor(Color.parseColor("#080C12"))
             setPadding(px(18), px(22), px(18), px(16))
         }
 
         val title = TextView(this).apply {
-            text = "无线串流主机（计算端）"
+            text = "无线串流主机 · Pocket XR"
             textSize = 20f
-            setTextColor(Color.parseColor("#E8EEF5"))
+            setTextColor(Color.parseColor("#F1F5F9"))
         }
         val sub = TextView(this).apply {
-            text = "后台服务常驻保活，切去触控板控制空间不断流。本机 IP：${localIpv4()}"
+            text = "后台常驻保活，切去触控板不断流 · 本机 IP：${localIpv4()}"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#98A4B3"))
+            setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, px(4), 0, px(12))
         }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundRect("#181E27", px(14))
+            background = roundRect("#101722", px(14), "#223044")
             setPadding(px(16), px(14), px(16), px(14))
         }
 
         val ipLabel = TextView(this).apply {
-            text = "显示端 IP（Edge S Pro / 电脑）"
+            text = "显示端 IP（GOOVIS D4 Lite / 电脑）"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#98A4B3"))
+            setTextColor(Color.parseColor("#94A3B8"))
         }
         hostInput = EditText(this).apply {
             hint = "例如 192.168.49.1"
             setText(savedHost)
-            setTextColor(Color.parseColor("#E8EEF5"))
-            setHintTextColor(Color.parseColor("#5E6B7B"))
-            background = roundRect("#10141B", px(10))
+            setTextColor(Color.parseColor("#F1F5F9"))
+            setHintTextColor(Color.parseColor("#526175"))
+            background = roundRect("#0B1018", px(10), "#223044")
             setPadding(px(14), px(10), px(14), px(10))
             isSingleLine = true
         }
@@ -132,13 +132,13 @@ class OutHostActivity : Activity() {
         val resLabel = TextView(this).apply {
             text = "输出分辨率模式"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#98A4B3"))
+            setTextColor(Color.parseColor("#94A3B8"))
         }
         val modes = StreamOut.ResolutionMode.entries
         resSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, modes.map { it.label })
             setSelection(modes.indexOf(savedRes).coerceAtLeast(0))
-            background = roundRect("#10141B", px(10))
+            background = roundRect("#0B1018", px(10), "#223044")
         }
         val resWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(4)
@@ -148,13 +148,13 @@ class OutHostActivity : Activity() {
         val qualLabel = TextView(this).apply {
             text = "画质与码率预设"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#98A4B3"))
+            setTextColor(Color.parseColor("#94A3B8"))
         }
         val qualities = StreamOut.QualityPreset.entries
         qualitySpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, qualities.map { it.label })
             setSelection(qualities.indexOf(savedQuality).coerceAtLeast(0))
-            background = roundRect("#10141B", px(10))
+            background = roundRect("#0B1018", px(10), "#223044")
         }
         val qualWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(4)
@@ -164,14 +164,14 @@ class OutHostActivity : Activity() {
         val fpsLabel = TextView(this).apply {
             text = "目标编码帧率"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#98A4B3"))
+            setTextColor(Color.parseColor("#94A3B8"))
         }
         val fpsValues = listOf(60, 90, 120)
         val fpsLabels = listOf("60 fps（省电稳帧）", "90 fps（高刷流畅）", "120 fps（极速高刷）")
         fpsSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, fpsLabels)
             setSelection(fpsValues.indexOf(savedFps).coerceAtLeast(0))
-            background = roundRect("#10141B", px(10))
+            background = roundRect("#0B1018", px(10), "#223044")
         }
         val fpsWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(4)
@@ -219,10 +219,10 @@ class OutHostActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        startBtn = makeButton("开始串流", "#2E6BE6").apply {
+        startBtn = makeButton("开始串流", "#2563EB").apply {
             setOnClickListener { beginStartFlow() }
         }
-        stopBtn = makeButton("停止", "#9E3B3B").apply {
+        stopBtn = makeButton("停止", "#7F1D1D").apply {
             isEnabled = false
             setOnClickListener { StreamOutService.stopStream(this@OutHostActivity) }
         }
@@ -233,14 +233,14 @@ class OutHostActivity : Activity() {
         btnRow.addView(startBtn, btnHalf)
         btnRow.addView(stopBtn, btnHalfEnd)
 
-        p2pBtn = makeButton("WiFi Direct 直连 (5GHz 免弹窗)", "#253041").apply {
+        p2pBtn = makeButton("WiFi Direct 直连 (5GHz 免弹窗)", "#161F2E").apply {
             setOnClickListener { beginP2pJoin() }
         }
         val p2pParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(8)
         }
 
-        trackpadBtn = makeButton("打开触控板控制空间（后台不断流）", "#1E4D3B").apply {
+        trackpadBtn = makeButton("打开触控板控制空间（后台不断流）", "#0F2E2B").apply {
             setOnClickListener {
                 startActivity(
                     Intent(this@OutHostActivity, TrackpadActivity::class.java)
@@ -252,7 +252,7 @@ class OutHostActivity : Activity() {
             topMargin = px(8)
         }
 
-        diagBtn = makeButton("无线链路诊断（硬件编码 / WiFi 锁 / RTT 抖动）", "#202734").apply {
+        diagBtn = makeButton("无线链路诊断（硬件编码 / WiFi 锁 / RTT 抖动）", "#131A26").apply {
             textSize = 12f
             setOnClickListener {
                 diagExpanded = !diagExpanded
@@ -262,8 +262,8 @@ class OutHostActivity : Activity() {
         diagView = TextView(this).apply {
             visibility = View.GONE
             textSize = 11.5f
-            setTextColor(Color.parseColor("#B8C7D9"))
-            background = roundRect("#10141B", px(10))
+            setTextColor(Color.parseColor("#CBD5E1"))
+            background = roundRect("#0B1018", px(10), "#223044")
             setPadding(px(12), px(10), px(12), px(10))
         }
 
@@ -292,8 +292,8 @@ class OutHostActivity : Activity() {
         liveStatsView = TextView(this).apply {
             text = "实时状态：未连接"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#8AB4F8"))
-            background = roundRect("#141921", px(10))
+            setTextColor(Color.parseColor("#2DD4BF"))
+            background = roundRect("#101722", px(10), "#223044")
             setPadding(px(14), px(10), px(14), px(10))
         }
         val statsParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -303,11 +303,11 @@ class OutHostActivity : Activity() {
         statusView = TextView(this).apply {
             text = "日志就绪"
             textSize = 12f
-            setTextColor(Color.parseColor("#B6C2D1"))
+            setTextColor(Color.parseColor("#94A3B8"))
             setPadding(px(12), px(10), px(12), px(10))
         }
         scrollView = ScrollView(this).apply {
-            background = roundRect("#141921", px(12))
+            background = roundRect("#0B1018", px(12), "#1C2738")
             addView(statusView)
             setOnTouchListener { v, _ ->
                 v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -325,7 +325,7 @@ class OutHostActivity : Activity() {
         root.addView(scrollView, logParams)
         val outerScroll = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(Color.parseColor("#0F1319"))
+            setBackgroundColor(Color.parseColor("#080C12"))
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         setContentView(outerScroll)
@@ -388,7 +388,7 @@ class OutHostActivity : Activity() {
         for (p in peers) {
             val tagMode = if (p.width >= 3840) "3D" else "2D"
             val glassesState = if (p.glassesConnected) "已插眼镜" else "未插眼镜"
-            val btn = makeButton("发现设备：${p.name} (${p.ip}) · $tagMode · $glassesState · 点此直连", "#1F2A38").apply {
+            val btn = makeButton("发现设备：${p.name} (${p.ip}) · $tagMode · $glassesState · 点此直连", "#131C2B").apply {
                 textSize = 12f
                 setOnClickListener {
                     hostInput.setText(p.ip)
@@ -566,7 +566,7 @@ class OutHostActivity : Activity() {
         val fecLabel = if (!s.fecOn) "关" else if (s.fecMode == LinkSession.FEC_RS) "RS(16+${s.rsParity})" else "交错XOR×${s.fecStride}"
         val nackTag = if (s.nackRetransmitted > 0) " | NACK补片 ${s.nackRetransmitted}" else ""
         val depthTag = if (s.bitDepth == 10) " 10bit" else ""
-        liveStatsView.setTextColor(Color.parseColor(if (s.audioSilentWarning) "#F6AD55" else if (s.standby) "#FBBF24" else "#8AB4F8"))
+        liveStatsView.setTextColor(Color.parseColor(if (s.audioSilentWarning) "#F6AD55" else if (s.standby) "#FBBF24" else "#2DD4BF"))
         liveStatsView.text = if (s.connected && s.standby) {
             "已连接 ${s.peerName} [待机中 · 显示端正在看其他主机] | RTT ${"%.1f".format(s.rttMs)}ms$batText"
         } else if (s.connected) {
@@ -620,17 +620,20 @@ class OutHostActivity : Activity() {
         return Button(this).apply {
             text = label
             isAllCaps = false
-            setTextColor(Color.parseColor("#E8EEF5"))
-            background = roundRect(hexBg, (10 * resources.displayMetrics.density).toInt())
+            setTextColor(Color.parseColor("#F1F5F9"))
+            background = roundRect(hexBg, (10 * resources.displayMetrics.density).toInt(), "#263449")
             setPadding(px12, px(10), px12, px(10))
         }
     }
 
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun roundRect(hex: String, radiusPx: Int) = GradientDrawable().apply {
+    private fun roundRect(hex: String, radiusPx: Int, strokeHex: String? = null) = GradientDrawable().apply {
         setColor(Color.parseColor(hex))
         cornerRadius = radiusPx.toFloat()
+        if (strokeHex != null) {
+            setStroke((1 * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+        }
     }
 
     private fun localIpv4(): String {

@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 1.8.7: Distinct multi-host names, discovery tap auto-3D, and decoder forceReset on host switch.
-        versionCode = 268
-        versionName = "1.8.7"
+        // 1.9.0: Simultaneous multi-device 3D/Flat Wall compositor, Obsidian Glass UI, and end-to-end latency tuning.
+        versionCode = 269
+        versionName = "1.9.0"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB

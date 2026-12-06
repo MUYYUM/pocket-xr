@@ -110,6 +110,8 @@ class DecoderIn(
                 if (lowLatency) {
                     f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
                 }
+                runCatching { f.setInteger(MediaFormat.KEY_PRIORITY, 0) }
+                runCatching { f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps) }
                 f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Wire.MAX_FRAME)
                 created = MediaCodec.createDecoderByType(mime).apply {
                     setCallback(codecCallback, handler)
@@ -222,7 +224,7 @@ class DecoderIn(
 
     companion object {
         private const val TAG = "StreamDecoder"
-        private const val MAX_QUEUE = 4
+        private const val MAX_QUEUE = 2
         internal const val NORMAL_CODEC_PIPELINE = 10
 
         internal fun congestionDepth(pendingSize: Int, inFlightCount: Int): Int =

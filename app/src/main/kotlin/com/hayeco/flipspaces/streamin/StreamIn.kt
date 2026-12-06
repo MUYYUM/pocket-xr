@@ -80,6 +80,14 @@ class StreamIn(
         fun onHostsChanged(hosts: List<HostInfo>) {}
     }
 
+    /** Multi-host surface provider for simultaneous 3D curved arc / flat tiled rendering. */
+    interface MultiSurfaceProvider {
+        fun acquireSurface(hostIp: String, width: Int, height: Int): Surface?
+        fun updateSourceGeometry(hostIp: String, width: Int, height: Int)
+        fun releaseHost(hostIp: String)
+        fun setHostState(orderedIps: List<String>, activeIp: String?)
+    }
+
     private class HostSlot(
         val ip: String,
         var name: String,
@@ -95,6 +103,13 @@ class StreamIn(
         var udpPort: Int = Wire.PORT_STREAM,
         var lastUdpMs: Long = System.currentTimeMillis(),
         var lastStandbySentMs: Long = 0L,
+        val assembler: FrameAssembler = FrameAssembler(),
+        var seenKey: Boolean = false,
+        var lastIdrMs: Long = 0L,
+        var feedbackMs: Long = 0L,
+        var wallRecentered: Boolean = false,
+        var slotDecoder: DecoderIn? = null,
+        val decodedFrames: AtomicInteger = AtomicInteger(0),
     )
 
     private val surfaceLock = Any()
@@ -105,6 +120,7 @@ class StreamIn(
     }
 
     @Volatile private var outputSurface: Surface? = initialOutput
+    @Volatile private var multiProvider: MultiSurfaceProvider? = null
     @Volatile private var targetWidth: Int = initialWidth
     @Volatile private var targetHeight: Int = initialHeight
 
@@ -185,7 +201,7 @@ class StreamIn(
                 return true
             }
             val prevSlot = prevIp?.let { hosts[it] }
-            if (prevSlot != null) {
+            if (prevSlot != null && multiProvider == null) {
                 ctrlExecutor.execute { sendCtrlToSlot(prevSlot, Wire.CTRL_STANDBY) }
             }
             activateHostLocked(target)
@@ -194,6 +210,7 @@ class StreamIn(
             sendCtrlToSlot(target, Wire.CTRL_ACTIVE)
             sendIdrToSlot(target)
         }
+        syncMultiProviderState()
         notifyHostsChanged()
         listener?.onText("已切换至主机：${target.name} (${target.ip})")
         return true
@@ -213,9 +230,86 @@ class StreamIn(
         return null
     }
 
+    /** Enable or disable simultaneous multi-host surface decoding (3D Curved Wall / Flat Tiled). */
+    fun setMultiSurfaceProvider(provider: MultiSurfaceProvider?) {
+        val slotsToActivate = ArrayList<HostSlot>()
+        val hostsSnap: List<HostSlot>
+        synchronized(hostLock) {
+            hostsSnap = hosts.values.sortedBy { it.ip }
+            synchronized(surfaceLock) {
+                if (multiProvider === provider) {
+                    if (provider != null) syncMultiProviderState()
+                    return
+                }
+                multiProvider = provider
+                if (provider != null) {
+                    outputSurface = null
+                }
+                runCatching { decoder?.close() }
+                decoder = null
+                for (slot in hostsSnap) {
+                    runCatching { slot.slotDecoder?.close() }
+                    slot.slotDecoder = null
+                    slot.seenKey = false
+                    slot.wallRecentered = false
+                    if (provider != null && !closed) {
+                        ensureSlotDecoderLocked(slot, provider)
+                        slotsToActivate += slot
+                    }
+                }
+            }
+        }
+        syncMultiProviderState()
+        if (provider != null) {
+            ctrlExecutor.execute {
+                for (slot in slotsToActivate) {
+                    sendCtrlToSlot(slot, Wire.CTRL_ACTIVE)
+                    sendCtrlToSlot(slot, Wire.CTRL_RECENTER)
+                    sendIdrToSlot(slot)
+                }
+            }
+        } else {
+            val active = activeHostIp
+            ctrlExecutor.execute {
+                for (slot in hostsSnap) {
+                    if (slot.ip != active) sendCtrlToSlot(slot, Wire.CTRL_STANDBY)
+                }
+            }
+        }
+    }
+
+    private fun ensureSlotDecoderLocked(slot: HostSlot, provider: MultiSurfaceProvider, forceReset: Boolean = false): DecoderIn? {
+        provider.updateSourceGeometry(slot.ip, slot.width, slot.height)
+        val surf = provider.acquireSurface(slot.ip, slot.width, slot.height) ?: return null
+        if (!surf.isValid) return null
+        val cur = slot.slotDecoder
+        if (cur != null) {
+            cur.configure(slot.width, slot.height, slot.mime, slot.fps, forceReset = forceReset)
+            return cur
+        }
+        val dec = DecoderIn(slot.width, slot.height, surf, slot.mime, slot.fps) { queue ->
+            feedbackSlot(slot, queue, 0)
+        }
+        slot.slotDecoder = dec
+        return dec
+    }
+
+    private fun syncMultiProviderState() {
+        val provider = multiProvider ?: return
+        val ordered = hosts.keys.sorted()
+        provider.setHostState(ordered, activeHostIp)
+    }
+
     /** 热更新目标渲染 Surface 与当前眼镜分辨率（不断开多主机监听）。 */
     fun setOutputSurface(surface: Surface?, width: Int, height: Int) {
         synchronized(surfaceLock) {
+            if (multiProvider != null) {
+                if (width > 0 && height > 0) {
+                    targetWidth = width
+                    targetHeight = height
+                }
+                return
+            }
             val sameSurface = outputSurface === surface
             val sameSize = (width <= 0 || targetWidth == width) && (height <= 0 || targetHeight == height)
             if (sameSurface && sameSize && (decoder != null || !linkedSession || surface == null)) {
@@ -249,8 +343,16 @@ class StreamIn(
         ctrlExecutor.execute { sendCtrlToSlot(slot, Wire.CTRL_RENEGOTIATE) }
     }
 
-    /** 请求当前活跃主机空间回正视角。 */
+    /** 请求当前活跃主机空间回正视角；在多屏墙模式下广播回正全部主机。 */
     fun sendRecenter(): Boolean {
+        if (multiProvider != null) {
+            val snap = synchronized(hostLock) { hosts.values.toList() }
+            if (snap.isEmpty()) return false
+            ctrlExecutor.execute {
+                for (s in snap) sendCtrlToSlot(s, Wire.CTRL_RECENTER)
+            }
+            return true
+        }
         val slot = activeHostIp?.let { hosts[it] }
         if (!linkedSession || (slot == null && peer == null)) return false
         ctrlExecutor.execute {
@@ -374,12 +476,26 @@ class StreamIn(
                     if (activeHostIp == ip || activeHostIp == null) {
                         activateHostLocked(existing)
                         becameActive = true
+                    } else {
+                        multiProvider?.let { p ->
+                            synchronized(surfaceLock) {
+                                ensureSlotDecoderLocked(existing, p, forceReset = true)
+                                existing.seenKey = false
+                            }
+                        }
                     }
                 } else {
                     hosts[ip] = slot
                     if (activeHostIp == null || activeHostIp == ip) {
                         activateHostLocked(slot)
                         becameActive = true
+                    } else {
+                        multiProvider?.let { p ->
+                            synchronized(surfaceLock) {
+                                ensureSlotDecoderLocked(slot, p, forceReset = true)
+                                slot.seenKey = false
+                            }
+                        }
                     }
                 }
             }
@@ -389,10 +505,17 @@ class StreamIn(
                     "linked: ${slot.name} (${slot.width}x${slot.height}@${slot.fps}fps, ${slot.codec} ${slot.bitDepth}bit, " +
                         "Audio=${if (slot.audioOn) slot.audioCodec.uppercase() else "OFF"}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
                 )
+            } else if (multiProvider != null) {
+                listener?.onText("新主机已同屏加入墙面：${slot.name} (${slot.ip})")
+                ctrlExecutor.execute {
+                    sendCtrlToSlot(slot, Wire.CTRL_ACTIVE)
+                    sendIdrToSlot(slot)
+                }
             } else {
                 listener?.onText("新主机已待机接入：${slot.name} (${slot.ip})，可随时一键切换")
                 ctrlExecutor.execute { sendCtrlToSlot(slot, Wire.CTRL_STANDBY) }
             }
+            syncMultiProviderState()
             notifyHostsChanged()
             maybeReportStats(System.currentTimeMillis(), force = true)
         }
@@ -443,14 +566,19 @@ class StreamIn(
         }
 
         synchronized(surfaceLock) {
-            val surf = outputSurface
-            if (surf != null && surf.isValid) {
-                val curDec = decoder
-                if (curDec != null) {
-                    curDec.configure(streamWidth, streamHeight, activeMime, streamFps, forceReset = true)
-                } else {
-                    decoder = DecoderIn(streamWidth, streamHeight, surf, activeMime, streamFps) { queue ->
-                        feedback(queue, 0)
+            val provider = multiProvider
+            if (provider != null) {
+                ensureSlotDecoderLocked(slot, provider, forceReset = true)
+            } else {
+                val surf = outputSurface
+                if (surf != null && surf.isValid) {
+                    val curDec = decoder
+                    if (curDec != null) {
+                        curDec.configure(streamWidth, streamHeight, activeMime, streamFps, forceReset = true)
+                    } else {
+                        decoder = DecoderIn(streamWidth, streamHeight, surf, activeMime, streamFps) { queue ->
+                            feedback(queue, 0)
+                        }
                     }
                 }
             }
@@ -468,6 +596,10 @@ class StreamIn(
         synchronized(surfaceLock) {
             runCatching { decoder?.close() }
             decoder = null
+            for (s in hosts.values) {
+                runCatching { s.slotDecoder?.close() }
+                s.slotDecoder = null
+            }
         }
         synchronized(audioLock) {
             runCatching { audioIn?.close() }
@@ -532,20 +664,13 @@ class StreamIn(
                         runCatching { sock.send(DatagramPacket(pkt, pkt.size, senderAddr, senderPort)) }
                     }
                     Wire.TYPE_VIDEO, Wire.TYPE_VIDEO_FEC, Wire.TYPE_VIDEO_RS -> {
-                        val isActivePacket = (activeHostIp != null && senderIp == activeHostIp) ||
-                            (activeHostIp == null && slot == null && senderAddr == peer)
-                        if (!isActivePacket) {
-                            if (slot != null && now - slot.lastStandbySentMs >= 2_000L) {
-                                slot.lastStandbySentMs = now
-                                val standbyPkt = Wire.packet(Wire.TYPE_CTRL, 0, false, Wire.ctrlPayload(Wire.CTRL_STANDBY))
-                                runCatching { sock.send(DatagramPacket(standbyPkt, standbyPkt.size, senderAddr, senderPort)) }
-                            }
-                        } else {
+                        val provider = multiProvider
+                        if (provider != null && slot != null) {
                             if (!gotVideo) {
                                 gotVideo = true
                                 listener?.onVideoActive()
                             }
-                            val frame = assembler.pushRaw(
+                            val frame = slot.assembler.pushRaw(
                                 hdr.type,
                                 hdr.keyframe,
                                 hdr.rsv,
@@ -553,33 +678,94 @@ class StreamIn(
                                 hdr.payloadOffset,
                                 hdr.payloadLen,
                             )
-                            val rec = assembler.takeRecovered()
+                            val rec = slot.assembler.takeRecovered()
                             if (rec > 0) fecRecoveredTotal.addAndGet(rec)
-                            val lost = assembler.takeLost()
+                            val lost = slot.assembler.takeLost()
                             if (lost > 0) {
                                 lostTotal.addAndGet(lost)
-                                seenKey = false
-                                requestIdr()
-                                feedback(0, lost)
+                                slot.seenKey = false
+                                requestIdrForSlot(slot, sock, now)
+                                feedbackSlot(slot, 0, lost)
                             }
                             if (frame != null) {
-                                if (frame.keyframe) seenKey = true
-                                if (seenKey) {
-                                    val dec = synchronized(surfaceLock) { decoder }
+                                if (frame.keyframe) slot.seenKey = true
+                                if (slot.seenKey) {
+                                    if (!slot.wallRecentered) {
+                                        slot.wallRecentered = true
+                                        ctrlExecutor.execute { sendCtrlToSlot(slot, Wire.CTRL_RECENTER) }
+                                    }
+                                    val dec = synchronized(surfaceLock) {
+                                        slot.slotDecoder ?: ensureSlotDecoderLocked(slot, provider)
+                                    }
                                     if (dec != null) {
                                         dec.feed(frame.data, frame.ptsMs, frame.keyframe)
-                                        decodedFrames.incrementAndGet()
+                                        slot.decodedFrames.incrementAndGet()
+                                        if (slot.ip == activeHostIp || activeHostIp == null) {
+                                            decodedFrames.incrementAndGet()
+                                        }
                                     }
                                 } else {
-                                    requestIdr()
+                                    requestIdrForSlot(slot, sock, now)
                                 }
-                            } else if (seenKey || hdr.keyframe) {
-                                val (nackFid, nackCnt) = assembler.collectNackFrags(nackScratch)
+                            } else if (slot.seenKey || hdr.keyframe) {
+                                val (nackFid, nackCnt) = slot.assembler.collectNackFrags(nackScratch)
                                 if (nackCnt > 0 && nackFid >= 0) {
                                     val payload = Wire.nackPayload(nackFid, nackScratch, nackCnt)
                                     val nackPkt = Wire.packet(Wire.TYPE_NACK, 0, false, payload)
                                     runCatching { sock.send(DatagramPacket(nackPkt, nackPkt.size, senderAddr, senderPort)) }
                                     nackSentTotal.addAndGet(nackCnt)
+                                }
+                            }
+                        } else {
+                            val isActivePacket = (activeHostIp != null && senderIp == activeHostIp) ||
+                                (activeHostIp == null && slot == null && senderAddr == peer)
+                            if (!isActivePacket) {
+                                if (slot != null && now - slot.lastStandbySentMs >= 2_000L) {
+                                    slot.lastStandbySentMs = now
+                                    val standbyPkt = Wire.packet(Wire.TYPE_CTRL, 0, false, Wire.ctrlPayload(Wire.CTRL_STANDBY))
+                                    runCatching { sock.send(DatagramPacket(standbyPkt, standbyPkt.size, senderAddr, senderPort)) }
+                                }
+                            } else {
+                                if (!gotVideo) {
+                                    gotVideo = true
+                                    listener?.onVideoActive()
+                                }
+                                val frame = assembler.pushRaw(
+                                    hdr.type,
+                                    hdr.keyframe,
+                                    hdr.rsv,
+                                    buf,
+                                    hdr.payloadOffset,
+                                    hdr.payloadLen,
+                                )
+                                val rec = assembler.takeRecovered()
+                                if (rec > 0) fecRecoveredTotal.addAndGet(rec)
+                                val lost = assembler.takeLost()
+                                if (lost > 0) {
+                                    lostTotal.addAndGet(lost)
+                                    seenKey = false
+                                    requestIdr()
+                                    feedback(0, lost)
+                                }
+                                if (frame != null) {
+                                    if (frame.keyframe) seenKey = true
+                                    if (seenKey) {
+                                        val dec = synchronized(surfaceLock) { decoder }
+                                        if (dec != null) {
+                                            dec.feed(frame.data, frame.ptsMs, frame.keyframe)
+                                            decodedFrames.incrementAndGet()
+                                        }
+                                    } else {
+                                        requestIdr()
+                                    }
+                                } else if (seenKey || hdr.keyframe) {
+                                    val (nackFid, nackCnt) = assembler.collectNackFrags(nackScratch)
+                                    if (nackCnt > 0 && nackFid >= 0) {
+                                        val payload = Wire.nackPayload(nackFid, nackScratch, nackCnt)
+                                        val nackPkt = Wire.packet(Wire.TYPE_NACK, 0, false, payload)
+                                        runCatching { sock.send(DatagramPacket(nackPkt, nackPkt.size, senderAddr, senderPort)) }
+                                        nackSentTotal.addAndGet(nackCnt)
+                                    }
                                 }
                             }
                         }
@@ -620,6 +806,11 @@ class StreamIn(
                 val removed = hosts.remove(ip)
                 if (removed != null) {
                     listChanged = true
+                    synchronized(surfaceLock) {
+                        runCatching { removed.slotDecoder?.close() }
+                        removed.slotDecoder = null
+                    }
+                    multiProvider?.releaseHost(ip)
                     listener?.onText("主机超时断开：${removed.name} ($ip)")
                     if (ip == activeHostIp) {
                         activeRemoved = true
@@ -635,6 +826,9 @@ class StreamIn(
                     deactivateAllLocked()
                 }
             }
+        }
+        if (listChanged) {
+            syncMultiProviderState()
         }
         if (failoverTarget != null) {
             val target = failoverTarget!!
@@ -683,6 +877,25 @@ class StreamIn(
         )
     }
 
+    private fun requestIdrForSlot(slot: HostSlot, sock: DatagramSocket, now: Long) {
+        if (now - slot.lastIdrMs < 500L) return
+        slot.lastIdrMs = now
+        val addr = slot.udpAddr ?: return
+        val pkt = Wire.packet(Wire.TYPE_IDR, 0, false, ByteArray(0))
+        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, slot.udpPort)) }
+    }
+
+    private fun feedbackSlot(slot: HostSlot, queue: Int, lost: Int) {
+        val sock = socket ?: return
+        val addr = slot.udpAddr ?: return
+        val now = System.currentTimeMillis()
+        if (lost <= 0 && now - slot.feedbackMs < 100L) return
+        slot.feedbackMs = now
+        val payload = Wire.feedbackPayload(queue.coerceIn(0, 255), lost.coerceIn(0, 255), readBatteryCached(now))
+        val pkt = Wire.packet(Wire.TYPE_FEEDBACK, 0, false, payload)
+        runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, slot.udpPort)) }
+    }
+
     private fun requestIdr() {
         val sock = socket ?: return
         val addr = peer ?: return
@@ -718,23 +931,27 @@ class StreamIn(
     }
 
     private fun sendImu(reports: List<ImuReport>) {
+        // Multi-screen curved/tiled wall runs 0-RTT local 3DoF on the glasses; keep remote hosts head-locked.
+        if (multiProvider != null) return
         val sock = socket ?: return
         val addr = peer ?: return
         val port = peerPort
-        for (r in reports) {
+        val baseNs = System.nanoTime()
+        for ((idx, r) in reports.withIndex()) {
             if (r.type != ImuReportType.IMU) continue
+            val sampleNs = baseNs + idx * 1_000L
             val q = r.orientation
             val pkt = if (q != null) {
                 poseDirectActive = true
                 val payload = Wire.posePayload(
-                    tsUs = r.timestampNs / 1_000L,
+                    tsUs = sampleNs / 1_000L,
                     qw = q.w, qx = q.x, qy = q.y, qz = q.z,
                     gx = r.gyro.x, gy = r.gyro.y, gz = r.gyro.z,
                 )
                 Wire.packet(Wire.TYPE_POSE, 0, false, payload)
             } else {
-                val tsMs = r.timestampNs / 1_000_000L
-                val subUs = ((r.timestampNs / 1_000L) % 1_000L).toInt().coerceIn(0, 999)
+                val tsMs = sampleNs / 1_000_000L
+                val subUs = ((sampleNs / 1_000L) % 1_000L).toInt().coerceIn(0, 999)
                 val payload = Wire.imuPayload(
                     tsMs,
                     r.gyro.x, r.gyro.y, r.gyro.z,
@@ -755,8 +972,11 @@ class StreamIn(
         closed = true
         WirelessImu.forward = null
         synchronized(hostLock) {
-            hosts.clear()
+            for (ip in hosts.keys.toList()) {
+                multiProvider?.releaseHost(ip)
+            }
             deactivateAllLocked()
+            hosts.clear()
         }
         runCatching { socket?.close() }
         runCatching { server?.close() }
@@ -783,7 +1003,7 @@ class StreamIn(
         private const val TAG = "StreamIn"
         private const val IDLE_RECONNECT_MS = 6_000L
         private const val MAX_HOSTS = 4
-        private const val UDP_RCV_BUF_BYTES = 2 * 1024 * 1024
+        private const val UDP_RCV_BUF_BYTES = 6 * 1024 * 1024
         private const val UDP_SND_BUF_BYTES = 512 * 1024
 
         internal fun defaultDeviceName(): String {

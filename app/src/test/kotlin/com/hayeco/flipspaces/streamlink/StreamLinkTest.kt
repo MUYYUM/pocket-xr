@@ -13,6 +13,8 @@ import com.hayeco.flipspaces.spatial.SpaceRenderer
 import com.hayeco.flipspaces.streamin.AudioIn
 import com.hayeco.flipspaces.streamin.DecoderIn
 import com.hayeco.flipspaces.streamin.InDisplayActivity
+import com.hayeco.flipspaces.streamin.WallLayoutMath
+import com.hayeco.flipspaces.streamin.WallLayoutMode
 import com.hayeco.flipspaces.streamout.AudioOut
 import com.hayeco.flipspaces.streamout.ImuSocketSource
 import com.hayeco.flipspaces.streamout.StreamOut
@@ -868,5 +870,34 @@ class StreamLinkTest {
         assertEquals("Edge S Pro (Pocket XR)", StreamOut.defaultHostName("XT2153-1"))
         assertEquals("Pixel 9 (Pocket XR)", StreamOut.defaultHostName("Pixel 9"))
         assertEquals("Android Host (Pocket XR)", StreamOut.defaultHostName(""))
+    }
+
+    @Test
+    fun multiScreenWallLayoutMathAndCycle() {
+        assertEquals(WallLayoutMode.WALL_FLAT, WallLayoutMode.WALL_3D.next())
+        assertEquals(WallLayoutMode.SINGLE_FOCUS, WallLayoutMode.WALL_FLAT.next())
+        assertEquals(WallLayoutMode.WALL_3D, WallLayoutMode.SINGLE_FOCUS.next())
+
+        for (count in 1..4) {
+            val arc = WallLayoutMath.arcPanels(count)
+            assertEquals(count, arc.size)
+            for (p in arc) {
+                assertTrue(p.centerX.isFinite() && p.centerY.isFinite() && p.centerZ < 0f)
+                assertTrue(p.width > 0f && p.height > 0f)
+            }
+            if (count == 3) {
+                assertTrue(arc[0].centerX < arc[1].centerX && arc[1].centerX < arc[2].centerX)
+                assertTrue(arc[0].yawDeg > 0f && arc[2].yawDeg < 0f)
+            }
+
+            val tiles = WallLayoutMath.flatTiles(count)
+            assertEquals(count, tiles.size)
+            for (t in tiles) {
+                assertTrue(t.ndcLeft >= -1f && t.ndcRight <= 1f && t.ndcLeft < t.ndcRight)
+                assertTrue(t.ndcBottom >= -1f && t.ndcTop <= 1f && t.ndcBottom < t.ndcTop)
+                val aspectRatio = ((t.ndcRight - t.ndcLeft) * (16f / 9f)) / (t.ndcTop - t.ndcBottom)
+                assertEquals(16f / 9f, aspectRatio, 0.05f)
+            }
+        }
     }
 }

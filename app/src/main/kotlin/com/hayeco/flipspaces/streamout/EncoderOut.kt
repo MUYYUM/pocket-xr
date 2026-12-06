@@ -150,6 +150,8 @@ class EncoderOut(
                         }
                         runCatching { f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
                         runCatching { f.setInteger(MediaFormat.KEY_LATENCY, 1) }
+                        runCatching { f.setInteger(MediaFormat.KEY_PRIORITY, 0) }
+                        runCatching { f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps) }
                         c.setCallback(codecCallback, handler)
                         c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                         Log.i(TAG, "async encoder configured: $mime ${width}x${height}@$fps (10bit=$use10Bit, intraRefresh=$useIntraRefresh)")
