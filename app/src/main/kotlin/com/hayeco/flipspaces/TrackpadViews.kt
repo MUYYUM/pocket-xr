@@ -790,6 +790,10 @@ interface PadHost {
     fun openStreamHost()
     fun openStreamDisplay()
 
+    /** 2.3.0: switch to PC Desktop mode or exit only the 3D Spatial Desktop back to launcher. */
+    fun openPcScreens() {}
+    fun exitSpaceOnly() {}
+
     /** 1.6.68: quick AI 3D depth preset from the trackpad drawer (0 = off, 3/5/7 = soft/standard/strong). */
     fun depth3dLevel(): Int
     fun depth3dPresetChosen(strength: Int)
@@ -2321,6 +2325,16 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                     streamCard.addView(row(R.drawable.ic_cover_view, c.getString(R.string.home_stream_display), subtitle = c.getString(R.string.home_stream_display_detail)) {
                         closeDrawer()
                         host.openStreamDisplay()
+                    })
+                    streamCard.addView(c.divider(20f))
+                    streamCard.addView(row(R.drawable.ic_cover_view, "电脑模式（PC 桌面 / 多屏串流）", subtitle = "打开或配对桌面电脑屏幕，支持多机窗口") {
+                        closeDrawer()
+                        host.openPcScreens()
+                    })
+                    streamCard.addView(c.divider(20f))
+                    streamCard.addView(row(R.drawable.ic_back_home, "退出空间桌面（返回主界面）", subtitle = "一键关闭当前 3D 空间桌面向导并停流") {
+                        closeDrawer()
+                        host.exitSpaceOnly()
                     })
                     drawerBody.addView(streamCard, cardParams(8f))
 

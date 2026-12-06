@@ -105,6 +105,18 @@ class XrHomeActivity : ComponentActivity() {
                         startActivity(Intent(this, TrackpadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                         if (androidXr) finish()
                     },
+                    onOpenStreamHost = {
+                        startActivity(
+                            Intent(this, com.hayeco.flipspaces.streamout.OutHostActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        )
+                    },
+                    onOpenStreamDisplay = {
+                        startActivity(
+                            Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        )
+                    },
                 )
                 if (touring) {
                     androidx.activity.compose.BackHandler { touring = false; setTourSeen(this) }
@@ -238,6 +250,8 @@ private fun XrHomeScreen(
     onSendLogs: () -> Unit,
     onTour: () -> Unit,
     onPhoneLayout: () -> Unit,
+    onOpenStreamHost: () -> Unit = {},
+    onOpenStreamDisplay: () -> Unit = {},
 ) {
     Scaffold { padding ->
         LazyColumn(
@@ -336,6 +350,21 @@ private fun XrHomeScreen(
                     if (!androidXr) {
                         HorizontalDivider(color = Color(Look.RIM), modifier = Modifier.padding(horizontal = 16.dp))
                         XrNavRow(stringResource(R.string.home_open_trackpad), stringResource(R.string.xr_home_trackpad_detail), onPhoneLayout)
+                        HorizontalDivider(color = Color(Look.RIM), modifier = Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(onClick = onPhoneLayout, modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp)) {
+                                Text("空间桌面")
+                            }
+                            OutlinedButton(onClick = onOpenStreamHost, modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp)) {
+                                Text("串流主机")
+                            }
+                            OutlinedButton(onClick = onOpenStreamDisplay, modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp)) {
+                                Text("串流显示")
+                            }
+                        }
                     }
                 }
             }

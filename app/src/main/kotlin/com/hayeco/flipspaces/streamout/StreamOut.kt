@@ -43,6 +43,7 @@ class StreamOut(
     private val mediaProjection: MediaProjection? = null,
     private val autoReconnect: Boolean = true,
     initialHeadTracking: Boolean = true,
+    initialAudioAntiLeak: Boolean = true,
 ) {
     enum class ResolutionMode(val key: String, val label: String) {
         AUTO("auto", "自动匹配眼镜"),
@@ -113,6 +114,7 @@ class StreamOut(
     private val appContext = context.applicationContext
     @Volatile private var activeResolutionMode: ResolutionMode = resolutionMode
     @Volatile private var headTrackingEnabled: Boolean = initialHeadTracking
+    @Volatile private var audioAntiLeakEnabled: Boolean = initialAudioAntiLeak
     @Volatile private var spaceEngine: StreamSpaceEngine? = null
     @Volatile private var encoder: EncoderOut? = null
     @Volatile private var audioOut: AudioOut? = null
@@ -204,6 +206,13 @@ class StreamOut(
     fun triggerRefreshIdr() {
         encoder?.requestIdr()
         listener?.onText("已主动刷新关键帧")
+    }
+
+    fun setAudioAntiLeak(enabled: Boolean) {
+        if (audioAntiLeakEnabled == enabled) return
+        audioAntiLeakEnabled = enabled
+        audioOut?.antiLeakGainEnabled = enabled
+        listener?.onText("防漏音低外放增益已${if (enabled) "开启" else "关闭"}")
     }
 
     fun start() {
@@ -340,6 +349,7 @@ class StreamOut(
             val useOpus = s.negotiatedAudioCodec == LinkSession.CODEC_AUDIO_OPUS
             val existingAudio = audioOut
             if (existingAudio != null && existingAudio.activeOpus == useOpus) {
+                existingAudio.antiLeakGainEnabled = audioAntiLeakEnabled
                 existingAudio.sendingEnabled = true
                 audioActive = true
                 negotiatedAudioCodec = if (existingAudio.activeOpus) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
@@ -351,6 +361,7 @@ class StreamOut(
                 val aOut = AudioOut(
                     projection = mediaProjection,
                     useOpus = useOpus,
+                    initialAntiLeakGain = audioAntiLeakEnabled,
                     onAudio = { data, len, ptsMs, audioMode -> sendAudio(data, len, ptsMs, audioMode) },
                     onError = { msg -> listener?.onText("音频跳过：$msg") },
                     onSilenceChanged = { silent ->

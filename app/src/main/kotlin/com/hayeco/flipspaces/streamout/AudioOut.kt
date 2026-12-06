@@ -23,12 +23,14 @@ import com.hayeco.flipspaces.streamlink.Wire
 class AudioOut(
     private val projection: MediaProjection,
     private val useOpus: Boolean = false,
+    initialAntiLeakGain: Boolean = false,
     private val onAudio: (data: ByteArray, length: Int, ptsMs: Long, audioMode: Int) -> Unit,
     private val onError: (String) -> Unit = {},
     private val onSilenceChanged: (Boolean) -> Unit = {},
 ) {
     @Volatile private var closed = false
     @Volatile var sendingEnabled: Boolean = true
+    @Volatile var antiLeakGainEnabled: Boolean = initialAntiLeakGain
     @Volatile var isSilentWarning: Boolean = false
         private set
     var activeOpus: Boolean = false
@@ -125,6 +127,7 @@ class AudioOut(
             val redOut = if (enc != null) ByteArray(2 + MAX_OPUS_BYTES * 2) else ByteArray(0)
             var prevLen = 0
             var silentStartMs = 0L
+            var agcGain = 1.0f
             while (!closed) {
                 val n = readFullyBlocking(rec, buf, chunkBytes)
                 if (closed) break
@@ -144,6 +147,7 @@ class AudioOut(
                                 runCatching { onSilenceChanged(true) }
                             }
                         }
+                        agcGain = if (antiLeakGainEnabled) applyAntiLeakGain(buf, n, agcGain) else 1.0f
                         val pts = System.nanoTime() / 1_000_000L
                         if (enc != null && n == chunkBytes) {
                             val encodedLen = enc.encode(buf, 0, Wire.AUDIO_OPUS_FRAME_SAMPLES, curOpus)
@@ -224,5 +228,60 @@ class AudioOut(
             }
             return false
         }
+
+        /**
+         * Allocation-free soft-limiter AGC for anti-leak low speaker volume mode.
+         * Boosts quiet phone-step-1 capture up toward normal loudness while softly limiting peaks without int16 wrap.
+         */
+        internal fun applyAntiLeakGain(pcmLe16: ByteArray, length: Int, currentGain: Float): Float {
+            val end = minOf(length, pcmLe16.size) and 1.inv()
+            if (end < 2) return currentGain.coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
+            var peak = 0
+            var sumSq = 0.0
+            var count = 0
+            var i = 0
+            while (i < end) {
+                val s = ((pcmLe16[i].toInt() and 0xFF) or (pcmLe16[i + 1].toInt() shl 8)).toShort().toInt()
+                val a = kotlin.math.abs(s)
+                if (a > peak) peak = a
+                sumSq += s.toDouble() * s.toDouble()
+                count++
+                i += 2
+            }
+            if (peak <= 6 || count == 0) {
+                return (1.0f + (currentGain.coerceIn(1.0f, MAX_ANTI_LEAK_GAIN) - 1.0f) * 0.90f)
+            }
+            val rms = kotlin.math.sqrt(sumSq / count).toFloat().coerceAtLeast(1f)
+            val targetFromRms = (8000f / rms).coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
+            val maxSafeGain = (29000f / peak.toFloat()).coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
+            val desired = minOf(targetFromRms, maxSafeGain)
+            val prev = currentGain.coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
+            val nextGain = if (desired < prev) {
+                prev * 0.45f + desired * 0.55f
+            } else {
+                prev * 0.90f + desired * 0.10f
+            }.coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
+
+            i = 0
+            while (i < end) {
+                val s = ((pcmLe16[i].toInt() and 0xFF) or (pcmLe16[i + 1].toInt() shl 8)).toShort().toInt()
+                val scaled = s * nextGain
+                val absV = kotlin.math.abs(scaled)
+                val limited = if (absV > 26000f) {
+                    val over = (absV - 26000f) / 6767.0
+                    val soft = 26000f + (6767.0 * kotlin.math.tanh(over)).toFloat()
+                    if (scaled >= 0f) soft else -soft
+                } else {
+                    scaled
+                }
+                val out = kotlin.math.round(limited).toInt().coerceIn(-32767, 32767)
+                pcmLe16[i] = (out and 0xFF).toByte()
+                pcmLe16[i + 1] = ((out ushr 8) and 0xFF).toByte()
+                i += 2
+            }
+            return nextGain
+        }
+
+        private const val MAX_ANTI_LEAK_GAIN = 16.0f
     }
 }

@@ -82,12 +82,28 @@ object AppExit {
                 SpaceSession.active = false
                 space.finishAndRemoveTask()
             }
+            runCatching { com.hayeco.flipspaces.streamout.StreamOutService.stopStream(app) }
             runCatching { HandTrackingService.stop(app) }
             HeadTracker.stopForExit()
             runCatching { app.stopService(Intent(app, GlassesReadyService::class.java)) }
             runCatching { app.getSystemService(NotificationManager::class.java)?.cancelAll() }
             val open = synchronized(activities) { activities.mapNotNull { it.get() }.also { activities.clear() } }
             open.filter { !it.isFinishing }.forEach { runCatching { it.finishAndRemoveTask() } }
+        }
+    }
+
+    /** Closes only the 3D Spatial Desktop window (and optional wireless stream) without exiting Pocket XR itself. */
+    fun closeSpaceOnly(context: Context, from: String, stopStream: Boolean = true) {
+        val app = context.applicationContext
+        main.post {
+            Log.i(TAG, "Close Spatial Desktop ($from, stopStream=$stopStream)")
+            SpaceActivity.alive()?.let { space ->
+                SpaceSession.active = false
+                space.finishAndRemoveTask()
+            }
+            if (stopStream) {
+                runCatching { com.hayeco.flipspaces.streamout.StreamOutService.stopStream(app) }
+            }
         }
     }
 }

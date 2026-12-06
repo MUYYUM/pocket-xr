@@ -11,10 +11,19 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -44,6 +53,7 @@ class OutHostActivity : Activity() {
     private lateinit var hevcSwitch: Switch
     private lateinit var hevc10BitSwitch: Switch
     private lateinit var audioSwitch: Switch
+    private lateinit var audioAntiLeakSwitch: Switch
     private lateinit var fecSwitch: Switch
     private lateinit var startBtn: Button
     private lateinit var stopBtn: Button
@@ -58,9 +68,21 @@ class OutHostActivity : Activity() {
     private lateinit var liveStatsView: TextView
     private lateinit var statusView: TextView
     private lateinit var scrollView: ScrollView
+    private lateinit var hostPocketOverlay: FrameLayout
+    private lateinit var hostPocketHint: TextView
+    private var hostPocketOn: Boolean = false
     private var diagExpanded: Boolean = false
 
     private val handler = Handler(Looper.getMainLooper())
+    private val unlockHostPocketTask = Runnable {
+        buzzOnce()
+        setHostPocketShield(false)
+    }
+    private val fadeHostHintTask = Runnable {
+        if (hostPocketOn && ::hostPocketHint.isInitialized) {
+            hostPocketHint.visibility = View.INVISIBLE
+        }
+    }
     private var lanScanner: LanDiscovery.Scanner? = null
     private var pendingAction = PendingAction.NONE
     private var lastAppliedP2pHost = ""
@@ -82,6 +104,7 @@ class OutHostActivity : Activity() {
         val savedHevc = prefs.getBoolean(StreamOutService.KEY_HEVC, true)
         val savedHevc10Bit = prefs.getBoolean(StreamOutService.KEY_HEVC_10BIT, false)
         val savedAudio = prefs.getBoolean(StreamOutService.KEY_AUDIO, false)
+        val savedAudioAntiLeak = prefs.getBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK, true)
         val savedFec = prefs.getBoolean(StreamOutService.KEY_FEC, true)
         val savedRes = StreamOut.ResolutionMode.fromKey(prefs.getString(StreamOutService.KEY_RES_MODE, null))
         val savedQuality = StreamOut.QualityPreset.fromKey(prefs.getString(StreamOutService.KEY_QUALITY, null))
@@ -97,6 +120,22 @@ class OutHostActivity : Activity() {
             setBackgroundColor(Color.parseColor("#080C12"))
             setPadding(px(18), px(22), px(18), px(16))
         }
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetTop
+            }
+            val bottomInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom
+            }
+            v.setPadding(px(18), topInset + px(14), px(18), bottomInset + px(16))
+            insets
+        }
 
         val title = TextView(this).apply {
             text = "无线串流主机 · Pocket XR"
@@ -107,8 +146,52 @@ class OutHostActivity : Activity() {
             text = "后台常驻保活，切去触控板不断流 · 本机 IP：${localIpv4()}"
             textSize = 12.5f
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, px(4), 0, px(12))
+            setPadding(0, px(4), 0, px(10))
         }
+
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, px(10))
+        }
+        val modeSpaceBtn = makeButton("空间桌面", "#131C2B").apply {
+            textSize = 12f
+            setOnClickListener {
+                startActivity(
+                    Intent(this@OutHostActivity, TrackpadActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
+            }
+        }
+        val modePcBtn = makeButton("电脑模式", "#131C2B").apply {
+            textSize = 12f
+            setOnClickListener {
+                startActivity(
+                    Intent(this@OutHostActivity, com.hayeco.flipspaces.XrHomeActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
+            }
+        }
+        val modeHostBtn = makeButton("串流主机", "#122E32").apply {
+            textSize = 12f
+            background = roundRect("#122E32", px(10), "#2DD4BF")
+        }
+        val modeDisplayBtn = makeButton("串流显示", "#131C2B").apply {
+            textSize = 12f
+            setOnClickListener {
+                StreamOutService.stopStream(this@OutHostActivity)
+                startActivity(
+                    Intent(this@OutHostActivity, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+                finish()
+            }
+        }
+        val modeLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(6) }
+        val modeLpEnd = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        modeRow.addView(modeSpaceBtn, modeLp)
+        modeRow.addView(modePcBtn, modeLp)
+        modeRow.addView(modeHostBtn, modeLp)
+        modeRow.addView(modeDisplayBtn, modeLpEnd)
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -230,11 +313,21 @@ class OutHostActivity : Activity() {
             text = "同步无线音频到眼镜（开启后连接会弹系统内录框；关闭则全程零弹窗秒连）"
             isChecked = savedAudio
             setTextColor(Color.parseColor("#E8EEF5"))
-            setPadding(0, px(2), 0, px(2))
+            setPadding(0, px(2), 0, px(4))
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(StreamOutService.KEY_AUDIO, checked).apply() }
         }
+        audioAntiLeakSwitch = Switch(this).apply {
+            text = "防漏音低外放（手机自动调至 1 格 + 眼镜自动增益，停止自动恢复音量）"
+            isChecked = savedAudioAntiLeak
+            setTextColor(Color.parseColor("#C7D3E3"))
+            setPadding(0, px(2), 0, px(2))
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK, checked).apply()
+                StreamOutService.setAudioAntiLeakLive(checked)
+            }
+        }
         val audioTip = TextView(this).apply {
-            text = "提示：内录音频时手机外放仍会发声；建议连蓝牙或调小音量，勿静音为 0"
+            text = "说明：Android 内录受媒体音量影响，降为 0 会无声；开启防漏音将自动把手机外放降到最低 1 格并放大眼镜端音量（需绝对 0 声可连蓝牙/USB 耳机）"
             textSize = 11f
             setTextColor(Color.parseColor("#7E8C9E"))
             setPadding(0, 0, 0, px(10))
@@ -328,13 +421,17 @@ class OutHostActivity : Activity() {
                 StreamOutService.setHeadTrackingLive(hostHeadTrack)
             }
         }
-        val quickRecenterBtn = makeButton("一键回正", "#131C2B").apply {
+        val quickRecenterBtn = makeButton("回正", "#131C2B").apply {
             textSize = 12f
             setOnClickListener { StreamOutService.recenterLive() }
         }
-        val quickRefreshBtn = makeButton("刷新画面", "#131C2B").apply {
+        val quickRefreshBtn = makeButton("刷新", "#131C2B").apply {
             textSize = 12f
             setOnClickListener { StreamOutService.refreshIdrLive() }
+        }
+        val quickBlackOffBtn = makeButton("纯黑熄屏", "#161F2E").apply {
+            textSize = 12f
+            setOnClickListener { setHostPocketShield(true) }
         }
         val quickRow2 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -342,12 +439,14 @@ class OutHostActivity : Activity() {
             p.topMargin = px(6)
             layoutParams = p
         }
-        val q2Left = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f).apply { rightMargin = px(6) }
-        val q2Mid = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { rightMargin = px(6) }
-        val q2End = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
+        val q2Left = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.45f).apply { rightMargin = px(6) }
+        val q2Mid = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.78f).apply { rightMargin = px(6) }
+        val q2Mid2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.78f).apply { rightMargin = px(6) }
+        val q2End = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f)
         quickRow2.addView(quickHeadTrackBtn, q2Left)
         quickRow2.addView(quickRecenterBtn, q2Mid)
-        quickRow2.addView(quickRefreshBtn, q2End)
+        quickRow2.addView(quickRefreshBtn, q2Mid2)
+        quickRow2.addView(quickBlackOffBtn, q2End)
 
         diagBtn = makeButton("无线链路诊断（硬件编码 / WiFi 锁 / RTT 抖动）", "#131A26").apply {
             textSize = 12f
@@ -377,6 +476,7 @@ class OutHostActivity : Activity() {
         card.addView(hevc10BitSwitch)
         card.addView(fecSwitch)
         card.addView(audioSwitch)
+        card.addView(audioAntiLeakSwitch)
         card.addView(audioTip)
         card.addView(btnRow)
         card.addView(p2pBtn, p2pParams)
@@ -420,6 +520,7 @@ class OutHostActivity : Activity() {
 
         root.addView(title)
         root.addView(sub)
+        root.addView(modeRow)
         root.addView(card)
         root.addView(liveStatsView, statsParams)
         root.addView(scrollView, logParams)
@@ -428,7 +529,43 @@ class OutHostActivity : Activity() {
             setBackgroundColor(Color.parseColor("#080C12"))
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        setContentView(outerScroll)
+        hostPocketHint = TextView(this).apply {
+            text = "主机纯黑熄屏省电中（后台串流持续运行）\n\n长按屏幕 1.5 秒点亮控制台\n按音量下键盲操回正视角"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#3B4758"))
+        }
+        hostPocketOverlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            addView(hostPocketHint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        handler.removeCallbacks(fadeHostHintTask)
+                        hostPocketHint.visibility = View.VISIBLE
+                        handler.removeCallbacks(unlockHostPocketTask)
+                        handler.postDelayed(unlockHostPocketTask, POCKET_UNLOCK_HOLD_MS)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        handler.removeCallbacks(unlockHostPocketTask)
+                        if (hostPocketOn) {
+                            handler.removeCallbacks(fadeHostHintTask)
+                            handler.postDelayed(fadeHostHintTask, POCKET_HINT_FADE_MS)
+                        }
+                    }
+                }
+                true
+            }
+        }
+        val frameRoot = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(outerScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(hostPocketOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        setContentView(frameRoot)
 
         handleHostExtra(intent)
     }
@@ -440,6 +577,9 @@ class OutHostActivity : Activity() {
     }
 
     private fun handleHostExtra(i: Intent?) {
+        if (i?.hasExtra("pocket_shield") == true) {
+            setHostPocketShield(i.getBooleanExtra("pocket_shield", false))
+        }
         i?.getStringExtra("host")?.let { h ->
             hostInput.setText(h)
             savePrefs(h)
@@ -453,6 +593,7 @@ class OutHostActivity : Activity() {
                 fps = selectedFps(),
                 wantAudio = false,
                 prefer10Bit = hevc10BitSwitch.isChecked,
+                audioAntiLeak = audioAntiLeakSwitch.isChecked,
             )
         }
     }
@@ -527,6 +668,7 @@ class OutHostActivity : Activity() {
             .putBoolean(StreamOutService.KEY_HEVC, hevcSwitch.isChecked)
             .putBoolean(StreamOutService.KEY_HEVC_10BIT, hevc10BitSwitch.isChecked)
             .putBoolean(StreamOutService.KEY_AUDIO, audioSwitch.isChecked)
+            .putBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK, audioAntiLeakSwitch.isChecked)
             .putBoolean(StreamOutService.KEY_FEC, fecSwitch.isChecked)
             .putString(StreamOutService.KEY_RES_MODE, selectedResMode().key)
             .putString(StreamOutService.KEY_QUALITY, selectedQuality().key)
@@ -561,6 +703,7 @@ class OutHostActivity : Activity() {
                 fps = selectedFps(),
                 wantAudio = false,
                 prefer10Bit = hevc10BitSwitch.isChecked,
+                audioAntiLeak = audioAntiLeakSwitch.isChecked,
             )
             return
         }
@@ -602,6 +745,7 @@ class OutHostActivity : Activity() {
                 prefer10Bit = hevc10BitSwitch.isChecked,
                 projResultCode = resultCode,
                 projData = data,
+                audioAntiLeak = audioAntiLeakSwitch.isChecked,
             )
             if (!granted) {
                 audioSwitch.isChecked = false
@@ -638,6 +782,7 @@ class OutHostActivity : Activity() {
                         fps = selectedFps(),
                         wantAudio = false,
                         prefer10Bit = hevc10BitSwitch.isChecked,
+                        audioAntiLeak = audioAntiLeakSwitch.isChecked,
                     )
                 }
             }
@@ -699,7 +844,8 @@ class OutHostActivity : Activity() {
                 append("HEVC 3D：${capText(st.hevc3dSupported)} | 2D：${capText(st.hevc2dSupported)} | 10-bit：${capText(st.hevc10BitSupported)}\n")
                 append("WiFi 低延迟锁：${if (st.wifiLockHeld) "已锁定" else "未锁定（串流后开启）"} | 姿态：${if (s.poseDirect) "VITURE 四元数直传(TYPE_POSE)" else "IMU(TYPE_IMU)"}\n")
                 append("RTT 最小/当前/峰值：${"%.1f".format(s.rttMinMs)} / ${"%.1f".format(s.rttMs)} / ${"%.1f".format(s.rttMaxMs)} ms\n")
-                append("音频：${if (s.audioOn) (if (s.audioCodec == LinkSession.CODEC_AUDIO_OPUS) "OPUS-RED(真无损防丢)" else "PCM") else "关"}${if (s.audioSilentWarning) " [警告：持续5秒无声]" else ""} | 抗丢包：$fecLabel$nackTag")
+                val antiLeakTag = if (s.audioOn && st.audioAntiLeakEnabled) "·防漏音" else ""
+                append("音频：${if (s.audioOn) (if (s.audioCodec == LinkSession.CODEC_AUDIO_OPUS) "OPUS-RED(真无损防丢)" else "PCM") + antiLeakTag else "关"}${if (s.audioSilentWarning) " [警告：持续5秒无声]" else ""} | 抗丢包：$fecLabel$nackTag")
                 if (s.peerBatteryPct in 0..100) append(" | 显示端电量：${s.peerBatteryPct}%")
             }
         }
@@ -761,10 +907,82 @@ class OutHostActivity : Activity() {
         return if (out.isEmpty()) "未知" else out.joinToString(", ")
     }
 
+    private fun setHostPocketShield(on: Boolean) {
+        hostPocketOn = on
+        handler.removeCallbacks(unlockHostPocketTask)
+        handler.removeCallbacks(fadeHostHintTask)
+        hostPocketOverlay.visibility = if (on) View.VISIBLE else View.GONE
+        if (on) {
+            hostPocketHint.visibility = View.VISIBLE
+            handler.postDelayed(fadeHostHintTask, POCKET_HINT_FADE_MS)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (on) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { ctl ->
+                if (on) {
+                    ctl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    ctl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                } else {
+                    ctl.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (on) {
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            } else {
+                View.SYSTEM_UI_FLAG_VISIBLE
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (hostPocketOn) {
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                StreamOutService.recenterLive()
+                buzzOnce()
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_BACK) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (hostPocketOn) return
+        super.onBackPressed()
+    }
+
+    private fun buzzOnce() {
+        runCatching {
+            val v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Vibrator::class.java)
+            }
+            v?.vibrate(VibrationEffect.createOneShot(35L, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
+
     companion object {
         private const val REQ_P2P = 101
         private const val REQ_AUDIO = 102
         private const val REQ_PROJECTION = 103
         private const val REQ_NOTIFY = 104
+        private const val POCKET_UNLOCK_HOLD_MS = 1_500L
+        private const val POCKET_HINT_FADE_MS = 2_500L
     }
 }

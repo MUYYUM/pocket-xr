@@ -36,6 +36,31 @@ class StreamOutService : Service(), StreamOut.Listener {
     private var p2pLink: P2pLink? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var savedMusicVolume: Int? = null
+
+    private fun applyAntiLeakSpeakerVolume(enable: Boolean) {
+        if (!enable) {
+            restoreSpeakerVolume()
+            return
+        }
+        runCatching {
+            val am = getSystemService(android.media.AudioManager::class.java) ?: return
+            if (savedMusicVolume == null) {
+                savedMusicVolume = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            }
+            val minAudibleStep = 1.coerceAtMost(am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1))
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, minAudibleStep, 0)
+        }.onFailure { Log.w(TAG, "Anti-leak volume adjust skipped: ${it.message}") }
+    }
+
+    private fun restoreSpeakerVolume() {
+        val prev = savedMusicVolume ?: return
+        savedMusicVolume = null
+        runCatching {
+            val am = getSystemService(android.media.AudioManager::class.java) ?: return
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, prev, 0)
+        }.onFailure { Log.w(TAG, "Restore speaker volume skipped: ${it.message}") }
+    }
 
     private fun acquireLocks() {
         if (wifiLock == null) {
@@ -94,6 +119,10 @@ class StreamOutService : Service(), StreamOut.Listener {
                 val prefer10Bit = intent.getBooleanExtra(EXTRA_HEVC_10BIT, false)
                 val enableFec = intent.getBooleanExtra(EXTRA_FEC, true)
                 val wantAudio = intent.getBooleanExtra(EXTRA_AUDIO, false)
+                val audioAntiLeak = intent.getBooleanExtra(
+                    EXTRA_AUDIO_ANTI_LEAK,
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_AUDIO_ANTI_LEAK, true),
+                )
                 val resMode = StreamOut.ResolutionMode.fromKey(intent.getStringExtra(EXTRA_RES_MODE))
                 val qualityPreset = StreamOut.QualityPreset.fromKey(intent.getStringExtra(EXTRA_QUALITY))
                 val targetFps = intent.getIntExtra(EXTRA_FPS, 60).coerceIn(30, 120)
@@ -133,7 +162,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                     }.getOrNull()
                 }
 
-                startStreamInternal(host, preferHevc, prefer10Bit, resMode, qualityPreset, targetFps, enableFec, projection)
+                startStreamInternal(host, preferHevc, prefer10Bit, resMode, qualityPreset, targetFps, enableFec, projection, audioAntiLeak)
                 return START_NOT_STICKY
             }
         }
@@ -156,12 +185,18 @@ class StreamOutService : Service(), StreamOut.Listener {
         targetFps: Int,
         enableFec: Boolean,
         projection: MediaProjection?,
+        audioAntiLeak: Boolean = true,
     ) {
         streamOut?.close(finishSpace = false)
         activeInstance = this
         acquireLocks()
         probeCodecsAsync()
         val headTrack = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_HEAD_TRACKING, true)
+        if (projection != null && audioAntiLeak) {
+            applyAntiLeakSpeakerVolume(true)
+        } else {
+            restoreSpeakerVolume()
+        }
         _state.update {
             it.copy(
                 running = true,
@@ -169,6 +204,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                 p2pNeedsAudioConfirm = false,
                 resolutionMode = resMode,
                 headTrackingEnabled = headTrack,
+                audioAntiLeakEnabled = audioAntiLeak,
                 stats = StreamOut.Stats(connected = false, targetFps = targetFps, fecOn = enableFec, audioOn = projection != null),
             )
         }
@@ -189,6 +225,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             mediaProjection = projection,
             autoReconnect = true,
             initialHeadTracking = headTrack,
+            initialAudioAntiLeak = audioAntiLeak,
         ).also { it.listener = this }
         streamOut = out
         out.start()
@@ -222,7 +259,8 @@ class StreamOutService : Service(), StreamOut.Listener {
                         val res = StreamOut.ResolutionMode.fromKey(prefs.getString(KEY_RES_MODE, null))
                         val qual = StreamOut.QualityPreset.fromKey(prefs.getString(KEY_QUALITY, null))
                         val fps = prefs.getInt(KEY_FPS, 60)
-                        startStreamInternal(host, hevc, hevc10, res, qual, fps, fec, null)
+                        val antiLeak = prefs.getBoolean(KEY_AUDIO_ANTI_LEAK, true)
+                        startStreamInternal(host, hevc, hevc10, res, qual, fps, fec, null, antiLeak)
                     }
                 }
             }
@@ -246,6 +284,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         activeInstance = null
         p2pLink?.close()
         p2pLink = null
+        restoreSpeakerVolume()
         releaseLocks()
         _state.update {
             it.copy(
@@ -264,6 +303,7 @@ class StreamOutService : Service(), StreamOut.Listener {
 
     override fun onError(text: String) {
         appendLog("失败：$text")
+        restoreSpeakerVolume()
         _state.update { it.copy(running = false, stats = StreamOut.Stats(connected = false)) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -358,6 +398,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         val hevc10BitSupported: Boolean? = null,
         val resolutionMode: StreamOut.ResolutionMode = StreamOut.ResolutionMode.AUTO,
         val headTrackingEnabled: Boolean = true,
+        val audioAntiLeakEnabled: Boolean = true,
         val stats: StreamOut.Stats = StreamOut.Stats(connected = false),
         val logs: List<String> = listOf("状态：未连接"),
     )
@@ -379,6 +420,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         const val KEY_QUALITY = "quality_preset"
         const val KEY_FPS = "target_fps"
         const val KEY_HEAD_TRACKING = "host_head_tracking"
+        const val KEY_AUDIO_ANTI_LEAK = "audio_anti_leak"
 
         private const val ACTION_START = "com.hayeco.flipspaces.streamout.START"
         private const val ACTION_STOP = "com.hayeco.flipspaces.streamout.STOP"
@@ -389,6 +431,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         private const val EXTRA_HEVC_10BIT = "hevc_10bit"
         private const val EXTRA_FEC = "fec"
         private const val EXTRA_AUDIO = "audio"
+        private const val EXTRA_AUDIO_ANTI_LEAK = "audio_anti_leak"
         private const val EXTRA_RES_MODE = "res_mode"
         private const val EXTRA_QUALITY = "quality"
         private const val EXTRA_FPS = "fps"
@@ -418,6 +461,18 @@ class StreamOutService : Service(), StreamOut.Listener {
             activeInstance?.streamOut?.triggerRefreshIdr()
         }
 
+        fun setAudioAntiLeakLive(enabled: Boolean) {
+            _state.update { it.copy(audioAntiLeakEnabled = enabled) }
+            activeInstance?.apply {
+                streamOut?.setAudioAntiLeak(enabled)
+                if (_state.value.stats.audioOn) {
+                    applyAntiLeakSpeakerVolume(enabled)
+                } else if (!enabled) {
+                    restoreSpeakerVolume()
+                }
+            }
+        }
+
         fun probeCodecsAsync() {
             if (probeStarted) return
             probeStarted = true
@@ -441,6 +496,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             prefer10Bit: Boolean = false,
             projResultCode: Int = Activity.RESULT_CANCELED,
             projData: Intent? = null,
+            audioAntiLeak: Boolean = true,
         ) {
             val i = Intent(context, StreamOutService::class.java).apply {
                 action = ACTION_START
@@ -449,6 +505,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                 putExtra(EXTRA_HEVC_10BIT, prefer10Bit)
                 putExtra(EXTRA_FEC, enableFec)
                 putExtra(EXTRA_AUDIO, wantAudio)
+                putExtra(EXTRA_AUDIO_ANTI_LEAK, audioAntiLeak)
                 putExtra(EXTRA_RES_MODE, resMode.key)
                 putExtra(EXTRA_QUALITY, qualityPreset.key)
                 putExtra(EXTRA_FPS, fps)

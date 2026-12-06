@@ -353,6 +353,48 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         btnRow3.addView(consoleHeadTrackBtn, lpTri1)
         btnRow3.addView(consoleRefreshBtn, lpTri2)
 
+        val btnRow4 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, px(8), 0, 0)
+        }
+        val modeSpaceBtn = makeBtn("空间桌面", "#131C2B").apply {
+            setOnClickListener {
+                startActivity(
+                    Intent(this@InDisplayActivity, com.hayeco.flipspaces.TrackpadActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
+                finish()
+            }
+        }
+        val modePcBtn = makeBtn("电脑模式", "#131C2B").apply {
+            setOnClickListener {
+                startActivity(
+                    Intent(this@InDisplayActivity, com.hayeco.flipspaces.XrHomeActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
+                finish()
+            }
+        }
+        val modeHostBtn = makeBtn("切主机端", "#131C2B").apply {
+            setOnClickListener {
+                startActivity(
+                    Intent(this@InDisplayActivity, com.hayeco.flipspaces.streamout.OutHostActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+                finish()
+            }
+        }
+        val exitSpaceBtn = makeBtn("退出空间", "#3B1822").apply {
+            setOnClickListener {
+                com.hayeco.flipspaces.AppExit.closeSpaceOnly(this@InDisplayActivity, "display console")
+                finish()
+            }
+        }
+        btnRow4.addView(modeSpaceBtn, lpQuad0)
+        btnRow4.addView(modePcBtn, lpQuad1)
+        btnRow4.addView(modeHostBtn, lpQuad2)
+        btnRow4.addView(exitSpaceBtn, lpQuad3)
+
         card.addView(glassesStatusView)
         card.addView(liveStatsView)
         card.addView(hostsTitle)
@@ -360,6 +402,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         card.addView(btnRow1)
         card.addView(btnRow2)
         card.addView(btnRow3)
+        card.addView(btnRow4)
 
         val boxModeSwitch = Switch(this).apply {
             text = "GOOVIS D4 Lite / 单屏直投全屏模式（来流自动隐去控制台）"

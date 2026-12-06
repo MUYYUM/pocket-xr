@@ -1389,6 +1389,26 @@ class TrackpadActivity : Activity(), PadHost {
         )
     }
 
+    override fun openPcScreens() {
+        screen.closeDrawer()
+        startActivity(
+            Intent(this, XrHomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+    }
+
+    override fun exitSpaceOnly() {
+        screen.closeDrawer()
+        CoverTrackpad.leftByUser()
+        AppExit.closeSpaceOnly(this, "trackpad quick exit", stopStream = true)
+        screen.showToast("已退出空间桌面")
+        startActivity(
+            Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+        finish()
+    }
+
     override fun depth3dLevel(): Int {
         val store = com.hayeco.flipspaces.spatial.SpaceStore(this)
         return if (!store.depth3dOn) 0 else store.depthStrengthLevel
@@ -2259,7 +2279,8 @@ class TrackpadActivity : Activity(), PadHost {
      * screen at its lowest brightness and kept on, so the glasses keep their picture and stray touches do nothing.
      */
     override fun pocketMode() {
-        if (!SpaceSession.active) {
+        val streaming = com.hayeco.flipspaces.streamout.StreamOutService.state.value.running
+        if (!SpaceSession.active && !streaming) {
             screen.showToast(getString(R.string.pad_open_space_first))
             return
         }

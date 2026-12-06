@@ -942,4 +942,53 @@ class StreamLinkTest {
         assertEquals(1920 to 1080, StreamIn.effectiveAdvertiseSize(3840, 1080, multiWallActive = false, forceMono2d = true))
         assertTrue(StreamIn.shouldRenegotiateForTarget(3840, 1080, 3840, 1080, multiWallActive = false, forceMono2d = true))
     }
+
+    @Test
+    fun antiLeakAgcBoostsQuietSignalProtectsNoiseFloorAndPreventsClipping() {
+        fun makeSinePcm(amplitude: Int, samples: Int = 480): ByteArray {
+            val bytes = ByteArray(samples * 2)
+            for (i in 0 until samples) {
+                val s = kotlin.math.round(amplitude * kotlin.math.sin(2.0 * Math.PI * i / 48.0)).toInt().coerceIn(-32767, 32767)
+                bytes[i * 2] = (s and 0xFF).toByte()
+                bytes[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+            }
+            return bytes
+        }
+        fun peakOf(pcm: ByteArray): Int {
+            var peak = 0
+            for (i in 0 until (pcm.size and 1.inv()) step 2) {
+                val s = ((pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)).toShort().toInt()
+                val a = kotlin.math.abs(s)
+                if (a > peak) peak = a
+            }
+            return peak
+        }
+
+        // 1. Quiet step-1 speaker signal (amp=400) gains smooth envelope across 10ms frames without clipping
+        var gain = 1.0f
+        var lastPeak = 0
+        repeat(15) {
+            val quiet = makeSinePcm(400)
+            gain = AudioOut.applyAntiLeakGain(quiet, quiet.size, gain)
+            lastPeak = peakOf(quiet)
+            assertTrue("Output peak $lastPeak exceeded int16 safe bound", lastPeak <= 32767)
+        }
+        assertTrue("Expected boosted peak > 2000, got $lastPeak", lastPeak > 2000)
+        assertTrue("Expected gain > 1.5, got $gain", gain > 1.5f)
+
+        // 2. Tiny digital noise floor (amp=3) must stay completely untouched and decay gain back toward 1.0
+        val silent = makeSinePcm(3)
+        val before = silent.copyOf()
+        val decayedGain = AudioOut.applyAntiLeakGain(silent, silent.size, gain)
+        assertArrayEquals(before, silent)
+        assertTrue(peakOf(silent) <= 3)
+        assertTrue(decayedGain < gain)
+
+        // 3. Already-loud signal (amp=28000) stays near 1.0x gain and <= 32767 without int16 overflow
+        val loud = makeSinePcm(28000)
+        val loudGain = AudioOut.applyAntiLeakGain(loud, loud.size, 1.0f)
+        val loudPeak = peakOf(loud)
+        assertTrue("Expected loud gain <= 1.1, got $loudGain", loudGain <= 1.1f)
+        assertTrue("Expected loud peak <= 32767, got $loudPeak", loudPeak <= 32767)
+    }
 }
