@@ -880,9 +880,17 @@ class StreamLinkTest {
 
     @Test
     fun multiScreenWallLayoutMathAndCycle() {
-        assertEquals(WallLayoutMode.WALL_FLAT, WallLayoutMode.WALL_3D.next())
-        assertEquals(WallLayoutMode.SINGLE_FOCUS, WallLayoutMode.WALL_FLAT.next())
+        assertEquals(WallLayoutMode.SINGLE_FOCUS, WallLayoutMode.AUTO.next())
         assertEquals(WallLayoutMode.WALL_3D, WallLayoutMode.SINGLE_FOCUS.next())
+        assertEquals(WallLayoutMode.WALL_FLAT, WallLayoutMode.WALL_3D.next())
+        assertEquals(WallLayoutMode.AUTO, WallLayoutMode.WALL_FLAT.next())
+
+        // 2.5.0: 智能(AUTO)单机自动释放为全屏自由空间，>=2 台自动展开 3D 多屏墙
+        assertEquals(WallLayoutMode.SINGLE_FOCUS, WallLayoutMath.resolveEffectiveLayout(WallLayoutMode.AUTO, 0))
+        assertEquals(WallLayoutMode.SINGLE_FOCUS, WallLayoutMath.resolveEffectiveLayout(WallLayoutMode.AUTO, 1))
+        assertEquals(WallLayoutMode.WALL_3D, WallLayoutMath.resolveEffectiveLayout(WallLayoutMode.AUTO, 2))
+        assertEquals(WallLayoutMode.WALL_3D, WallLayoutMath.resolveEffectiveLayout(WallLayoutMode.AUTO, 4))
+        assertEquals(WallLayoutMode.WALL_FLAT, WallLayoutMath.resolveEffectiveLayout(WallLayoutMode.WALL_FLAT, 1))
 
         for (count in 1..4) {
             val arc = WallLayoutMath.arcPanels(count)
@@ -933,16 +941,23 @@ class StreamLinkTest {
         assertEquals(WallBackdropMode.CINEMA_DARK, WallBackdropMode.AR_TRANSPARENT.next())
         assertEquals(WallBackdropMode.AR_TRANSPARENT, WallBackdropMode.CINEMA_DARK.next())
 
-        // 2.2.0: 单屏聚焦防劈半 2D/3D 映射与强制 2D 重协商逻辑
+        // 2.2.0 / 2.5.0: 硬件安全的防劈半双目映射（绝不在 1920px 2D 画布强劈双视口，也绝不在 3840px 硬件 SBS 拉满单眼）
         assertEquals(WallOutputEyeMode.FORCE_3D_SBS, WallOutputEyeMode.AUTO.next())
         assertEquals(WallOutputEyeMode.FORCE_2D_MONO, WallOutputEyeMode.FORCE_3D_SBS.next())
         assertEquals(WallOutputEyeMode.AUTO, WallOutputEyeMode.FORCE_2D_MONO.next())
         assertTrue(WallLayoutMath.resolveSbsOutput(3840, 1080, WallOutputEyeMode.AUTO))
+        assertTrue(WallLayoutMath.resolveSbsOutput(3840, 1080, WallOutputEyeMode.FORCE_2D_MONO))
+        assertTrue(WallLayoutMath.resolveSbsOutput(3840, 1080, WallOutputEyeMode.FORCE_3D_SBS))
         assertFalse(WallLayoutMath.resolveSbsOutput(1920, 1080, WallOutputEyeMode.AUTO))
-        assertTrue(WallLayoutMath.resolveSbsOutput(1920, 1080, WallOutputEyeMode.FORCE_3D_SBS))
-        assertFalse(WallLayoutMath.resolveSbsOutput(3840, 1080, WallOutputEyeMode.FORCE_2D_MONO))
+        assertFalse(WallLayoutMath.resolveSbsOutput(1920, 1080, WallOutputEyeMode.FORCE_3D_SBS))
+        assertFalse(WallLayoutMath.resolveSbsOutput(1920, 1080, WallOutputEyeMode.FORCE_2D_MONO))
         assertEquals(1920 to 1080, StreamIn.effectiveAdvertiseSize(3840, 1080, multiWallActive = false, forceMono2d = true))
         assertTrue(StreamIn.shouldRenegotiateForTarget(3840, 1080, 3840, 1080, multiWallActive = false, forceMono2d = true))
+        // 2.5.0: GOOVIS wm override 下 EGL 画布以真实 Surface 尺寸为准，不盲目写 3840 导致画面被腰斩
+        assertEquals(1920 to 1080, InDisplayActivity.resolveOutputSurfaceSize(3840, 1080, 1920, 1080))
+        assertEquals(3840 to 1080, InDisplayActivity.resolveOutputSurfaceSize(3840, 1080, 3840, 1080))
+        assertEquals(3840 to 1080, InDisplayActivity.resolveOutputSurfaceSize(3840, 1080, 0, 0))
+        assertEquals(1920 to 1080, InDisplayActivity.resolveOutputSurfaceSize(0, 0, 0, 0))
     }
 
     @Test

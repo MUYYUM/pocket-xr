@@ -41,7 +41,9 @@ class VitureGen1Link private constructor(
     private var counter = 0
     private var variant = VitureGen1Protocol.Variant.WEBXR
     private var lastStartMs = 0L
+    private var lastImuPacketMs = SystemClock.elapsedRealtime()
     private var starts = 0
+    private var stallResends = 0
 
     override val label: String =
         "USB HID interfaces ${mcu.id} and ${imu.id} of the ${VitureImuLink.glassesName(device)} (experimental first generation VITURE reader)"
@@ -72,13 +74,25 @@ class VitureGen1Link private constructor(
         // Answers on the MCU interface are read so they do not pile up; they are not needed.
         mcuIn?.let { connection.bulkTransfer(it, mcuBuf, mcuBuf.size, 1) }
         val n = connection.bulkTransfer(input, buf, buf.size, timeoutMs)
+        val now = SystemClock.elapsedRealtime()
         if (n < 0) {
             if (!(attached() && runCatching { manager.hasPermission(device) }.getOrDefault(false))) return -1
         } else if (n > 0) {
-            framer.append(buf, n, System.nanoTime(), out)
+            if (framer.append(buf, n, System.nanoTime(), out)) {
+                lastImuPacketMs = now
+                stallResends = 0
+            }
         }
-        if (framer.counts.imu == 0L && SystemClock.elapsedRealtime() - lastStartMs > RESEND_MS) {
+        if (framer.counts.imu == 0L && now - lastStartMs > RESEND_MS) {
             variant = variant.other()
+            start()
+        } else if (framer.counts.imu > 0L && now - lastImuPacketMs > STALL_RESEND_MS && now - lastStartMs > STALL_RESEND_MS) {
+            if (stallResends >= MAX_STALL_RESENDS) {
+                android.util.Log.w(TAG, "head tracking: VITURE Gen1 IMU stalled after $stallResends resends; reopening USB HID")
+                return -1
+            }
+            stallResends++
+            android.util.Log.w(TAG, "head tracking: VITURE Gen1 IMU stalled; resending start (#$stallResends)")
             start()
         }
         return maxOf(n, 0)
@@ -109,6 +123,8 @@ class VitureGen1Link private constructor(
 
         /** How long a start waits for motion before the other way of building it is sent. */
         private const val RESEND_MS = 3_000L
+        private const val STALL_RESEND_MS = 2_000L
+        private const val MAX_STALL_RESENDS = 3
 
         fun endpoint(intf: UsbInterface, dir: Int): UsbEndpoint? = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
             .firstOrNull { it.direction == dir && it.type == UsbConstants.USB_ENDPOINT_XFER_INT }

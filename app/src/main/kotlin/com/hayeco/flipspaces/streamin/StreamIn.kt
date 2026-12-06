@@ -340,6 +340,21 @@ class StreamIn(
         }
     }
 
+    /** 更新期望的显示端物理/画布分辨率（不中断多屏墙渲染）。 */
+    fun updateTargetSize(width: Int, height: Int) {
+        if (width > 0 && height > 0) {
+            targetWidth = width
+            targetHeight = height
+        }
+    }
+
+    /** 确保恢复前景时重新挂载 WirelessImu 转发回调。 */
+    fun ensureImuForwardActive() {
+        if (!closed) {
+            WirelessImu.forward = { reports -> sendImu(reports) }
+        }
+    }
+
     /** Force hosts to negotiate 2D (1920x1080) or follow display physical mode. */
     fun setForceMono2d(mono: Boolean) {
         if (forceMono2d == mono) return
@@ -1186,8 +1201,9 @@ class StreamIn(
         // Multi-screen curved/tiled wall runs 0-RTT local 3DoF on the glasses; when head tracking is disabled (0DoF), stop forwarding IMU.
         if (multiWallActive || !headTrackingEnabled) return
         val sock = socket ?: return
-        val addr = peer ?: return
-        val port = peerPort
+        val activeSlot = activeHostIp?.let { hosts[it] }
+        val addr = activeSlot?.udpAddr ?: peer ?: return
+        val port = activeSlot?.udpPort ?: peerPort
         val baseNs = System.nanoTime()
         for ((idx, r) in reports.withIndex()) {
             if (r.type != ImuReportType.IMU) continue

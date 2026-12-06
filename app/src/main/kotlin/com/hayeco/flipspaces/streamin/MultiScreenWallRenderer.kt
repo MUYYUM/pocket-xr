@@ -40,15 +40,17 @@ import kotlin.math.sin
  * Multi-host presentation modes on GOOVIS D4 Lite / glasses display.
  */
 enum class WallLayoutMode(val label: String, val badge: String) {
+    AUTO("智能(单机空间/多机墙)", "智能空间"),
+    SINGLE_FOCUS("单机自由空间", "自由空间"),
     WALL_3D("3D 弧形多屏", "3D弧形"),
     WALL_FLAT("多屏平铺", "平铺墙"),
-    SINGLE_FOCUS("单屏聚焦", "单屏"),
     ;
 
     fun next(): WallLayoutMode = when (this) {
-        WALL_3D -> WALL_FLAT
-        WALL_FLAT -> SINGLE_FOCUS
+        AUTO -> SINGLE_FOCUS
         SINGLE_FOCUS -> WALL_3D
+        WALL_3D -> WALL_FLAT
+        WALL_FLAT -> AUTO
     }
 }
 
@@ -140,11 +142,15 @@ object WallLayoutMath {
         WallScalePreset.CINEMA -> 57f
     }
 
-    fun resolveSbsOutput(outWidth: Int, outHeight: Int, eyeMode: WallOutputEyeMode): Boolean = when (eyeMode) {
-        WallOutputEyeMode.AUTO -> outWidth >= 3000 && outWidth > outHeight * 2
-        WallOutputEyeMode.FORCE_3D_SBS -> true
-        WallOutputEyeMode.FORCE_2D_MONO -> false
-    }
+    fun resolveEffectiveLayout(selected: WallLayoutMode, hostCount: Int): WallLayoutMode =
+        if (selected == WallLayoutMode.AUTO) {
+            if (hostCount <= 1) WallLayoutMode.SINGLE_FOCUS else WallLayoutMode.WALL_3D
+        } else {
+            selected
+        }
+
+    fun resolveSbsOutput(outWidth: Int, outHeight: Int, @Suppress("UNUSED_PARAMETER") eyeMode: WallOutputEyeMode): Boolean =
+        outWidth >= 3000 && outWidth > outHeight * 2
 
     /** Maps a relative head rotation quaternion into normalized (0..1, 0..1) air-mouse screen coordinates. */
     fun headPoseToCursor(relPose: Quat, fovXDeg: Float = 24f, fovYDeg: Float = 15f): Pair<Float, Float> {
@@ -313,7 +319,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     @Volatile private var orderedIps: List<String> = emptyList()
     @Volatile private var activeIp: String? = null
     @Volatile private var hostBadges: Map<String, String> = emptyMap()
-    @Volatile private var mode: WallLayoutMode = WallLayoutMode.WALL_3D
+    @Volatile private var mode: WallLayoutMode = WallLayoutMode.AUTO
     @Volatile private var scalePreset: WallScalePreset = WallScalePreset.STANDARD
     @Volatile private var backdropMode: WallBackdropMode = WallBackdropMode.AR_TRANSPARENT
     @Volatile private var outputEyeMode: WallOutputEyeMode = WallOutputEyeMode.AUTO
@@ -371,8 +377,8 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     }
 
     fun setHeadTrackingEnabled(enabled: Boolean) {
-        headTrackingEnabled = enabled
-        if (!enabled) {
+        if (headTrackingEnabled != enabled) {
+            headTrackingEnabled = enabled
             anchorInit = false
         }
     }
@@ -645,7 +651,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         val eyeH = outHeight
         val eyeAspect = eyeW.toFloat() / eyeH.coerceAtLeast(1)
 
-        val curLayout = mode
+        val curLayout = WallLayoutMath.resolveEffectiveLayout(mode, visibleSlots.size)
         if (curLayout == WallLayoutMode.WALL_3D) {
             val relPose = if (!headTrackingEnabled) {
                 Quat.IDENTITY
@@ -668,7 +674,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
 
             for (eyeIdx in 0 until eyeCount) {
                 GLES30.glViewport(eyeIdx * eyeW, 0, eyeW, eyeH)
-                val eyeShiftX = if (!sbsOutput) 0f else if (eyeIdx == 0) -0.0315f else 0.0315f
+                val eyeShiftX = if (!sbsOutput || outputEyeMode == WallOutputEyeMode.FORCE_2D_MONO) 0f else if (eyeIdx == 0) -0.0315f else 0.0315f
                 val viewProj = proj * Mat4.translation(Vec3(-eyeShiftX, 0f, 0f)) * headView
 
                 GLES30.glUseProgram(program)
@@ -747,8 +753,19 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
 
     private fun drawQuad(slot: HostSlotTex, mvp: Mat4, eyeIdx: Int, isActive: Boolean, borderless: Boolean = false) {
         val isSbsSource = slot.srcWidth >= 3000 || (slot.srcHeight > 0 && slot.srcWidth.toFloat() / slot.srcHeight > 2.4f)
-        val uMin = if (!isSbsSource) 0f else if (eyeIdx == 0) 0f else 0.5f
-        val uMax = if (!isSbsSource) 1f else if (eyeIdx == 0) 0.5f else 1.0f
+        val forceFlat2d = outputEyeMode == WallOutputEyeMode.FORCE_2D_MONO
+        val uMin = when {
+            !isSbsSource -> 0f
+            forceFlat2d -> 0f
+            eyeIdx == 0 -> 0f
+            else -> 0.5f
+        }
+        val uMax = when {
+            !isSbsSource -> 1f
+            forceFlat2d -> 0.5f
+            eyeIdx == 0 -> 0.5f
+            else -> 1.0f
+        }
 
         GLES30.glUniformMatrix4fv(uMvpLoc, 1, false, mvp.m, 0)
         GLES30.glUniformMatrix4fv(uTexMatLoc, 1, false, slot.texMatrix, 0)

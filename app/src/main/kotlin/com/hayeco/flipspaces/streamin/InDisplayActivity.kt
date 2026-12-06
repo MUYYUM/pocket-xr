@@ -102,20 +102,27 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     @Volatile private var activeGlassesH: Int = 0
     private var previewSurface: Surface? = null
     private var fullScreenSurface: Surface? = null
+    private var fullScreenSurfaceW: Int = 0
+    private var fullScreenSurfaceH: Int = 0
     private var boxModeEnabled: Boolean = false
     private var defaultBoxDevice: Boolean = false
     private var currentModeNote: String = ""
     private var isExternalDisplayActive: Boolean = false
     private var lastMismatchShown: String? = null
-    private var lastMismatchSyncKey: String? = null
+    private var lastMismatchSyncMs: Long = 0L
     private var forcedScaleWarning: String? = null
     private var lastForcedWarnLogged: String? = null
+    private var attemptedShizukuSizeReset: Boolean = false
+    private var lastPolledPhysW: Int = 0
+    private var lastPolledPhysH: Int = 0
+    private var lastPolledLogicalW: Int = 0
     private var boxFullscreenActive: Boolean = false
     private var forceShowConsole: Boolean = false
     private var hasVideoFrame: Boolean = false
     private var boxHudVisible: Boolean = false
     private var currentHosts: List<StreamIn.HostInfo> = emptyList()
-    private var wallLayoutMode: WallLayoutMode = WallLayoutMode.WALL_3D
+    private var wallLayoutMode: WallLayoutMode = WallLayoutMode.AUTO
+    private var lastEffectiveLayout: WallLayoutMode = WallLayoutMode.SINGLE_FOCUS
     private var wallScalePreset: WallScalePreset = WallScalePreset.STANDARD
     private var wallBackdropMode: WallBackdropMode = WallBackdropMode.AR_TRANSPARENT
     private var wallOutputEyeMode: WallOutputEyeMode = WallOutputEyeMode.AUTO
@@ -210,6 +217,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }
     }
 
+    private val displayPollTask: Runnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            checkSilentDisplayModeChange()
+            mainHandler.postDelayed(this, DISPLAY_POLL_MS)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -239,18 +254,24 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         } else {
             defaultBox
         }
+        if (streamPrefs.getInt(KEY_LAYOUT_SCHEMA_VER, 1) < CURRENT_LAYOUT_SCHEMA_VER) {
+            streamPrefs.edit()
+                .putString(KEY_WALL_LAYOUT, WallLayoutMode.AUTO.name)
+                .putString(KEY_OUTPUT_EYE_MODE, WallOutputEyeMode.AUTO.name)
+                .putInt(KEY_LAYOUT_SCHEMA_VER, CURRENT_LAYOUT_SCHEMA_VER)
+                .apply()
+        }
         wallLayoutMode = runCatching {
-            WallLayoutMode.valueOf(streamPrefs.getString(KEY_WALL_LAYOUT, WallLayoutMode.WALL_3D.name) ?: WallLayoutMode.WALL_3D.name)
-        }.getOrDefault(WallLayoutMode.WALL_3D)
+            WallLayoutMode.valueOf(streamPrefs.getString(KEY_WALL_LAYOUT, WallLayoutMode.AUTO.name) ?: WallLayoutMode.AUTO.name)
+        }.getOrDefault(WallLayoutMode.AUTO)
         wallScalePreset = runCatching {
             WallScalePreset.valueOf(streamPrefs.getString(KEY_WALL_SCALE, WallScalePreset.STANDARD.name) ?: WallScalePreset.STANDARD.name)
         }.getOrDefault(WallScalePreset.STANDARD)
         wallBackdropMode = runCatching {
             WallBackdropMode.valueOf(streamPrefs.getString(KEY_WALL_BACKDROP, WallBackdropMode.AR_TRANSPARENT.name) ?: WallBackdropMode.AR_TRANSPARENT.name)
         }.getOrDefault(WallBackdropMode.AR_TRANSPARENT)
-        wallOutputEyeMode = runCatching {
-            WallOutputEyeMode.valueOf(streamPrefs.getString(KEY_OUTPUT_EYE_MODE, WallOutputEyeMode.AUTO.name) ?: WallOutputEyeMode.AUTO.name)
-        }.getOrDefault(WallOutputEyeMode.AUTO)
+        // Cold start always auto-detects the glasses' physical 2D/3D mode so stale FORCE_2D_MONO never clips half an eye.
+        wallOutputEyeMode = WallOutputEyeMode.AUTO
         headTrackingEnabled = streamPrefs.getBoolean(KEY_HEAD_TRACKING, true)
         displayCursorMode = runCatching {
             DisplayCursorMode.valueOf(streamPrefs.getString(KEY_CURSOR_MODE, DisplayCursorMode.OFF.name) ?: DisplayCursorMode.OFF.name)
@@ -272,10 +293,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 }
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                     fullScreenSurface = holder.surface
+                    fullScreenSurfaceW = width
+                    fullScreenSurfaceH = height
                     updateActiveOutputSurface()
                 }
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
                     fullScreenSurface = null
+                    fullScreenSurfaceW = 0
+                    fullScreenSurfaceH = 0
                     updateActiveOutputSurface()
                 }
             })
@@ -298,7 +323,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                             touchMoved = false
                         }
                         MotionEvent.ACTION_MOVE -> {
-                            val eyeW = (width / if (WallLayoutMath.resolveSbsOutput(activeGlassesW, activeGlassesH, wallOutputEyeMode)) 2f else 1f).coerceAtLeast(320f)
+                            val eyeW = (width / if (WallLayoutMath.resolveSbsOutput(width, height, wallOutputEyeMode)) 2f else 1f).coerceAtLeast(320f)
                             val hPx = height.toFloat().coerceAtLeast(240f)
                             val dx = (ev.x - touchLastX) / eyeW
                             val dy = (ev.y - touchLastY) / hPx
@@ -843,6 +868,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             deviceName = devLabel,
             batteryProvider = { readBatteryPct() },
         ).also {
+            it.setForceMono2d(false)
+            it.setHeadTrackingEnabled(headTrackingEnabled)
             it.listener = this
             it.start()
         }
@@ -857,6 +884,20 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         displayManager.registerDisplayListener(displayListener, mainHandler)
         refreshDisplayTarget()
         handleIntentExtras(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        HeadTracker.kick("display resumed")
+        session?.ensureImuForwardActive()
+        refreshDisplayTarget()
+        mainHandler.removeCallbacks(displayPollTask)
+        mainHandler.postDelayed(displayPollTask, DISPLAY_POLL_MS)
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(displayPollTask)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -904,6 +945,50 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         return 1920 to 1080
     }
 
+    private fun effectiveWallLayout(): WallLayoutMode =
+        WallLayoutMath.resolveEffectiveLayout(wallLayoutMode, currentHosts.size)
+
+    private fun isMultiWallEffective(): Boolean =
+        effectiveWallLayout() != WallLayoutMode.SINGLE_FOCUS
+
+    private fun checkSilentDisplayModeChange() {
+        val ext = displayMonitor.snapshot()
+            .filter(DisplaySelector::isEligible)
+            .maxByOrNull { it.widthPx.toLong() * it.heightPx }
+        val physW: Int
+        val physH: Int
+        val logicalW: Int
+        if (ext != null) {
+            physW = ext.widthPx
+            physH = ext.heightPx
+            logicalW = ext.widthPx
+        } else if (boxModeEnabled) {
+            val m = displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.mode
+            physW = m?.physicalWidth?.takeIf { it > 0 } ?: 1920
+            physH = m?.physicalHeight?.takeIf { it > 0 } ?: 1080
+            logicalW = logicalDisplayWidth()
+        } else {
+            return
+        }
+        if (physW == lastPolledPhysW && physH == lastPolledPhysH && logicalW == lastPolledLogicalW) return
+        val prevPhysW = lastPolledPhysW
+        lastPolledPhysW = physW
+        lastPolledPhysH = physH
+        lastPolledLogicalW = logicalW
+        if (prevPhysW > 0 && (prevPhysW >= 3000) != (physW >= 3000)) {
+            wallOutputEyeMode = WallOutputEyeMode.AUTO
+            if (::hudEyeModeBtn.isInitialized) hudEyeModeBtn.text = "2D/3D：${wallOutputEyeMode.label}"
+            if (::consoleEyeModeBtn.isInitialized) consoleEyeModeBtn.text = "2D/3D：${wallOutputEyeMode.label}"
+            wallRenderer?.setOutputEyeMode(WallOutputEyeMode.AUTO)
+            session?.setForceMono2d(false)
+            HeadTracker.kick("display mode switched ${prevPhysW}->${physW}")
+            val msg = if (physW >= 3000) "已自动识别眼镜切换为 3D (${physW}×${physH})" else "已自动识别眼镜切换为 2D (${physW}×${physH})"
+            showBoxBanner(msg)
+            appendLog(msg)
+        }
+        refreshDisplayTarget()
+    }
+
     private fun renderHostChips(hosts: List<StreamIn.HostInfo>) {
         currentHosts = hosts
         if (!::hostsContainer.isInitialized) return
@@ -911,7 +996,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         fun px(v: Int) = (v * dp).toInt()
 
         hostsContainer.removeAllViews()
-        val multiWallOn = wallLayoutMode != WallLayoutMode.SINGLE_FOCUS
+        val multiWallOn = isMultiWallEffective()
         if (hosts.isEmpty()) {
             hostsContainer.addView(
                 TextView(this).apply {
@@ -1145,7 +1230,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (wallLayoutMode != WallLayoutMode.SINGLE_FOCUS) {
+                        if (isMultiWallEffective()) {
                             cycleWallScalePreset(getSharedPreferences(PREFS_NAME, MODE_PRIVATE))
                         } else {
                             setBoxHudVisible(true)
@@ -1175,7 +1260,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val isMouse = event.isFromSource(InputDevice.SOURCE_MOUSE) && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
         if (isMouse && boxFullscreenActive && hasVideoFrame) {
             physicalMouseSeen = true
-            val eyeW = (fullScreenSurfaceView.width / if (WallLayoutMath.resolveSbsOutput(activeGlassesW, activeGlassesH, wallOutputEyeMode)) 2f else 1f).coerceAtLeast(320f)
+            val eyeW = (fullScreenSurfaceView.width / if (WallLayoutMath.resolveSbsOutput(fullScreenSurfaceView.width, fullScreenSurfaceView.height, wallOutputEyeMode)) 2f else 1f).coerceAtLeast(320f)
             val hPx = fullScreenSurfaceView.height.toFloat().coerceAtLeast(240f)
             cursorX = ((event.x % eyeW) / eyeW).coerceIn(0.01f, 0.99f)
             cursorY = (event.y / hPx).coerceIn(0.01f, 0.99f)
@@ -1237,15 +1322,34 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 val w = mode?.physicalWidth?.takeIf { it > 0 } ?: 1920
                 val h = mode?.physicalHeight?.takeIf { it > 0 } ?: 1080
                 val logicalW = logicalDisplayWidth()
+                lastPolledPhysW = w
+                lastPolledPhysH = h
+                lastPolledLogicalW = logicalW
+                if (w >= 3840 && logicalW in 1 until w && !attemptedShizukuSizeReset) {
+                    attemptedShizukuSizeReset = true
+                    Thread({
+                        runCatching {
+                            if (com.hayeco.flipspaces.platform.ShizukuBridge.status(applicationContext) == com.hayeco.flipspaces.core.ShizukuStatus.READY) {
+                                val res = com.hayeco.flipspaces.platform.ShizukuBridge.shell(listOf("wm", "size", "reset"), timeoutSeconds = 5)
+                                if (res.exitCode == 0) {
+                                    mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 400L)
+                                }
+                            }
+                        }
+                    }, "shizuku-wm-reset").apply { isDaemon = true; start() }
+                }
                 uiTwinWrap.setTwinMode(w >= 3840 && logicalW >= 3840)
                 forcedScaleWarning = box3dScaleForcedWarning(w, logicalW)
                 boxFullscreenActive = true
                 activeGlassesDisplayId = Display.DEFAULT_DISPLAY
                 activeGlassesW = w
                 activeGlassesH = h
+                val effSurfaceW = if (fullScreenSurfaceW > 0) fullScreenSurfaceW else if (w >= 3840 && logicalW in 1 until w) logicalW else w
+                val effSurfaceH = if (fullScreenSurfaceH > 0) fullScreenSurfaceH else h
+                val (syncW, syncH) = resolveOutputSurfaceSize(w, h, effSurfaceW, effSurfaceH)
                 fullScreenSurfaceView.visibility = View.VISIBLE
                 previewHolderView.visibility = View.GONE
-                val modeNote = if (w >= 3840) "3D SBS ($w×$h)" else "2D ($w×$h)"
+                val modeNote = if (syncW >= 3840) "3D SBS ($syncW×$syncH)" else if (w >= 3840) "2D 窗口 ($syncW×$syncH / 物理 $w×$h)" else "2D ($syncW×$syncH)"
                 currentModeNote = modeNote
                 isExternalDisplayActive = false
                 previewHintView.text = "GOOVIS D4 Lite / 单屏直投模式 [$modeNote]：来流后自动全屏，按方向键/菜单呼出控制栏"
@@ -1258,8 +1362,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     }
                 }
                 applyFullscreenUiVisibility()
+                session?.updateTargetSize(syncW, syncH)
                 updateActiveOutputSurface()
-                session?.requestResolutionSync(w, h)
+                session?.requestResolutionSync(syncW, syncH)
                 return
             }
 
@@ -1286,6 +1391,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         fullScreenSurfaceView.visibility = View.GONE
         val w = glasses.widthPx
         val h = glasses.heightPx
+        lastPolledPhysW = w
+        lastPolledPhysH = h
+        lastPolledLogicalW = w
         val prevW = activeGlassesW
         val prevH = activeGlassesH
         val modeNote = if (w >= 3840) "3D SBS ($w×$h)" else "2D 平屏 ($w×$h)"
@@ -1297,6 +1405,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         applyFullscreenUiVisibility()
 
         if (presentation != null && activeGlassesDisplayId == glasses.id && prevW == w && prevH == h) {
+            session?.updateTargetSize(w, h)
             updateActiveOutputSurface()
             return
         }
@@ -1313,6 +1422,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 appendLog("打开外接屏 Presentation 失败：${it.message}")
                 presentation = null
             }
+        session?.updateTargetSize(w, h)
         updateActiveOutputSurface()
         session?.requestResolutionSync(w, h)
         if (!autoOpenedApplied && intent?.getBooleanExtra("autoFromPlug", false) == true) {
@@ -1358,26 +1468,37 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val label = "布局：${wallLayoutMode.label}"
         if (::hudLayoutBtn.isInitialized) hudLayoutBtn.text = label
         if (::consoleLayoutBtn.isInitialized) consoleLayoutBtn.text = label
+        val eff = effectiveWallLayout()
         if (::hudTitleView.isInitialized && currentHosts.isEmpty()) {
-            hudTitleView.text = "GOOVIS D4 Lite · ${wallLayoutMode.label}（方向键选焦点 / 切换多屏布局）"
+            hudTitleView.text = "GOOVIS D4 Lite · ${wallLayoutMode.label}（${eff.label}）"
         }
         renderHostChips(currentHosts)
         updateActiveOutputSurface()
-        showBoxBanner("已切换显示布局：${wallLayoutMode.label}")
-        appendLog("已切换显示布局：${wallLayoutMode.label}")
+        val tip = if (wallLayoutMode == WallLayoutMode.AUTO) {
+            "已切回智能布局：当前自动使用「${eff.label}」"
+        } else {
+            "已切换显示布局：${wallLayoutMode.label}"
+        }
+        showBoxBanner(tip)
+        appendLog(tip)
     }
 
     private fun cycleOutputEyeMode(prefs: android.content.SharedPreferences) {
         wallOutputEyeMode = wallOutputEyeMode.next()
-        prefs.edit().putString(KEY_OUTPUT_EYE_MODE, wallOutputEyeMode.name).apply()
+        prefs.edit().putString(KEY_OUTPUT_EYE_MODE, WallOutputEyeMode.AUTO.name).apply()
         val label = "2D/3D：${wallOutputEyeMode.label}"
         if (::hudEyeModeBtn.isInitialized) hudEyeModeBtn.text = label
         if (::consoleEyeModeBtn.isInitialized) consoleEyeModeBtn.text = label
         wallRenderer?.setOutputEyeMode(wallOutputEyeMode)
         session?.setForceMono2d(wallOutputEyeMode == WallOutputEyeMode.FORCE_2D_MONO)
         updateActiveOutputSurface()
-        showBoxBanner("2D/3D 输出模式：${wallOutputEyeMode.label}")
-        appendLog("2D/3D 输出模式：${wallOutputEyeMode.label}")
+        val detail = when (wallOutputEyeMode) {
+            WallOutputEyeMode.AUTO -> "自动匹配硬件 (${if (activeGlassesW >= 3000) "3D 双目" else "2D 平屏"})"
+            WallOutputEyeMode.FORCE_3D_SBS -> "3D 双目立体"
+            WallOutputEyeMode.FORCE_2D_MONO -> "2D 平面（双目同步不分裂）"
+        }
+        showBoxBanner("2D/3D 输出模式：$detail")
+        appendLog("2D/3D 输出模式：$detail")
     }
 
     private fun toggleHeadTracking(prefs: android.content.SharedPreferences) {
@@ -1481,12 +1602,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val outH: Int
         if (pres != null && pres.surface?.isValid == true) {
             outSurface = pres.surface
-            outW = if (activeGlassesW > 0) activeGlassesW else 3840
-            outH = if (activeGlassesH > 0) activeGlassesH else 1080
+            val sz = resolveOutputSurfaceSize(activeGlassesW, activeGlassesH, pres.surfaceW, pres.surfaceH)
+            outW = sz.first
+            outH = sz.second
         } else if (boxFullscreenActive && fullScreenSurface?.isValid == true) {
             outSurface = fullScreenSurface
-            outW = activeGlassesW.coerceAtLeast(fullScreenSurfaceView.width).takeIf { it > 0 } ?: 1920
-            outH = activeGlassesH.coerceAtLeast(fullScreenSurfaceView.height).takeIf { it > 0 } ?: 1080
+            val sz = resolveOutputSurfaceSize(activeGlassesW, activeGlassesH, fullScreenSurfaceW, fullScreenSurfaceH)
+            outW = sz.first
+            outH = sz.second
         } else {
             val prev = previewSurface
             if (prev != null && prev.isValid) {
@@ -1500,7 +1623,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
         }
 
-        val isMultiWall = wallLayoutMode != WallLayoutMode.SINGLE_FOCUS
+        val effLayout = effectiveWallLayout()
+        lastEffectiveLayout = effLayout
+        val isMultiWall = effLayout != WallLayoutMode.SINGLE_FOCUS
+        s.updateTargetSize(outW, outH)
         if (wallAttachedSurface == null) {
             s.setOutputSurface(null, outW, outH)
         }
@@ -1648,6 +1774,19 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     override fun onHostsChanged(hosts: List<StreamIn.HostInfo>) {
         runOnUiThread {
             renderHostChips(hosts)
+            val nextEff = effectiveWallLayout()
+            if (nextEff != lastEffectiveLayout) {
+                updateActiveOutputSurface()
+                if (wallLayoutMode == WallLayoutMode.AUTO) {
+                    val note = if (nextEff == WallLayoutMode.SINGLE_FOCUS) {
+                        "单台主机连接，已恢复全屏自由空间桌面"
+                    } else {
+                        "已接入 ${hosts.size} 台设备，自动展开 3D 多屏墙"
+                    }
+                    showBoxBanner(note)
+                    appendLog(note)
+                }
+            }
             if (hosts.isEmpty()) {
                 hasVideoFrame = false
                 applyFullscreenUiVisibility()
@@ -1667,13 +1806,17 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             } else {
                 glassesStatusView.text = "显示模式：未连接外接屏（IMU：$ht）"
             }
+            val effLayout = effectiveWallLayout()
+            val multiWallNow = effLayout != WallLayoutMode.SINGLE_FOCUS
+            val targetW = (wallAttachedW.takeIf { it > 0 } ?: activeGlassesW).takeIf { it > 0 } ?: 1920
+            val targetH = (wallAttachedH.takeIf { it > 0 } ?: activeGlassesH).takeIf { it > 0 } ?: 1080
             val imuMode = if (stats.poseDirect) "POSE直传" else "IMU"
             val audioMode = if (stats.audioOn) stats.audioCodec.uppercase() else "OFF"
             val depthTag = if (stats.bitDepth == 10) " 10bit" else ""
             val nackTag = if (stats.nackSent > 0) " | NACK ${stats.nackSent}" else ""
             val hostsTag = if (stats.hostCount > 1) " [${stats.hostCount}台接入]" else ""
-            val mismatch = if (stats.linked && wallLayoutMode == WallLayoutMode.SINGLE_FOCUS && wallOutputEyeMode == WallOutputEyeMode.AUTO) {
-                mismatchHint(stats.width, activeGlassesW)
+            val mismatch = if (stats.linked && !multiWallNow && wallOutputEyeMode == WallOutputEyeMode.AUTO) {
+                mismatchHint(stats.width, targetW)
             } else {
                 null
             }
@@ -1681,25 +1824,34 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             lastActiveStreamW = newStreamW
             if (!stats.linked) {
                 lastMismatchShown = null
-                lastMismatchSyncKey = null
-            } else if (mismatch != null) {
-                if (mismatch != lastMismatchShown) {
+                lastMismatchSyncMs = 0L
+            } else {
+                if (mismatch != null && mismatch != lastMismatchShown) {
                     lastMismatchShown = mismatch
                     appendLog(mismatch)
+                } else if (mismatch == null) {
+                    lastMismatchShown = null
                 }
-                if (wallAttachedSurface == null && stats.width in 1..2560 && activeGlassesW >= 3840) {
-                    val syncKey = "${stats.peerName}:${stats.width}x${stats.height}->${activeGlassesW}x${activeGlassesH}"
-                    if (syncKey != lastMismatchSyncKey) {
-                        lastMismatchSyncKey = syncKey
-                        session?.requestResolutionSync(activeGlassesW, activeGlassesH)
+                if (StreamIn.shouldRenegotiateForTarget(
+                        stats.width,
+                        stats.height,
+                        targetW,
+                        targetH,
+                        multiWallNow,
+                        wallOutputEyeMode == WallOutputEyeMode.FORCE_2D_MONO,
+                    )
+                ) {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastMismatchSyncMs >= 3_000L) {
+                        lastMismatchSyncMs = nowMs
+                        session?.requestResolutionSync(targetW, targetH)
                     }
                 }
-            } else {
-                lastMismatchShown = null
             }
+            val layoutTag = if (wallLayoutMode == WallLayoutMode.AUTO) "智能·${effLayout.badge}" else wallLayoutMode.badge
             val trackLabel = if (headTrackingEnabled) "3DoF悬停" else "0DoF跟随"
             liveStatsView.text = if (stats.linked) {
-                val base = "已连接 ${stats.peerName}$hostsTag · ${wallLayoutMode.badge}($trackLabel) | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
+                val base = "已连接 ${stats.peerName}$hostsTag · $layoutTag($trackLabel) | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
                     "FEC恢复 ${stats.fecRecovered}$nackTag | 丢帧 ${stats.lostFrames} | 音频 $audioMode | $imuMode ${stats.imuHz}Hz ($ht)"
                 if (mismatch != null) "$base\n$mismatch" else base
             } else {
@@ -1711,7 +1863,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
             if (::hudTitleView.isInitialized && stats.linked) {
                 val eyeTag = if (wallOutputEyeMode == WallOutputEyeMode.AUTO) "" else " · ${wallOutputEyeMode.label}"
-                hudTitleView.text = "[${wallLayoutMode.badge}·$trackLabel$eyeTag] ${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}"
+                hudTitleView.text = "[$layoutTag·$trackLabel$eyeTag] ${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}"
             }
         }
     }
@@ -1946,6 +2098,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         var surface: Surface? = null
             private set
 
+        @Volatile
+        var surfaceW: Int = 0
+            private set
+
+        @Volatile
+        var surfaceH: Int = 0
+            private set
+
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1960,10 +2120,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 }
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                     surface = holder.surface
+                    surfaceW = width
+                    surfaceH = height
                     onSurfaceReady()
                 }
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
                     surface = null
+                    surfaceW = 0
+                    surfaceH = 0
                     onSurfaceReady()
                 }
             })
@@ -1984,10 +2148,24 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val KEY_OUTPUT_EYE_MODE = "output_eye_mode"
         private const val KEY_HEAD_TRACKING = "head_tracking_enabled"
         private const val KEY_CURSOR_MODE = "display_cursor_mode"
+        private const val KEY_LAYOUT_SCHEMA_VER = "layout_schema_ver"
+        private const val CURRENT_LAYOUT_SCHEMA_VER = 2
+        private const val DISPLAY_POLL_MS = 1_000L
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L
         private const val VOLUME_HOLD_RECENTER_MS = 600L
+
+        internal fun resolveOutputSurfaceSize(
+            physicalW: Int,
+            physicalH: Int,
+            surfaceW: Int,
+            surfaceH: Int,
+        ): Pair<Int, Int> = when {
+            surfaceW > 0 && surfaceH > 0 -> surfaceW to surfaceH
+            physicalW > 0 && physicalH > 0 -> physicalW to physicalH
+            else -> 1920 to 1080
+        }
 
         internal fun isBoxDisplayDevice(
             manufacturer: String,
