@@ -790,7 +790,8 @@ interface PadHost {
     fun openStreamHost()
     fun openStreamDisplay()
 
-    /** 2.3.0: switch to PC Desktop mode or exit only the 3D Spatial Desktop back to launcher. */
+    /** 2.4.0: Desktop DeX/ReadyFor mode, PC Streaming mode, or exit 3D Space into Desktop DeX mode. */
+    fun openDesktopMode() {}
     fun openPcScreens() {}
     fun exitSpaceOnly() {}
 
@@ -2327,12 +2328,17 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                         host.openStreamDisplay()
                     })
                     streamCard.addView(c.divider(20f))
-                    streamCard.addView(row(R.drawable.ic_cover_view, "电脑模式（PC 桌面 / 多屏串流）", subtitle = "打开或配对桌面电脑屏幕，支持多机窗口") {
+                    streamCard.addView(row(R.drawable.ic_cover_view, "桌面模式（类三星 DeX / ReadyFor PC桌面）", subtitle = "带任务栏、开始菜单与窗口模式的 2D 电脑桌面") {
+                        closeDrawer()
+                        host.openDesktopMode()
+                    })
+                    streamCard.addView(c.divider(20f))
+                    streamCard.addView(row(R.drawable.ic_cover_view, "PC 串流（电脑屏幕 / Moonlight）", subtitle = "打开或配对电脑屏幕流，支持多机窗口") {
                         closeDrawer()
                         host.openPcScreens()
                     })
                     streamCard.addView(c.divider(20f))
-                    streamCard.addView(row(R.drawable.ic_back_home, "退出空间桌面（返回主界面）", subtitle = "一键关闭当前 3D 空间桌面向导并停流") {
+                    streamCard.addView(row(R.drawable.ic_back_home, "退出空间桌面（进入桌面模式 DeX）", subtitle = "关闭 3D 空间桌面向导，切至 2D DeX 电脑桌面") {
                         closeDrawer()
                         host.exitSpaceOnly()
                     })

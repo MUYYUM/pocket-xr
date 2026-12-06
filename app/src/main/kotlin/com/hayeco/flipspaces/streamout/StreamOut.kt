@@ -1,9 +1,13 @@
 package com.hayeco.flipspaces.streamout
 
 import android.content.Context
+import android.content.Intent
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.os.Build
+import com.hayeco.flipspaces.core.pointer.Phase
+import com.hayeco.flipspaces.core.pointer.Point
+import com.hayeco.flipspaces.core.pointer.PointerSignal
 import com.hayeco.flipspaces.spatial.HeadTracker
 import com.hayeco.flipspaces.spatial.SpaceActivity
 import com.hayeco.flipspaces.spatial.SpaceCommand
@@ -527,6 +531,58 @@ class StreamOut(
                                 if (standbyPaused) {
                                     standbyPaused = false
                                     listener?.onText("显示端已切回本机，已恢复推流")
+                                }
+                            }
+                        }
+                    }
+                    Wire.TYPE_POINTER -> {
+                        val ev = Wire.parsePointer(p.payload)
+                        if (ev != null) {
+                            val eyeW = if (outW >= 3000) outW / 2f else outW.toFloat()
+                            val eyeH = outH.toFloat()
+                            when (ev.action) {
+                                Wire.PTR_MOVE_ABS -> {
+                                    val px = ev.x.coerceIn(0f, 1f) * eyeW
+                                    val py = ev.y.coerceIn(0f, 1f) * eyeH
+                                    SpaceSession.submit(PointerSignal.MoveTo(px, py))
+                                }
+                                Wire.PTR_MOVE_REL -> {
+                                    SpaceSession.submit(PointerSignal.MoveBy(ev.x, ev.y))
+                                }
+                                Wire.PTR_DOWN -> {
+                                    val pt = Point(ev.x.coerceIn(0f, 1f) * eyeW, ev.y.coerceIn(0f, 1f) * eyeH)
+                                    SpaceSession.submit(PointerSignal.MoveTo(pt.x, pt.y))
+                                    SpaceSession.submit(PointerSignal.Down(at = pt, pad = true))
+                                }
+                                Wire.PTR_UP -> {
+                                    val pt = Point(ev.x.coerceIn(0f, 1f) * eyeW, ev.y.coerceIn(0f, 1f) * eyeH)
+                                    SpaceSession.submit(PointerSignal.Up(at = pt))
+                                }
+                                Wire.PTR_RIGHT_CLICK -> {
+                                    SpaceSession.submit(PointerSignal.SecondaryTap)
+                                }
+                                Wire.PTR_SCROLL -> {
+                                    SpaceSession.submit(PointerSignal.Scroll(0f, 0f, Phase.BEGIN))
+                                    SpaceSession.submit(PointerSignal.Scroll(ev.x, ev.y, Phase.UPDATE))
+                                    SpaceSession.submit(PointerSignal.Scroll(ev.x, ev.y, Phase.END))
+                                }
+                                Wire.PTR_BACK -> {
+                                    SpaceSession.submit(PointerSignal.Back)
+                                }
+                                Wire.PTR_DOCK -> {
+                                    SpaceSession.submit(PointerSignal.ShowDock)
+                                }
+                                Wire.PTR_HOME -> {
+                                    SpaceSession.send(SpaceCommand.Recentre)
+                                }
+                                Wire.PTR_DESKTOP_MODE -> {
+                                    runCatching {
+                                        appContext.startActivity(
+                                            Intent(appContext, com.hayeco.flipspaces.DesktopModeActivity::class.java)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                                        )
+                                    }
+                                    listener?.onText("显示端请求打开桌面模式 (DeX)")
                                 }
                             }
                         }

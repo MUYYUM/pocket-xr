@@ -217,6 +217,14 @@
             android:label="@string/xr_home_pc_screens"
             android:taskAffinity="com.hayeco.flipspaces.xrhome"
             android:resizeableActivity="true" />
+        <activity
+            android:name=".DesktopModeActivity"
+            android:exported="true"
+            android:label="Pocket XR 桌面模式 (DeX)"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation"
+            android:taskAffinity="com.hayeco.flipspaces.desktop"
+            android:resizeableActivity="true" />
         <!-- Unreleased: PC VR on an Android XR device (the XREAL Aura's puck), opened from XrHomeActivity. ALVR's client
              in an OpenXR session of Pocket XR's own, full space (pcvr/PcVrXrActivity.kt). -->
         <activity

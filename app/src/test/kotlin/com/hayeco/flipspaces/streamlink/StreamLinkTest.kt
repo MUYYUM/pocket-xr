@@ -6,12 +6,14 @@ import com.hayeco.flipspaces.GlassesAutoOpen
 import com.hayeco.flipspaces.core.spatial.GlassesView
 import com.hayeco.flipspaces.core.spatial.ImuReport
 import com.hayeco.flipspaces.core.spatial.ImuReportType
+import com.hayeco.flipspaces.core.spatial.Quat
 import com.hayeco.flipspaces.core.spatial.StereoMode
 import com.hayeco.flipspaces.core.spatial.ViewModeChoice
 import com.hayeco.flipspaces.core.spatial.WideKind
 import com.hayeco.flipspaces.spatial.SpaceRenderer
 import com.hayeco.flipspaces.streamin.AudioIn
 import com.hayeco.flipspaces.streamin.DecoderIn
+import com.hayeco.flipspaces.streamin.DisplayCursorMode
 import com.hayeco.flipspaces.streamin.InDisplayActivity
 import com.hayeco.flipspaces.streamin.StreamIn
 import com.hayeco.flipspaces.streamin.WallBackdropMode
@@ -990,5 +992,32 @@ class StreamLinkTest {
         val loudPeak = peakOf(loud)
         assertTrue("Expected loud gain <= 1.1, got $loudGain", loudGain <= 1.1f)
         assertTrue("Expected loud peak <= 32767, got $loudPeak", loudPeak <= 32767)
+    }
+
+    @Test
+    fun wirePointerPayloadRoundtripAndHeadAirMouseBounds() {
+        for (act in listOf(Wire.PTR_MOVE_ABS, Wire.PTR_DOWN, Wire.PTR_UP, Wire.PTR_SCROLL, Wire.PTR_DESKTOP_MODE)) {
+            val payload = Wire.pointerPayload(act, x = 0.375f, y = -120.5f, buttons = 2)
+            assertEquals(Wire.POINTER_PAYLOAD_BYTES, payload.size)
+            val parsed = Wire.parsePointer(payload)
+            assertNotNull(parsed)
+            assertEquals(act, parsed!!.action)
+            assertEquals(2, parsed.buttons)
+            assertEquals(0.375f, parsed.x, 1e-5f)
+            assertEquals(-120.5f, parsed.y, 1e-5f)
+        }
+        assertNull(Wire.parsePointer(ByteArray(4)))
+
+        assertEquals(DisplayCursorMode.DPAD_CURSOR, DisplayCursorMode.OFF.next())
+        assertEquals(DisplayCursorMode.HEAD_AIR_MOUSE, DisplayCursorMode.DPAD_CURSOR.next())
+        assertEquals(DisplayCursorMode.OFF, DisplayCursorMode.HEAD_AIR_MOUSE.next())
+
+        val (cx, cy) = WallLayoutMath.headPoseToCursor(Quat.IDENTITY)
+        assertEquals(0.5f, cx, 1e-3f)
+        assertEquals(0.5f, cy, 1e-3f)
+
+        val (rx, ry) = WallLayoutMath.headPoseToCursor(Quat.fromYawPitch(yawDeg = 6f, pitchDeg = 3.75f))
+        assertTrue("Turn right should shift cursor right (>0.5), got $rx", rx > 0.65f)
+        assertTrue("Look up should shift cursor up (<0.5), got $ry", ry < 0.35f)
     }
 }

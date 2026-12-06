@@ -20,6 +20,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.Display
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -48,6 +49,7 @@ import com.hayeco.flipspaces.spatial.HeadTracker
 import com.hayeco.flipspaces.spatial.SpaceActivity
 import com.hayeco.flipspaces.streamlink.LanDiscovery
 import com.hayeco.flipspaces.streamlink.P2pLink
+import com.hayeco.flipspaces.streamlink.Wire
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -78,10 +80,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var hudBackdropBtn: Button
     private lateinit var hudEyeModeBtn: Button
     private lateinit var hudHeadTrackBtn: Button
+    private lateinit var hudCursorModeBtn: Button
     private lateinit var consoleLayoutBtn: Button
     private lateinit var consoleBackdropBtn: Button
     private lateinit var consoleEyeModeBtn: Button
     private lateinit var consoleHeadTrackBtn: Button
+    private lateinit var consoleCursorModeBtn: Button
     private lateinit var pocketOverlay: FrameLayout
     private lateinit var uiTwinWrap: SbsTwinViewGroup
 
@@ -116,6 +120,20 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var wallBackdropMode: WallBackdropMode = WallBackdropMode.AR_TRANSPARENT
     private var wallOutputEyeMode: WallOutputEyeMode = WallOutputEyeMode.AUTO
     private var headTrackingEnabled: Boolean = true
+    private var displayCursorMode: DisplayCursorMode = DisplayCursorMode.OFF
+    private var cursorX: Float = 0.5f
+    private var cursorY: Float = 0.5f
+    private var cursorPressed: Boolean = false
+    private var cursorDirX: Float = 0f
+    private var cursorDirY: Float = 0f
+    private var cursorHoldSteps: Int = 0
+    private var touchCursorActive: Boolean = false
+    private var touchLastX: Float = 0f
+    private var touchLastY: Float = 0f
+    private var touchDownX: Float = 0f
+    private var touchDownY: Float = 0f
+    private var touchMoved: Boolean = false
+    private var physicalMouseSeen: Boolean = false
     private var lastActiveStreamW: Int = 0
     private var wallRenderer: MultiScreenWallRenderer? = null
     private var wallAttachedSurface: Surface? = null
@@ -135,6 +153,34 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private val hideHudTask = Runnable {
         if (boxFullscreenActive && hasVideoFrame) {
             setBoxHudVisible(false)
+        }
+    }
+
+    private val cursorTickTask: Runnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            when (displayCursorMode) {
+                DisplayCursorMode.DPAD_CURSOR -> {
+                    if (cursorDirX != 0f || cursorDirY != 0f) {
+                        cursorHoldSteps = (cursorHoldSteps + 1).coerceAtMost(40)
+                        val speed = 0.008f + (cursorHoldSteps / 40f) * 0.016f
+                        cursorX = (cursorX + cursorDirX * speed).coerceIn(0.02f, 0.98f)
+                        cursorY = (cursorY + cursorDirY * speed).coerceIn(0.02f, 0.98f)
+                        pushCursorState(sendToHost = true)
+                        mainHandler.postDelayed(this, 16L)
+                    }
+                }
+                DisplayCursorMode.HEAD_AIR_MOUSE -> {
+                    val pos = wallRenderer?.currentHeadAirCursor()
+                    if (pos != null) {
+                        cursorX = pos.first
+                        cursorY = pos.second
+                        pushCursorState(sendToHost = true)
+                    }
+                    mainHandler.postDelayed(this, 16L)
+                }
+                DisplayCursorMode.OFF -> Unit
+            }
         }
     }
 
@@ -206,6 +252,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             WallOutputEyeMode.valueOf(streamPrefs.getString(KEY_OUTPUT_EYE_MODE, WallOutputEyeMode.AUTO.name) ?: WallOutputEyeMode.AUTO.name)
         }.getOrDefault(WallOutputEyeMode.AUTO)
         headTrackingEnabled = streamPrefs.getBoolean(KEY_HEAD_TRACKING, true)
+        displayCursorMode = runCatching {
+            DisplayCursorMode.valueOf(streamPrefs.getString(KEY_CURSOR_MODE, DisplayCursorMode.OFF.name) ?: DisplayCursorMode.OFF.name)
+        }.getOrDefault(DisplayCursorMode.OFF)
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -233,6 +282,51 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             setOnClickListener {
                 if (boxFullscreenActive) {
                     setBoxHudVisible(!boxHudVisible)
+                }
+            }
+            setOnTouchListener { _, ev ->
+                if (!boxFullscreenActive || displayCursorMode == DisplayCursorMode.OFF) {
+                    false
+                } else {
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            touchCursorActive = true
+                            touchLastX = ev.x
+                            touchLastY = ev.y
+                            touchDownX = ev.x
+                            touchDownY = ev.y
+                            touchMoved = false
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val eyeW = (width / if (WallLayoutMath.resolveSbsOutput(activeGlassesW, activeGlassesH, wallOutputEyeMode)) 2f else 1f).coerceAtLeast(320f)
+                            val hPx = height.toFloat().coerceAtLeast(240f)
+                            val dx = (ev.x - touchLastX) / eyeW
+                            val dy = (ev.y - touchLastY) / hPx
+                            touchLastX = ev.x
+                            touchLastY = ev.y
+                            if (kotlin.math.hypot((ev.x - touchDownX).toDouble(), (ev.y - touchDownY).toDouble()) > 14.0) {
+                                touchMoved = true
+                            }
+                            cursorX = (cursorX + dx * 1.4f).coerceIn(0.02f, 0.98f)
+                            cursorY = (cursorY + dy * 1.4f).coerceIn(0.02f, 0.98f)
+                            pushCursorState(sendToHost = true)
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (touchCursorActive && !touchMoved) {
+                                cursorPressed = true
+                                pushCursorState(sendToHost = false)
+                                session?.sendPointer(Wire.PTR_DOWN, cursorX, cursorY, 1)
+                                mainHandler.postDelayed({
+                                    cursorPressed = false
+                                    pushCursorState(sendToHost = false)
+                                    session?.sendPointer(Wire.PTR_UP, cursorX, cursorY, 0)
+                                }, 80L)
+                            }
+                            touchCursorActive = false
+                        }
+                        MotionEvent.ACTION_CANCEL -> touchCursorActive = false
+                    }
+                    true
                 }
             }
         }
@@ -343,15 +437,20 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         consoleHeadTrackBtn = makeBtn(if (headTrackingEnabled) "头追：3DoF悬停" else "头追：0DoF跟随", if (headTrackingEnabled) "#122E32" else "#1E293B").apply {
             setOnClickListener { toggleHeadTracking(streamPrefs) }
         }
+        consoleCursorModeBtn = makeBtn("鼠标：${displayCursorMode.label}", if (displayCursorMode != DisplayCursorMode.OFF) "#122E32" else "#131C2B").apply {
+            setOnClickListener { cycleDisplayCursorMode(streamPrefs) }
+        }
         val consoleRefreshBtn = makeBtn("刷新防卡", "#131C2B").apply {
             setOnClickListener { triggerManualRefresh() }
         }
-        val lpTri0 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply { rightMargin = px(6) }
-        val lpTri1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { rightMargin = px(6) }
-        val lpTri2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
-        btnRow3.addView(consoleEyeModeBtn, lpTri0)
-        btnRow3.addView(consoleHeadTrackBtn, lpTri1)
-        btnRow3.addView(consoleRefreshBtn, lpTri2)
+        val lpR3Quad0 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply { rightMargin = px(6) }
+        val lpR3Quad1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply { rightMargin = px(6) }
+        val lpR3Quad2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply { rightMargin = px(6) }
+        val lpR3Quad3 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
+        btnRow3.addView(consoleEyeModeBtn, lpR3Quad0)
+        btnRow3.addView(consoleHeadTrackBtn, lpR3Quad1)
+        btnRow3.addView(consoleCursorModeBtn, lpR3Quad2)
+        btnRow3.addView(consoleRefreshBtn, lpR3Quad3)
 
         val btnRow4 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -366,7 +465,16 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 finish()
             }
         }
-        val modePcBtn = makeBtn("电脑模式", "#131C2B").apply {
+        val modeDexBtn = makeBtn("桌面DeX", "#122E32").apply {
+            setOnClickListener {
+                startActivity(
+                    Intent(this@InDisplayActivity, com.hayeco.flipspaces.DesktopModeActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
+                finish()
+            }
+        }
+        val modePcBtn = makeBtn("PC串流", "#131C2B").apply {
             setOnClickListener {
                 startActivity(
                     Intent(this@InDisplayActivity, com.hayeco.flipspaces.XrHomeActivity::class.java)
@@ -387,13 +495,20 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val exitSpaceBtn = makeBtn("退出空间", "#3B1822").apply {
             setOnClickListener {
                 com.hayeco.flipspaces.AppExit.closeSpaceOnly(this@InDisplayActivity, "display console")
+                startActivity(
+                    Intent(this@InDisplayActivity, com.hayeco.flipspaces.DesktopModeActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
                 finish()
             }
         }
-        btnRow4.addView(modeSpaceBtn, lpQuad0)
-        btnRow4.addView(modePcBtn, lpQuad1)
-        btnRow4.addView(modeHostBtn, lpQuad2)
-        btnRow4.addView(exitSpaceBtn, lpQuad3)
+        val lpFive = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(5) }
+        val lpFiveEnd = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        btnRow4.addView(modeSpaceBtn, lpFive)
+        btnRow4.addView(modeDexBtn, lpFive)
+        btnRow4.addView(modePcBtn, lpFive)
+        btnRow4.addView(modeHostBtn, lpFive)
+        btnRow4.addView(exitSpaceBtn, lpFiveEnd)
 
         card.addView(glassesStatusView)
         card.addView(liveStatsView)
@@ -523,7 +638,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, px(6), 0, 0)
             }
-            hudFirstFocusBtn = makeBtn("切换下一主机", "#2563EB").apply {
+            hudFirstFocusBtn = makeBtn("切主机", "#2563EB").apply {
+                textSize = 11.5f
+                setPadding(px(10), px(7), px(10), px(7))
                 setOnClickListener {
                     val next = session?.switchNextHost()
                     showBoxBanner(if (next != null) "已切换焦点主机：${next.name}" else "当前只有 1 台主机")
@@ -531,24 +648,40 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 }
             }
             hudLayoutBtn = makeBtn("布局：${wallLayoutMode.label}", "#122E32").apply {
+                textSize = 11.5f
+                setPadding(px(10), px(7), px(10), px(7))
                 setOnClickListener {
                     cycleWallLayoutMode(streamPrefs)
                     resetHudAutoHide()
                 }
             }
             hudEyeModeBtn = makeBtn("2D/3D：${wallOutputEyeMode.label}", "#131C2B").apply {
+                textSize = 11.5f
+                setPadding(px(10), px(7), px(10), px(7))
                 setOnClickListener {
                     cycleOutputEyeMode(streamPrefs)
                     resetHudAutoHide()
                 }
             }
-            hudHeadTrackBtn = makeBtn(if (headTrackingEnabled) "头追：3DoF悬停" else "头追：0DoF跟随", if (headTrackingEnabled) "#122E32" else "#1E293B").apply {
+            hudHeadTrackBtn = makeBtn(if (headTrackingEnabled) "头追：3DoF" else "头追：0DoF", if (headTrackingEnabled) "#122E32" else "#1E293B").apply {
+                textSize = 11.5f
+                setPadding(px(10), px(7), px(10), px(7))
                 setOnClickListener {
                     toggleHeadTracking(streamPrefs)
                     resetHudAutoHide()
                 }
             }
-            val hudRecenterBtn = makeBtn("回正视角", "#131C2B").apply {
+            hudCursorModeBtn = makeBtn("鼠标：${displayCursorMode.label}", if (displayCursorMode != DisplayCursorMode.OFF) "#122E32" else "#131C2B").apply {
+                textSize = 11.5f
+                setPadding(px(10), px(7), px(10), px(7))
+                setOnClickListener {
+                    cycleDisplayCursorMode(streamPrefs)
+                    resetHudAutoHide()
+                }
+            }
+            val hudRecenterBtn = makeBtn("回正", "#131C2B").apply {
+                textSize = 11.5f
+                setPadding(px(10), px(7), px(10), px(7))
                 setOnClickListener {
                     wallRenderer?.recenter()
                     session?.sendRecenter()
@@ -557,24 +690,58 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 }
             }
             hudScaleBtn = makeBtn("缩放：${wallScalePreset.label}", "#131C2B").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
                 setOnClickListener {
                     cycleWallScalePreset(streamPrefs)
                     resetHudAutoHide()
                 }
             }
             hudBackdropBtn = makeBtn("背景：${wallBackdropMode.label}", "#131C2B").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
                 setOnClickListener {
                     cycleWallBackdropMode(streamPrefs)
                     resetHudAutoHide()
                 }
             }
-            val hudRefreshBtn = makeBtn("刷新防卡", "#131C2B").apply {
+            val hudHostDockBtn = makeBtn("主机Dock", "#131C2B").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
+                setOnClickListener {
+                    session?.sendPointer(Wire.PTR_DOCK)
+                    showBoxBanner("已呼出主机应用 Dock")
+                    resetHudAutoHide()
+                }
+            }
+            val hudHostBackBtn = makeBtn("主机返回", "#131C2B").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
+                setOnClickListener {
+                    session?.sendPointer(Wire.PTR_BACK)
+                    resetHudAutoHide()
+                }
+            }
+            val hudHostDexBtn = makeBtn("主机DeX", "#122E32").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
+                setOnClickListener {
+                    session?.sendPointer(Wire.PTR_DESKTOP_MODE)
+                    showBoxBanner("已通知主机进入类 DeX 桌面模式")
+                    resetHudAutoHide()
+                }
+            }
+            val hudRefreshBtn = makeBtn("刷新", "#131C2B").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
                 setOnClickListener {
                     triggerManualRefresh()
                     resetHudAutoHide()
                 }
             }
             val hudConsoleBtn = makeBtn("控制台", "#161F2E").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
                 setOnClickListener {
                     forceShowConsole = true
                     setBoxHudVisible(false)
@@ -582,20 +749,19 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 }
             }
             val hudHideBtn = makeBtn("隐藏", "#1B2434").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
                 setOnClickListener { setBoxHudVisible(false) }
             }
-            val hudQuitBtn = makeBtn("退出", "#7F1D1D").apply {
-                setOnClickListener { finish() }
-            }
-            listOf(hudFirstFocusBtn, hudLayoutBtn, hudEyeModeBtn, hudHeadTrackBtn, hudRecenterBtn).forEachIndexed { idx, b ->
+            listOf(hudFirstFocusBtn, hudLayoutBtn, hudEyeModeBtn, hudHeadTrackBtn, hudCursorModeBtn, hudRecenterBtn).forEachIndexed { idx, b ->
                 val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) leftMargin = px(8)
+                    if (idx > 0) leftMargin = px(6)
                 }
                 hudActions.addView(b, lp)
             }
-            listOf(hudScaleBtn, hudBackdropBtn, hudRefreshBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
+            listOf(hudScaleBtn, hudBackdropBtn, hudHostDockBtn, hudHostBackBtn, hudHostDexBtn, hudRefreshBtn, hudConsoleBtn, hudHideBtn).forEachIndexed { idx, b ->
                 val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) leftMargin = px(8)
+                    if (idx > 0) leftMargin = px(6)
                 }
                 hudActions2.addView(b, lp)
             }
@@ -690,15 +856,31 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         renderHostChips(emptyList())
         displayManager.registerDisplayListener(displayListener, mainHandler)
         refreshDisplayTarget()
+        handleIntentExtras(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIntentExtras(intent)
         if (intent.getBooleanExtra("autoFromPlug", false)) {
             autoOpenedApplied = false
             forceShowConsole = false
             refreshDisplayTarget()
+        }
+    }
+
+    private fun handleIntentExtras(i: Intent?) {
+        i?.getStringExtra("cursor_mode")?.let { raw ->
+            val target = when (raw.lowercase(java.util.Locale.ROOT)) {
+                "dpad" -> DisplayCursorMode.DPAD_CURSOR
+                "air" -> DisplayCursorMode.HEAD_AIR_MOUSE
+                "off" -> DisplayCursorMode.OFF
+                else -> null
+            }
+            if (target != null) {
+                setDisplayCursorMode(getSharedPreferences(PREFS_NAME, MODE_PRIVATE), target)
+            }
         }
     }
 
@@ -896,8 +1078,58 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
             return true
         }
-        if (boxFullscreenActive && hasVideoFrame && !forceShowConsole && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            if (!boxHudVisible) {
+        if (boxFullscreenActive && hasVideoFrame && !forceShowConsole) {
+            if (!boxHudVisible && displayCursorMode != DisplayCursorMode.OFF) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (displayCursorMode == DisplayCursorMode.DPAD_CURSOR) {
+                        updateDpadCursorAxis(event.action, -1f, cursorDirY)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (displayCursorMode == DisplayCursorMode.DPAD_CURSOR) {
+                        updateDpadCursorAxis(event.action, 1f, cursorDirY)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> if (displayCursorMode == DisplayCursorMode.DPAD_CURSOR) {
+                        updateDpadCursorAxis(event.action, cursorDirX, -1f)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> if (displayCursorMode == DisplayCursorMode.DPAD_CURSOR) {
+                        updateDpadCursorAxis(event.action, cursorDirX, 1f)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            cursorPressed = true
+                            pushCursorState(sendToHost = false)
+                            session?.sendPointer(Wire.PTR_DOWN, cursorX, cursorY, 1)
+                        } else if (event.action == KeyEvent.ACTION_UP) {
+                            cursorPressed = false
+                            pushCursorState(sendToHost = false)
+                            session?.sendPointer(Wire.PTR_UP, cursorX, cursorY, 0)
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_VOLUME_UP -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) {
+                            session?.sendPointer(Wire.PTR_SCROLL, 0f, 140f, 0)
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) {
+                            session?.sendPointer(Wire.PTR_SCROLL, 0f, -140f, 0)
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_BACK -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            session?.sendPointer(Wire.PTR_BACK, cursorX, cursorY, 0)
+                        }
+                        return true
+                    }
+                }
+            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !boxHudVisible) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                         setBoxHudVisible(true)
@@ -928,7 +1160,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                         return true
                     }
                 }
-            } else {
+            } else if (boxHudVisible && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 resetHudAutoHide()
                 if (event.keyCode == KeyEvent.KEYCODE_MENU) {
                     setBoxHudVisible(false)
@@ -937,6 +1169,43 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        val isMouse = event.isFromSource(InputDevice.SOURCE_MOUSE) && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
+        if (isMouse && boxFullscreenActive && hasVideoFrame) {
+            physicalMouseSeen = true
+            val eyeW = (fullScreenSurfaceView.width / if (WallLayoutMath.resolveSbsOutput(activeGlassesW, activeGlassesH, wallOutputEyeMode)) 2f else 1f).coerceAtLeast(320f)
+            val hPx = fullScreenSurfaceView.height.toFloat().coerceAtLeast(240f)
+            cursorX = ((event.x % eyeW) / eyeW).coerceIn(0.01f, 0.99f)
+            cursorY = (event.y / hPx).coerceIn(0.01f, 0.99f)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> {
+                    pushCursorState(visibleOverride = true, sendToHost = true)
+                }
+                MotionEvent.ACTION_BUTTON_PRESS -> {
+                    if (event.actionButton == MotionEvent.BUTTON_SECONDARY) {
+                        session?.sendPointer(Wire.PTR_RIGHT_CLICK, cursorX, cursorY, 2)
+                    } else {
+                        cursorPressed = true
+                        pushCursorState(visibleOverride = true, sendToHost = false)
+                        session?.sendPointer(Wire.PTR_DOWN, cursorX, cursorY, 1)
+                    }
+                }
+                MotionEvent.ACTION_BUTTON_RELEASE -> {
+                    cursorPressed = false
+                    pushCursorState(visibleOverride = true, sendToHost = false)
+                    session?.sendPointer(Wire.PTR_UP, cursorX, cursorY, 0)
+                }
+                MotionEvent.ACTION_SCROLL -> {
+                    val v = event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120f
+                    val h = event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120f
+                    session?.sendPointer(Wire.PTR_SCROLL, h, v, 0)
+                }
+            }
+            return true
+        }
+        return super.onGenericMotionEvent(event)
     }
 
     private fun buzzOnce() {
@@ -1115,10 +1384,11 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         headTrackingEnabled = !headTrackingEnabled
         prefs.edit().putBoolean(KEY_HEAD_TRACKING, headTrackingEnabled).apply()
         val label = if (headTrackingEnabled) "头追：3DoF悬停" else "头追：0DoF跟随"
+        val hudLabel = if (headTrackingEnabled) "头追：3DoF" else "头追：0DoF"
         val bg = if (headTrackingEnabled) "#122E32" else "#1E293B"
         val px10 = (10 * resources.displayMetrics.density).toInt()
         if (::hudHeadTrackBtn.isInitialized) {
-            hudHeadTrackBtn.text = label
+            hudHeadTrackBtn.text = hudLabel
             hudHeadTrackBtn.background = focusableRect(bg, px10)
         }
         if (::consoleHeadTrackBtn.isInitialized) {
@@ -1132,6 +1402,68 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }
         showBoxBanner(if (headTrackingEnabled) "已开启头部追踪（3DoF 空间悬停）" else "已关闭头部追踪（0DoF 随头跟随）")
         appendLog(label)
+    }
+
+    private fun cycleDisplayCursorMode(prefs: android.content.SharedPreferences) {
+        setDisplayCursorMode(prefs, displayCursorMode.next())
+    }
+
+    private fun setDisplayCursorMode(prefs: android.content.SharedPreferences, mode: DisplayCursorMode) {
+        displayCursorMode = mode
+        prefs.edit().putString(KEY_CURSOR_MODE, mode.name).apply()
+        cursorDirX = 0f
+        cursorDirY = 0f
+        cursorHoldSteps = 0
+        cursorPressed = false
+        mainHandler.removeCallbacks(cursorTickTask)
+        val label = "鼠标：${mode.label}"
+        val active = mode != DisplayCursorMode.OFF
+        val px10 = (10 * resources.displayMetrics.density).toInt()
+        if (::hudCursorModeBtn.isInitialized) {
+            hudCursorModeBtn.text = label
+            hudCursorModeBtn.background = focusableRect(if (active) "#122E32" else "#131C2B", px10)
+        }
+        if (::consoleCursorModeBtn.isInitialized) {
+            consoleCursorModeBtn.text = label
+            consoleCursorModeBtn.background = focusableRect(if (active) "#122E32" else "#131C2B", px10)
+        }
+        pushCursorState(sendToHost = active)
+        if (mode == DisplayCursorMode.HEAD_AIR_MOUSE) {
+            mainHandler.post(cursorTickTask)
+        }
+        val tip = when (mode) {
+            DisplayCursorMode.OFF -> "显示端鼠标已关闭（恢复方向键切主机）"
+            DisplayCursorMode.DPAD_CURSOR -> "遥控鼠标已开启（方向键移指针 · OK左键 · 音量滚轮 · 菜单键呼出HUD）"
+            DisplayCursorMode.HEAD_AIR_MOUSE -> "体感飞鼠已开启（转头指哪打哪 · OK左键 · 菜单键呼出HUD）"
+        }
+        showBoxBanner(tip)
+        appendLog(tip)
+    }
+
+    private fun updateDpadCursorAxis(action: Int, nextX: Float, nextY: Float) {
+        if (action == KeyEvent.ACTION_DOWN) {
+            val wasIdle = cursorDirX == 0f && cursorDirY == 0f
+            cursorDirX = nextX
+            cursorDirY = nextY
+            if (wasIdle) {
+                cursorHoldSteps = 0
+                mainHandler.removeCallbacks(cursorTickTask)
+                mainHandler.post(cursorTickTask)
+            }
+        } else if (action == KeyEvent.ACTION_UP) {
+            cursorDirX = 0f
+            cursorDirY = 0f
+            cursorHoldSteps = 0
+            mainHandler.removeCallbacks(cursorTickTask)
+        }
+    }
+
+    private fun pushCursorState(visibleOverride: Boolean? = null, sendToHost: Boolean = false) {
+        val visible = visibleOverride ?: (displayCursorMode != DisplayCursorMode.OFF || physicalMouseSeen)
+        wallRenderer?.setCursorState(visible, cursorX, cursorY, cursorPressed)
+        if (sendToHost) {
+            session?.sendPointer(Wire.PTR_MOVE_ABS, cursorX, cursorY, if (cursorPressed) 1 else 0)
+        }
     }
 
     private fun triggerManualRefresh() {
@@ -1651,6 +1983,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val KEY_WALL_BACKDROP = "wall_backdrop_mode"
         private const val KEY_OUTPUT_EYE_MODE = "output_eye_mode"
         private const val KEY_HEAD_TRACKING = "head_tracking_enabled"
+        private const val KEY_CURSOR_MODE = "display_cursor_mode"
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L

@@ -1389,6 +1389,14 @@ class TrackpadActivity : Activity(), PadHost {
         )
     }
 
+    override fun openDesktopMode() {
+        screen.closeDrawer()
+        startActivity(
+            Intent(this, DesktopModeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+    }
+
     override fun openPcScreens() {
         screen.closeDrawer()
         startActivity(
@@ -1400,10 +1408,10 @@ class TrackpadActivity : Activity(), PadHost {
     override fun exitSpaceOnly() {
         screen.closeDrawer()
         CoverTrackpad.leftByUser()
-        AppExit.closeSpaceOnly(this, "trackpad quick exit", stopStream = true)
-        screen.showToast("已退出空间桌面")
+        AppExit.closeSpaceOnly(this, "trackpad exit to DeX desktop", stopStream = true)
+        screen.showToast("已退出空间桌面，进入桌面模式 (DeX)")
         startActivity(
-            Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_SETTINGS)
+            Intent(this, DesktopModeActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
         )
         finish()

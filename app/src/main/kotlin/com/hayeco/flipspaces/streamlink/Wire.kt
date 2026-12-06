@@ -30,11 +30,24 @@ object Wire {
     const val TYPE_POSE = 9
     const val TYPE_VIDEO_RS = 10
     const val TYPE_NACK = 11
+    const val TYPE_POINTER = 12
 
     const val CTRL_RECENTER = 1
     const val CTRL_RENEGOTIATE = 2
     const val CTRL_STANDBY = 3
     const val CTRL_ACTIVE = 4
+
+    const val POINTER_PAYLOAD_BYTES = 10
+    const val PTR_MOVE_ABS = 1
+    const val PTR_MOVE_REL = 2
+    const val PTR_DOWN = 3
+    const val PTR_UP = 4
+    const val PTR_RIGHT_CLICK = 5
+    const val PTR_SCROLL = 6
+    const val PTR_BACK = 7
+    const val PTR_DOCK = 8
+    const val PTR_HOME = 9
+    const val PTR_DESKTOP_MODE = 10
 
     const val HEADER = 11
     const val MAX_FRAGMENT = 1200          // 一个 UDP 分片的载荷上限（留头空间）
@@ -407,5 +420,28 @@ object Wire {
             frags[i] = (buf[o].toInt() and 0xFF) or ((buf[o + 1].toInt() and 0xFF) shl 8)
         }
         return NackRequest(frameId, frags)
+    }
+
+    /** 2.4.0: Display-side wireless mouse & host action packet (`TYPE_POINTER`). */
+    data class PointerEvent(val action: Int, val buttons: Int, val x: Float, val y: Float)
+
+    fun pointerPayload(action: Int, x: Float = 0f, y: Float = 0f, buttons: Int = 0): ByteArray {
+        val b = ByteBuffer.allocate(POINTER_PAYLOAD_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        b.put(action.toByte())
+        b.put(buttons.toByte())
+        b.putFloat(x)
+        b.putFloat(y)
+        return b.array()
+    }
+
+    fun parsePointer(buf: ByteArray, size: Int = buf.size): PointerEvent? {
+        if (size < POINTER_PAYLOAD_BYTES || buf.size < POINTER_PAYLOAD_BYTES) return null
+        val b = ByteBuffer.wrap(buf, 0, minOf(size, buf.size)).order(ByteOrder.LITTLE_ENDIAN)
+        val action = b.get().toInt() and 0xFF
+        val buttons = b.get().toInt() and 0xFF
+        val x = b.float
+        val y = b.float
+        if (!x.isFinite() || !y.isFinite()) return null
+        return PointerEvent(action, buttons, x, y)
     }
 }

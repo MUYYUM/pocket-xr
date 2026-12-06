@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
@@ -98,6 +99,22 @@ enum class WallOutputEyeMode(val label: String) {
 }
 
 /**
+ * Display-side wireless mouse pointer modes (rendered in stereo GL across both eyes).
+ */
+enum class DisplayCursorMode(val label: String) {
+    OFF("关闭"),
+    DPAD_CURSOR("遥控鼠标"),
+    HEAD_AIR_MOUSE("体感飞鼠"),
+    ;
+
+    fun next(): DisplayCursorMode = when (this) {
+        OFF -> DPAD_CURSOR
+        DPAD_CURSOR -> HEAD_AIR_MOUSE
+        HEAD_AIR_MOUSE -> OFF
+    }
+}
+
+/**
  * Pure geometry helpers for 3D curved arc panels and 2D flat tiled multi-screen walls.
  */
 object WallLayoutMath {
@@ -127,6 +144,17 @@ object WallLayoutMath {
         WallOutputEyeMode.AUTO -> outWidth >= 3000 && outWidth > outHeight * 2
         WallOutputEyeMode.FORCE_3D_SBS -> true
         WallOutputEyeMode.FORCE_2D_MONO -> false
+    }
+
+    /** Maps a relative head rotation quaternion into normalized (0..1, 0..1) air-mouse screen coordinates. */
+    fun headPoseToCursor(relPose: Quat, fovXDeg: Float = 24f, fovYDeg: Float = 15f): Pair<Float, Float> {
+        val f = relPose.normalized().rotate(Vec3(0f, 0f, -1f))
+        val horiz = kotlin.math.hypot(f.x.toDouble(), f.z.toDouble()).coerceAtLeast(1e-5)
+        val yawDeg = Math.toDegrees(kotlin.math.atan2(f.x.toDouble(), (-f.z).toDouble().coerceAtLeast(1e-4))).toFloat()
+        val pitchDeg = Math.toDegrees(kotlin.math.atan2(f.y.toDouble(), horiz)).toFloat()
+        val nx = (0.5f + yawDeg / fovXDeg.coerceAtLeast(1f)).coerceIn(0.02f, 0.98f)
+        val ny = (0.5f - pitchDeg / fovYDeg.coerceAtLeast(1f)).coerceIn(0.02f, 0.98f)
+        return nx to ny
     }
 
     fun arcPanels(count: Int, radiusM: Float = 2.50f): List<ArcPanelPose> {
@@ -292,6 +320,12 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     @Volatile private var headTrackingEnabled: Boolean = true
     @Volatile private var anchorPose: Quat = Quat.IDENTITY
     @Volatile private var anchorInit = false
+    @Volatile private var cursorVisible = false
+    @Volatile private var cursorNormX = 0.5f
+    @Volatile private var cursorNormY = 0.5f
+    @Volatile private var cursorPressed = false
+    private var cursorTexId = 0
+    private var cursorPressedTexId = 0
     @Volatile private var running = false
     @Volatile private var released = false
 
@@ -341,6 +375,25 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         if (!enabled) {
             anchorInit = false
         }
+    }
+
+    fun setCursorState(visible: Boolean, normX: Float, normY: Float, pressed: Boolean) {
+        cursorVisible = visible
+        cursorNormX = normX.coerceIn(0.0f, 1.0f)
+        cursorNormY = normY.coerceIn(0.0f, 1.0f)
+        cursorPressed = pressed
+    }
+
+    fun currentHeadAirCursor(): Pair<Float, Float>? {
+        val rawPose = HeadTracker.renderPose(System.nanoTime() + 8_000_000L, record = false)
+            ?: HeadTracker.poseAt(SystemClock.uptimeMillis())
+            ?: return null
+        if (!anchorInit) {
+            anchorPose = rawPose
+            anchorInit = true
+        }
+        val rel = HeadView.pose((anchorPose.conjugate() * rawPose).normalized(), 0f)
+        return WallLayoutMath.headPoseToCursor(rel)
     }
 
     override fun updateHostBadges(badges: Map<String, String>) {
@@ -511,6 +564,14 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
             }
             if (program != 0) GLES30.glDeleteProgram(program)
             if (badgeProgram != 0) GLES30.glDeleteProgram(badgeProgram)
+            if (cursorTexId != 0) {
+                GLES30.glDeleteTextures(1, intArrayOf(cursorTexId), 0)
+                cursorTexId = 0
+            }
+            if (cursorPressedTexId != 0) {
+                GLES30.glDeleteTextures(1, intArrayOf(cursorPressedTexId), 0)
+                cursorPressedTexId = 0
+            }
             if (vao != 0) GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
             if (vbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(vbo), 0)
             destroyWindowSurfaceOnly()
@@ -636,6 +697,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                         drawBadge(slot, viewProj * model, slot.ip == activeIp)
                     }
                 }
+                drawCursorOverlay(eyeAspect)
             }
         } else if (curLayout == WallLayoutMode.SINGLE_FOCUS) {
             val activeSlot = visibleSlots.firstOrNull { it.ip == activeIp } ?: visibleSlots.first()
@@ -644,6 +706,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                 GLES30.glViewport(eyeIdx * eyeW, 0, eyeW, eyeH)
                 GLES30.glUseProgram(program)
                 drawQuad(activeSlot, fullMvp, eyeIdx, isActive = false, borderless = true)
+                drawCursorOverlay(eyeAspect)
             }
         } else {
             val tiles = WallLayoutMath.flatTiles(visibleSlots.size, eyeAspect)
@@ -673,6 +736,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                         drawBadge(slot, mvp, slot.ip == activeIp)
                     }
                 }
+                drawCursorOverlay(eyeAspect)
             }
         }
 
@@ -760,6 +824,79 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         canvas.drawText(label, 224f, baseline, textPaint)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
         bmp.recycle()
+    }
+
+    private fun ensureCursorTextures() {
+        if (cursorTexId != 0 && cursorPressedTexId != 0) return
+        fun makeCursorTex(pressed: Boolean): Int {
+            val arr = IntArray(1)
+            GLES30.glGenTextures(1, arr, 0)
+            val id = arr[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+            val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(Color.TRANSPARENT)
+            if (pressed) {
+                val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#882DD4BF")
+                    style = Paint.Style.FILL
+                }
+                canvas.drawCircle(10f, 10f, 9f, ring)
+            }
+            val arrow = Path().apply {
+                moveTo(6f, 6f)
+                lineTo(6f, 48f)
+                lineTo(17f, 38f)
+                lineTo(25f, 54f)
+                lineTo(32f, 50f)
+                lineTo(24f, 34f)
+                lineTo(38f, 33f)
+                close()
+            }
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#080C12")
+                style = Paint.Style.STROKE
+                strokeWidth = 4.5f
+                strokeJoin = Paint.Join.ROUND
+            }
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (pressed) Color.parseColor("#99F6E4") else Color.parseColor("#F8FAFC")
+                style = Paint.Style.FILL
+            }
+            canvas.drawPath(arrow, strokePaint)
+            canvas.drawPath(arrow, fillPaint)
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+            bmp.recycle()
+            return id
+        }
+        if (cursorTexId == 0) cursorTexId = makeCursorTex(false)
+        if (cursorPressedTexId == 0) cursorPressedTexId = makeCursorTex(true)
+    }
+
+    private fun drawCursorOverlay(eyeAspect: Float) {
+        if (!cursorVisible || badgeProgram == 0) return
+        ensureCursorTextures()
+        val tex = if (cursorPressed) cursorPressedTexId else cursorTexId
+        if (tex == 0) return
+        val ndcX = cursorNormX * 2f - 1f
+        val ndcY = 1f - cursorNormY * 2f
+        val ptrNdcH = 0.072f
+        val ptrNdcW = ptrNdcH / eyeAspect.coerceAtLeast(0.5f)
+        // Offset center so arrow tip at local top-left ~(0.09, 0.09) lands directly on (ndcX, ndcY)
+        val cx = ndcX + ptrNdcW * 0.40f
+        val cy = ndcY - ptrNdcH * 0.40f
+        val mvp = Mat4.translation(Vec3(cx, cy, 0f)) * scaleMat(ptrNdcW, ptrNdcH, 1f)
+        GLES30.glUseProgram(badgeProgram)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glUniformMatrix4fv(uBadgeMvpLoc, 1, false, mvp.m, 0)
+        GLES30.glUniform1i(uBadgeTexLoc, 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
     }
 
     private fun scaleMat(sx: Float, sy: Float, sz: Float): Mat4 {

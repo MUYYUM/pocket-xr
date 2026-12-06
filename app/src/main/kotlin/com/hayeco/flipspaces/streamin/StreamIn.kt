@@ -386,6 +386,21 @@ class StreamIn(
         }
     }
 
+    /** 2.4.0: Send display-side mouse pointer, click, scroll, or host shortcut (`TYPE_POINTER`) on background executor. */
+    fun sendPointer(action: Int, x: Float = 0f, y: Float = 0f, buttons: Int = 0): Boolean {
+        val sock = socket ?: return false
+        val targetSlot = synchronized(hostLock) { activeHostIp?.let { hosts[it] } }
+        val addr = targetSlot?.udpAddr ?: peer ?: return false
+        val port = targetSlot?.udpPort ?: peerPort
+        val pkt = Wire.packet(Wire.TYPE_POINTER, 0, false, Wire.pointerPayload(action, x, y, buttons))
+        runCatching {
+            ctrlExecutor.execute {
+                runCatching { sock.send(DatagramPacket(pkt, pkt.size, addr, port)) }
+            }
+        }
+        return true
+    }
+
     private fun ensureSlotWorker(slot: HostSlot) {
         synchronized(slot) {
             if (slot.worker != null || slot.workerClosed || closed) return

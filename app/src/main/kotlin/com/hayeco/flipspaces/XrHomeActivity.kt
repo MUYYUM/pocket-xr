@@ -329,10 +329,25 @@ private fun XrHomeScreen(
                     Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.xr_home_computer_help), style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = onGetMac, shape = RoundedCornerShape(22.dp)) { Text(stringResource(R.string.xr_home_get_mac)) }
-                            OutlinedButton(onClick = onGetWindows, shape = RoundedCornerShape(22.dp)) { Text(stringResource(R.string.xr_home_get_windows)) }
-                            OutlinedButton(onClick = onGetLinux, shape = RoundedCornerShape(22.dp)) { Text(stringResource(R.string.xr_home_get_linux)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = onGetMac,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            ) { Text(stringResource(R.string.xr_home_get_mac), maxLines = 1) }
+                            OutlinedButton(
+                                onClick = onGetWindows,
+                                modifier = Modifier.weight(1.15f),
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            ) { Text(stringResource(R.string.xr_home_get_windows), maxLines = 1) }
+                            OutlinedButton(
+                                onClick = onGetLinux,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            ) { Text(stringResource(R.string.xr_home_get_linux), maxLines = 1) }
                         }
                     }
                 }
@@ -353,16 +368,45 @@ private fun XrHomeScreen(
                         HorizontalDivider(color = Color(Look.RIM), modifier = Modifier.padding(horizontal = 16.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            OutlinedButton(onClick = onPhoneLayout, modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp)) {
-                                Text("空间桌面")
+                            val context = androidx.compose.ui.platform.LocalContext.current
+                            OutlinedButton(
+                                onClick = onPhoneLayout,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            ) {
+                                Text("空间桌面", maxLines = 1)
                             }
-                            OutlinedButton(onClick = onOpenStreamHost, modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp)) {
-                                Text("串流主机")
+                            OutlinedButton(
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(context, DesktopModeActivity::class.java)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            ) {
+                                Text("桌面DeX", maxLines = 1)
                             }
-                            OutlinedButton(onClick = onOpenStreamDisplay, modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp)) {
-                                Text("串流显示")
+                            OutlinedButton(
+                                onClick = onOpenStreamHost,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            ) {
+                                Text("串流主机", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenStreamDisplay,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            ) {
+                                Text("串流显示", maxLines = 1)
                             }
                         }
                     }

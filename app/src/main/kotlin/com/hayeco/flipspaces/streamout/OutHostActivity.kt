@@ -153,8 +153,9 @@ class OutHostActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, px(10))
         }
-        val modeSpaceBtn = makeButton("空间桌面", "#131C2B").apply {
-            textSize = 12f
+        val modeSpaceBtn = makeButton("空间", "#131C2B").apply {
+            textSize = 11.5f
+            setPadding(px(6), px(9), px(6), px(9))
             setOnClickListener {
                 startActivity(
                     Intent(this@OutHostActivity, TrackpadActivity::class.java)
@@ -162,8 +163,19 @@ class OutHostActivity : Activity() {
                 )
             }
         }
-        val modePcBtn = makeButton("电脑模式", "#131C2B").apply {
-            textSize = 12f
+        val modeDexBtn = makeButton("桌面DeX", "#131C2B").apply {
+            textSize = 11.5f
+            setPadding(px(6), px(9), px(6), px(9))
+            setOnClickListener {
+                startActivity(
+                    Intent(this@OutHostActivity, com.hayeco.flipspaces.DesktopModeActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
+            }
+        }
+        val modePcBtn = makeButton("PC串流", "#131C2B").apply {
+            textSize = 11.5f
+            setPadding(px(6), px(9), px(6), px(9))
             setOnClickListener {
                 startActivity(
                     Intent(this@OutHostActivity, com.hayeco.flipspaces.XrHomeActivity::class.java)
@@ -171,12 +183,14 @@ class OutHostActivity : Activity() {
                 )
             }
         }
-        val modeHostBtn = makeButton("串流主机", "#122E32").apply {
-            textSize = 12f
+        val modeHostBtn = makeButton("主机", "#122E32").apply {
+            textSize = 11.5f
+            setPadding(px(6), px(9), px(6), px(9))
             background = roundRect("#122E32", px(10), "#2DD4BF")
         }
-        val modeDisplayBtn = makeButton("串流显示", "#131C2B").apply {
-            textSize = 12f
+        val modeDisplayBtn = makeButton("显示", "#131C2B").apply {
+            textSize = 11.5f
+            setPadding(px(6), px(9), px(6), px(9))
             setOnClickListener {
                 StreamOutService.stopStream(this@OutHostActivity)
                 startActivity(
@@ -186,9 +200,10 @@ class OutHostActivity : Activity() {
                 finish()
             }
         }
-        val modeLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(6) }
+        val modeLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(5) }
         val modeLpEnd = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         modeRow.addView(modeSpaceBtn, modeLp)
+        modeRow.addView(modeDexBtn, modeLp)
         modeRow.addView(modePcBtn, modeLp)
         modeRow.addView(modeHostBtn, modeLp)
         modeRow.addView(modeDisplayBtn, modeLpEnd)
