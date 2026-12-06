@@ -373,6 +373,7 @@ class StreamIn(
 
     /** Enable/disable head tracking (3DoF world-locked vs 0DoF head-locked follow). */
     fun setHeadTrackingEnabled(enabled: Boolean) {
+        if (enabled) ensureImuForwardActive()
         if (headTrackingEnabled == enabled) return
         headTrackingEnabled = enabled
         if (!enabled) {

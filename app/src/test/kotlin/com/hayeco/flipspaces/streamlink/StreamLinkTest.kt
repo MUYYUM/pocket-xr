@@ -961,6 +961,11 @@ class StreamLinkTest {
         assertEquals(3840 to 1080, InDisplayActivity.resolveEffectiveDisplaySize(3840, 1080, 3840, 1920, 1080))
         assertEquals(1920 to 1080, InDisplayActivity.resolveEffectiveDisplaySize(1920, 1080, 1920, 3840, 1080))
         assertEquals(1920 to 1080, InDisplayActivity.resolveEffectiveDisplaySize(3840, 1080, 1920, 1920, 1080))
+        assertTrue(InDisplayActivity.shouldAttemptBoxSizeReset(3840, 1920, attempts = 0, elapsedSinceLastMs = 2_000L))
+        assertFalse(InDisplayActivity.shouldAttemptBoxSizeReset(3840, 1920, attempts = 1, elapsedSinceLastMs = 400L))
+        assertFalse(InDisplayActivity.shouldAttemptBoxSizeReset(3840, 1920, attempts = 5, elapsedSinceLastMs = 5_000L))
+        assertFalse(InDisplayActivity.shouldAttemptBoxSizeReset(3840, 3840, attempts = 0, elapsedSinceLastMs = 5_000L))
+        assertFalse(InDisplayActivity.shouldAttemptBoxSizeReset(1920, 1920, attempts = 0, elapsedSinceLastMs = 5_000L))
     }
 
     @Test

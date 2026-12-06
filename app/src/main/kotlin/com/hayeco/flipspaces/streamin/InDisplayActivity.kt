@@ -127,7 +127,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var lastMismatchSyncMs: Long = 0L
     private var forcedScaleWarning: String? = null
     private var lastForcedWarnLogged: String? = null
-    private var attemptedShizukuSizeReset: Boolean = false
+    private var lastKnownPhysW: Int = 0
+    private var lastSizeResetAttemptMs: Long = 0L
+    private var sizeResetAttemptsInEpisode: Int = 0
+    @Volatile private var gestureSuppressUntilMs: Long = 0L
     private var warnedLowDisplayVolume: Boolean = false
     private var lastPolledPhysW: Int = 0
     private var lastPolledPhysH: Int = 0
@@ -294,7 +297,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }.getOrDefault(WallBackdropMode.AR_TRANSPARENT)
         // Cold start always auto-detects the glasses' physical 2D/3D mode so stale FORCE_2D_MONO never clips half an eye.
         wallOutputEyeMode = WallOutputEyeMode.AUTO
-        headTrackingEnabled = streamPrefs.getBoolean(KEY_HEAD_TRACKING, true)
+        // Cold start always re-arms 3DoF head tracking so accidental 0DoF toggles never persist across launches.
+        headTrackingEnabled = true
+        streamPrefs.edit().putBoolean(KEY_HEAD_TRACKING, true).apply()
         displayCursorMode = runCatching {
             DisplayCursorMode.valueOf(streamPrefs.getString(KEY_CURSOR_MODE, DisplayCursorMode.OFF.name) ?: DisplayCursorMode.OFF.name)
         }.getOrDefault(DisplayCursorMode.OFF)
@@ -941,6 +946,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     override fun onResume() {
         super.onResume()
+        suppressGesturesFor(3_000L)
         HeadTracker.onImuSampleForGesture = { report -> handleGestureImuSample(report) }
         HeadTracker.kick("display resumed")
         session?.ensureImuForwardActive()
@@ -1025,23 +1031,15 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         } else {
             return
         }
-        if (physW == lastPolledPhysW && physH == lastPolledPhysH && logicalW == lastPolledLogicalW) return
-        val prevPhysW = lastPolledPhysW
+        val elapsedMs = System.currentTimeMillis() - lastSizeResetAttemptMs
+        val overrideRetryPending = ext == null && boxModeEnabled &&
+            shouldAttemptBoxSizeReset(physW, logicalW, sizeResetAttemptsInEpisode, elapsedMs)
+        if (!overrideRetryPending && physW == lastPolledPhysW && physH == lastPolledPhysH && logicalW == lastPolledLogicalW) {
+            return
+        }
         lastPolledPhysW = physW
         lastPolledPhysH = physH
         lastPolledLogicalW = logicalW
-        if (prevPhysW > 0 && (prevPhysW >= 3000) != (physW >= 3000)) {
-            if (physW >= 3840) attemptedShizukuSizeReset = false
-            wallOutputEyeMode = WallOutputEyeMode.AUTO
-            if (::hudEyeModeBtn.isInitialized) hudEyeModeBtn.text = "2D/3D：${wallOutputEyeMode.label}"
-            if (::consoleEyeModeBtn.isInitialized) consoleEyeModeBtn.text = "2D/3D：${wallOutputEyeMode.label}"
-            wallRenderer?.setOutputEyeMode(WallOutputEyeMode.AUTO)
-            session?.setForceMono2d(false)
-            HeadTracker.kick("display mode switched ${prevPhysW}->${physW}")
-            val msg = if (physW >= 3000) "已自动识别眼镜切换为 3D (${physW}×${physH})" else "已自动识别眼镜切换为 2D (${physW}×${physH})"
-            showBoxBanner(msg)
-            appendLog(msg)
-        }
         refreshDisplayTarget()
     }
 
@@ -1385,28 +1383,46 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 lastPolledPhysW = w
                 lastPolledPhysH = h
                 lastPolledLogicalW = logicalW
-                if (w >= 3840 && logicalW in 1 until w && !attemptedShizukuSizeReset) {
-                    attemptedShizukuSizeReset = true
-                    if (checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) {
+                val prevPhysW = lastKnownPhysW
+                lastKnownPhysW = w
+                if (prevPhysW > 0 && (prevPhysW >= 3000) != (w >= 3000)) {
+                    suppressGesturesFor(3_000L)
+                    sizeResetAttemptsInEpisode = 0
+                    lastSizeResetAttemptMs = 0L
+                    wallOutputEyeMode = WallOutputEyeMode.AUTO
+                    if (::hudEyeModeBtn.isInitialized) hudEyeModeBtn.text = "2D/3D：${wallOutputEyeMode.label}"
+                    if (::consoleEyeModeBtn.isInitialized) consoleEyeModeBtn.text = "2D/3D：${wallOutputEyeMode.label}"
+                    wallRenderer?.setOutputEyeMode(WallOutputEyeMode.AUTO)
+                    session?.setForceMono2d(false)
+                    HeadTracker.kick("display mode switched ${prevPhysW}->${w}")
+                    val msg = if (w >= 3000) "已自动识别眼镜切换为 3D (${w}×${h})" else "已自动识别眼镜切换为 2D (${w}×${h})"
+                    showBoxBanner(msg)
+                    appendLog(msg)
+                }
+                if (w < 3840 || logicalW >= 3840) {
+                    sizeResetAttemptsInEpisode = 0
+                    lastSizeResetAttemptMs = 0L
+                }
+                val nowMs = System.currentTimeMillis()
+                if (shouldAttemptBoxSizeReset(w, logicalW, sizeResetAttemptsInEpisode, nowMs - lastSizeResetAttemptMs)) {
+                    sizeResetAttemptsInEpisode++
+                    lastSizeResetAttemptMs = nowMs
+                    Thread({
                         runCatching {
-                            Settings.Global.putString(contentResolver, "display_size_forced", "")
-                            mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 400L)
-                        }
-                    } else {
-                        Thread({
-                            runCatching {
-                                if (ShizukuBridge.status(applicationContext) == ShizukuStatus.READY) {
-                                    val res = ShizukuBridge.shell(listOf("wm", "size", "reset"), timeoutSeconds = 5)
-                                    if (res.exitCode == 0) {
-                                        mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 400L)
-                                    }
+                            if (ShizukuBridge.status(applicationContext) == ShizukuStatus.READY) {
+                                val res = ShizukuBridge.shell(listOf("wm", "size", "reset"), timeoutSeconds = 5)
+                                if (res.exitCode == 0) {
+                                    mainHandler.post { appendLog("已通过 Shizuku 自动解除 GOOVIS 缩放，恢复 3840×1080 3D") }
+                                    mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 450L)
+                                    mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 1_200L)
                                 }
                             }
-                        }, "shizuku-wm-reset").apply { isDaemon = true; start() }
-                    }
+                        }
+                    }, "shizuku-wm-reset").apply { isDaemon = true; start() }
                 }
                 uiTwinWrap.setTwinMode(w >= 3840 && logicalW >= 3840)
                 forcedScaleWarning = box3dScaleForcedWarning(w, logicalW)
+                if (forcedScaleWarning == null) lastForcedWarnLogged = null
                 boxFullscreenActive = true
                 activeGlassesDisplayId = Display.DEFAULT_DISPLAY
                 activeGlassesW = w
@@ -1424,6 +1440,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     if (msg != lastForcedWarnLogged) {
                         lastForcedWarnLogged = msg
                         appendLog(msg)
+                        if (boxFullscreenActive) showBoxBanner(msg)
                     }
                 }
                 applyFullscreenUiVisibility()
@@ -1832,8 +1849,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     override fun onVideoActive() {
         runOnUiThread {
             hasVideoFrame = true
+            suppressGesturesFor(3_000L)
             appendLog("首帧视频已解码上屏")
             applyFullscreenUiVisibility()
+            if (!headTrackingEnabled) {
+                showBoxBanner("当前头追已关闭（0DoF）· 按菜单键打开「头追」可恢复 3DoF")
+            }
         }
     }
 
@@ -2040,10 +2061,18 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         GlassesGesture.TAP_SINGLE -> GestureAction.NONE
         GlassesGesture.TAP_DOUBLE -> GestureAction.RECENTER
         GlassesGesture.TAP_TRIPLE -> GestureAction.HOST_DOCK
-        GlassesGesture.TAP_HEAVY -> GestureAction.TOGGLE_HEAD_TRACK
+        GlassesGesture.TAP_HEAVY -> GestureAction.NONE
         GlassesGesture.TAP_LEFT -> GestureAction.HOST_BACK
         GlassesGesture.TAP_RIGHT -> GestureAction.TOGGLE_HUD
         GlassesGesture.HEAD_SHAKE -> GestureAction.RECENTER
+    }
+
+    private fun suppressGesturesFor(durationMs: Long = 3_000L) {
+        val until = System.currentTimeMillis() + durationMs
+        if (until > gestureSuppressUntilMs) {
+            gestureSuppressUntilMs = until
+        }
+        gestureDetector.reset()
     }
 
     private fun loadGesturePrefs(prefs: android.content.SharedPreferences) {
@@ -2061,6 +2090,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     private fun handleGestureImuSample(report: com.hayeco.flipspaces.core.spatial.ImuReport) {
         if (!gesturesEnabled) return
+        if (System.currentTimeMillis() < gestureSuppressUntilMs) {
+            gestureDetector.reset()
+            return
+        }
         val detected: DetectedGesture = gestureDetector.feed(report.timestampNs, report.gyro, report.accel) ?: return
         var action = gestureBindings[detected.gesture] ?: GestureAction.NONE
         if (action == GestureAction.NONE && (detected.gesture == GlassesGesture.TAP_LEFT || detected.gesture == GlassesGesture.TAP_RIGHT)) {
@@ -2556,9 +2589,16 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             else -> null
         }
 
+        internal fun shouldAttemptBoxSizeReset(
+            physicalW: Int,
+            logicalW: Int,
+            attempts: Int,
+            elapsedSinceLastMs: Long,
+        ): Boolean = physicalW >= 3840 && logicalW in 1 until physicalW && attempts < 5 && elapsedSinceLastMs >= 1_200L
+
         internal fun box3dScaleForcedWarning(physicalW: Int, logicalW: Int): String? =
             if (physicalW >= 3840 && logicalW in 1 until physicalW) {
-                "⚠ 检测到系统强制缩放 (${logicalW}→物理${physicalW})，3D 画面会被压在屏幕中央 960..2880！请执行 adb shell wm size reset 后重开 3D"
+                "⚠ GOOVIS 系统在切 3D 后强加了 ${logicalW} 居中缩放（物理 ${physicalW}），Android 14 禁止普通 App 自行解除。请在 D4 Lite 安装并开启 Shizuku 授权给 Pocket XR（即可自动恢复 3D），或执行 adb shell wm size reset"
             } else {
                 null
             }

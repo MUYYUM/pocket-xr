@@ -236,12 +236,13 @@ class GlassesGestureDetector {
         val validRot = j.peakOmega >= omegaNeed && j.peakJerk >= jerkNeed
         val validAcc = j.peakAccelG >= accelNeed
         if ((!validRot && !validAcc) || durationS > 0.15) return
-        if (j.preTurnRadS > 0.85 || j.quietBeforeS < 0.045) return
+        val minQuiet = if (tapRun.isEmpty()) 0.08 else 0.045
+        if (j.preTurnRadS > 0.85 || j.quietBeforeS < minQuiet) return
         val lastGap = if (tapRun.isEmpty()) Double.MAX_VALUE else j.startS - tapRun.last().startS
         if (lastGap < 0.11) return
         if (tapRun.isNotEmpty() && lastGap > TAP_GAP_MAX_S) tapRun.clear()
 
-        val heavy = (j.peakOmega >= 1.15 * scale && j.peakJerk >= 30.0 * scale) || j.peakAccelG >= 0.65 * scale
+        val heavy = (j.peakOmega >= 1.50 * scale && j.peakJerk >= 38.0 * scale) || j.peakAccelG >= 1.05 * scale
         val sideGate = 0.18 * scale
         val side = when {
             j.firstSignedOmegaY > sideGate || j.sideAccum > sideGate * 1.4 -> TapSide.LEFT
