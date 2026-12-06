@@ -86,6 +86,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var previewSurface: Surface? = null
     private var fullScreenSurface: Surface? = null
     private var boxModeEnabled: Boolean = false
+    private var defaultBoxDevice: Boolean = false
+    private var currentModeNote: String = ""
+    private var isExternalDisplayActive: Boolean = false
     private var boxFullscreenActive: Boolean = false
     private var forceShowConsole: Boolean = false
     private var hasVideoFrame: Boolean = false
@@ -154,6 +157,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val streamPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val hasTouch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
         val defaultBox = isBoxDisplayDevice(Build.MANUFACTURER, Build.MODEL, Build.BOARD, hasTouch)
+        defaultBoxDevice = defaultBox
         boxModeEnabled = if (streamPrefs.contains(KEY_BOX_FULLSCREEN)) {
             streamPrefs.getBoolean(KEY_BOX_FULLSCREEN, defaultBox)
         } else {
@@ -298,8 +302,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
         }
         val autoOpenSwitch = Switch(this).apply {
-            text = "插上眼镜自动进入串流显示模式"
-            isChecked = streamPrefs.getBoolean(KEY_AUTO_OPEN_DISPLAY, false)
+            text = "插上眼镜 / 打开应用时自动进入串流显示模式"
+            isChecked = streamPrefs.getBoolean(KEY_AUTO_OPEN_DISPLAY, defaultBox)
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(4), 0, px(4))
             setOnCheckedChangeListener { _, checked ->
@@ -774,6 +778,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 fullScreenSurfaceView.visibility = View.VISIBLE
                 previewHolderView.visibility = View.GONE
                 val modeNote = if (w >= 3840) "3D SBS ($w×$h)" else "2D ($w×$h)"
+                currentModeNote = modeNote
+                isExternalDisplayActive = false
                 previewHintView.text = "GOOVIS D4 Lite / 单屏直投模式 [$modeNote]：来流后自动全屏，按方向键/菜单呼出控制栏"
                 glassesStatusView.text = "显示模式：单屏全屏直投 [$modeNote | IMU：${imuTag()}]"
                 applyFullscreenUiVisibility()
@@ -787,6 +793,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             activeGlassesDisplayId = -1
             activeGlassesW = 0
             activeGlassesH = 0
+            currentModeNote = ""
+            isExternalDisplayActive = false
             previewHolderView.visibility = View.VISIBLE
             previewHintView.text = "未检测到眼镜外接屏：当前在手机预览窗显示（支持 2D 1920×1080 / 3D 3840×1080）"
             glassesStatusView.text = "显示模式：未连接外接屏（IMU：${imuTag()}）"
@@ -802,7 +810,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val prevW = activeGlassesW
         val prevH = activeGlassesH
         val modeNote = if (w >= 3840) "3D SBS ($w×$h)" else "2D 平屏 ($w×$h)"
-        glassesStatusView.text = "显示模式：外接屏 ${glasses.name} [$modeNote]"
+        currentModeNote = "${glasses.name} [$modeNote]"
+        isExternalDisplayActive = true
+        glassesStatusView.text = "显示模式：外接屏 ${glasses.name} [$modeNote | IMU：${imuTag()}]"
         previewHolderView.visibility = View.GONE
         previewHintView.text = "已投屏至外接眼镜 ($modeNote)：眼镜切 2D/3D 会自动通知主机重协商；可点「口袋黑屏防误触」"
         applyFullscreenUiVisibility()
@@ -987,6 +997,13 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     override fun onStats(stats: StreamIn.Stats) {
         runOnUiThread {
             val ht = imuTag()
+            if (isExternalDisplayActive && currentModeNote.isNotEmpty()) {
+                glassesStatusView.text = "显示模式：外接屏 $currentModeNote | IMU：$ht"
+            } else if (boxFullscreenActive && currentModeNote.isNotEmpty()) {
+                glassesStatusView.text = "显示模式：单屏全屏直投 [$currentModeNote | IMU：$ht]"
+            } else {
+                glassesStatusView.text = "显示模式：未连接外接屏（IMU：$ht）"
+            }
             val imuMode = if (stats.poseDirect) "POSE直传" else "IMU"
             val audioMode = if (stats.audioOn) stats.audioCodec.uppercase() else "OFF"
             val depthTag = if (stats.bitDepth == 10) " 10bit" else ""
@@ -1122,6 +1139,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val blob = "$manufacturer $model $board".lowercase(java.util.Locale.ROOT)
             return blob.contains("goovis") || blob.contains("d4") || blob.contains("rk3588")
         }
+
+        internal fun shouldLaunchStreamDisplayHome(
+            isBoxDevice: Boolean,
+            hasSavedAutoOpen: Boolean,
+            savedAutoOpen: Boolean,
+        ): Boolean = if (!isBoxDevice) false else (!hasSavedAutoOpen || savedAutoOpen)
 
         internal fun friendlyDeviceName(): String {
             val m = Build.MODEL.orEmpty().trim()

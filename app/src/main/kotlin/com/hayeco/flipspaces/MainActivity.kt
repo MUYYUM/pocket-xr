@@ -58,9 +58,17 @@ class MainActivity : ComponentActivity() {
     /** Opened on a DeX display: maximized once, then left to the user. */
     private var maximizeRequested = false
 
-    /** 0.5.37: a launch from the app's icon (or a recents return to it) goes to the trackpad, and this screen closes. */
+    /** 0.5.37 / 1.8.1: 点击图标进入触控板，若当前为 GOOVIS D4 Lite 等显示盒且未关闭直入显示端，则直达无线串流显示。 */
     private fun opensTrackpad(i: Intent?): Boolean {
         if (i?.action != Intent.ACTION_MAIN && i?.action != null) return false
+        if (GlassesAutoOpen.isStreamDisplayHomeDevice(this)) {
+            startActivity(
+                Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            )
+            finish()
+            return true
+        }
         // Unreleased (Woodboah, an Aura puck): on an Android XR device itself, the XR home with the PC screens instead.
         val home = if (XrHomeActivity.home(this) == com.hayeco.flipspaces.core.XrHost.Home.XR_HOME) XrHomeActivity::class.java else TrackpadActivity::class.java
         startActivity(Intent(this, home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))

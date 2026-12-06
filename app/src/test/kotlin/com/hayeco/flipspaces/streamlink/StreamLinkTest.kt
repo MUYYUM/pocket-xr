@@ -795,5 +795,11 @@ class StreamLinkTest {
         assertTrue(InDisplayActivity.isBoxDisplayDevice("Generic", "Box", "unknown", hasTouchscreen = false))
         assertFalse(InDisplayActivity.isBoxDisplayDevice("OnePlus", "PHB110", "kalama", hasTouchscreen = true))
         assertFalse(InDisplayActivity.isBoxDisplayDevice("motorola", "edge s pro", "kona", hasTouchscreen = true))
+
+        // 3. GOOVIS D4 Lite 开机/点图标默认直进无线显示端；手机保持默认触控板路径
+        assertTrue(InDisplayActivity.shouldLaunchStreamDisplayHome(isBoxDevice = true, hasSavedAutoOpen = false, savedAutoOpen = false))
+        assertTrue(InDisplayActivity.shouldLaunchStreamDisplayHome(isBoxDevice = true, hasSavedAutoOpen = true, savedAutoOpen = true))
+        assertFalse(InDisplayActivity.shouldLaunchStreamDisplayHome(isBoxDevice = true, hasSavedAutoOpen = true, savedAutoOpen = false))
+        assertFalse(InDisplayActivity.shouldLaunchStreamDisplayHome(isBoxDevice = false, hasSavedAutoOpen = true, savedAutoOpen = true))
     }
 }

@@ -87,10 +87,35 @@ object GlassesAutoOpen {
     @Volatile
     var streamDisplayActive: Boolean = false
 
-    /** 1.6.69: when enabled on Edge S Pro, plugging glasses automatically opens [com.hayeco.flipspaces.streamin.InDisplayActivity]. */
-    fun autoStreamDisplayEnabled(context: Context): Boolean =
-        context.getSharedPreferences("stream_prefs", Context.MODE_PRIVATE)
-            .getBoolean("auto_open_stream_display", false)
+    /** 1.6.69 / 1.8.1: Edge S Pro 转接盒或 GOOVIS D4 Lite 一体盒模式——插上眼镜自动拉起无线串流显示端。 */
+    fun autoStreamDisplayEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("stream_prefs", Context.MODE_PRIVATE)
+        val hasTouch = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+        val boxDefault = com.hayeco.flipspaces.streamin.InDisplayActivity.isBoxDisplayDevice(
+            android.os.Build.MANUFACTURER,
+            android.os.Build.MODEL,
+            android.os.Build.BOARD,
+            hasTouch,
+        )
+        return prefs.getBoolean("auto_open_stream_display", boxDefault)
+    }
+
+    /** 1.8.1: 检测当前设备是否为 GOOVIS D4 Lite 等默认作为无线显示接收端运行的桌面/眼镜盒子。 */
+    fun isStreamDisplayHomeDevice(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("stream_prefs", Context.MODE_PRIVATE)
+        val hasTouch = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+        val boxDefault = com.hayeco.flipspaces.streamin.InDisplayActivity.isBoxDisplayDevice(
+            android.os.Build.MANUFACTURER,
+            android.os.Build.MODEL,
+            android.os.Build.BOARD,
+            hasTouch,
+        )
+        return com.hayeco.flipspaces.streamin.InDisplayActivity.shouldLaunchStreamDisplayHome(
+            isBoxDevice = boxDefault,
+            hasSavedAutoOpen = prefs.contains("auto_open_stream_display"),
+            savedAutoOpen = prefs.getBoolean("auto_open_stream_display", false),
+        )
+    }
 
     private val permissionResult = Shizuku.OnRequestPermissionResultListener { _, result ->
         main.post { shizukuAnswered(result == android.content.pm.PackageManager.PERMISSION_GRANTED) }
