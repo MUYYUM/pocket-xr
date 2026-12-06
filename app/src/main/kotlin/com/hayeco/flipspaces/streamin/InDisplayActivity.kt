@@ -490,7 +490,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }
 
         rootWrap.addView(fullScreenSurfaceView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        uiTwinWrap = SbsTwinViewGroup(this).apply {
+        uiTwinWrap = SbsTwinViewGroup(this) { refreshDisplayTarget() }.apply {
             addView(contentScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(boxHudOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(
@@ -541,6 +541,11 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             forceShowConsole = false
             refreshDisplayTarget()
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        mainHandler.post { refreshDisplayTarget() }
     }
 
     private fun resolvePreferredInitialSize(): Pair<Int, Int> {
@@ -1143,7 +1148,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
      * 1.8.3: 在 3840×1080 双目全宽 3D 模式下，将子界面按单眼半宽 (1920px) 布局并镜像复制到右眼，
      * 使控制台、悬浮遥控 HUD 与提示横幅不再横跨中缝被左右眼劈成两半。
      */
-    private class SbsTwinViewGroup(context: Context) : FrameLayout(context) {
+    private class SbsTwinViewGroup(
+        context: Context,
+        private val onWidthChanged: () -> Unit = {},
+    ) : FrameLayout(context) {
         private var twinEnabled = false
 
         fun setTwinMode(enabled: Boolean) {
@@ -1151,6 +1159,13 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             twinEnabled = enabled
             requestLayout()
             invalidate()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (oldw > 0 && w != oldw) {
+                post(onWidthChanged)
+            }
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

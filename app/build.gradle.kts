@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 1.8.3: Binocular twin-eye UI rendering (SbsTwinViewGroup) & forced-scale 3D pillarbox warning on GOOVIS D4 Lite.
-        versionCode = 264
-        versionName = "1.8.3"
+        // 1.8.4: Binocular twin-eye UI rendering (SbsTwinViewGroup) with live configuration/size refresh & D4 Lite 3D forced-scale warning.
+        versionCode = 265
+        versionName = "1.8.4"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB
