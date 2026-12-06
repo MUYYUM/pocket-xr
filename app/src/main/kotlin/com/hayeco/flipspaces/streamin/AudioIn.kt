@@ -184,10 +184,10 @@ class AudioIn(val useOpus: Boolean = false) {
         runCatching { track?.pause() }
         runCatching { track?.flush() }
         runCatching { track?.stop() }
-        runCatching { track?.release() }
-        track = null
         runCatching { worker?.join(300) }
         worker = null
+        runCatching { track?.release() }
+        track = null
         runCatching { opusDecoder?.close() }
         opusDecoder = null
     }

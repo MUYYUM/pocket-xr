@@ -200,10 +200,10 @@ class AudioOut(
             callbackRegistered = false
         }
         runCatching { recorder?.stop() }
-        runCatching { recorder?.release() }
-        recorder = null
         runCatching { worker?.join(300) }
         worker = null
+        runCatching { recorder?.release() }
+        recorder = null
         runCatching { opusEncoder?.close() }
         opusEncoder = null
         activeOpus = false

@@ -449,7 +449,7 @@ internal class FrameAssembler(
         if (curData.size < needed) curData = ByteArray(needed)
         if (curSeen.size < frags) curSeen = BooleanArray(frags) else java.util.Arrays.fill(curSeen, 0, frags, false)
         if (curNacked.size < frags) curNacked = BooleanArray(frags) else java.util.Arrays.fill(curNacked, 0, frags, false)
-        curLens = IntArray(frags)
+        if (curLens.size < frags) curLens = IntArray(frags)
     }
 
     private fun intLE(b: ByteArray, o: Int): Int =

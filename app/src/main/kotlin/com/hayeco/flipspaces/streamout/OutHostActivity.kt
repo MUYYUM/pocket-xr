@@ -18,6 +18,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Switch
 import android.widget.TextView
@@ -139,6 +140,13 @@ class OutHostActivity : Activity() {
             adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, modes.map { it.label })
             setSelection(modes.indexOf(savedRes).coerceAtLeast(0))
             background = roundRect("#0B1018", px(10), "#223044")
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    val key = modes.getOrElse(pos) { StreamOut.ResolutionMode.AUTO }.key
+                    prefs.edit().putString(StreamOutService.KEY_RES_MODE, key).apply()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
         }
         val resWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(4)
@@ -155,6 +163,13 @@ class OutHostActivity : Activity() {
             adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, qualities.map { it.label })
             setSelection(qualities.indexOf(savedQuality).coerceAtLeast(0))
             background = roundRect("#0B1018", px(10), "#223044")
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    val key = qualities.getOrElse(pos) { StreamOut.QualityPreset.BALANCED }.key
+                    prefs.edit().putString(StreamOutService.KEY_QUALITY, key).apply()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
         }
         val qualWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(4)
@@ -172,6 +187,13 @@ class OutHostActivity : Activity() {
             adapter = ArrayAdapter(this@OutHostActivity, android.R.layout.simple_spinner_dropdown_item, fpsLabels)
             setSelection(fpsValues.indexOf(savedFps).coerceAtLeast(0))
             background = roundRect("#0B1018", px(10), "#223044")
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    val valFps = fpsValues.getOrElse(pos) { 60 }
+                    prefs.edit().putInt(StreamOutService.KEY_FPS, valFps).apply()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
         }
         val fpsWrapParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(4)

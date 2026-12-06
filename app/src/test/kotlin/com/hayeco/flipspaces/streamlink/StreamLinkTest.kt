@@ -14,6 +14,7 @@ import com.hayeco.flipspaces.streamin.AudioIn
 import com.hayeco.flipspaces.streamin.DecoderIn
 import com.hayeco.flipspaces.streamin.InDisplayActivity
 import com.hayeco.flipspaces.streamin.StreamIn
+import com.hayeco.flipspaces.streamin.WallBackdropMode
 import com.hayeco.flipspaces.streamin.WallLayoutMath
 import com.hayeco.flipspaces.streamin.WallLayoutMode
 import com.hayeco.flipspaces.streamin.WallScalePreset
@@ -924,5 +925,9 @@ class StreamLinkTest {
         assertEquals(68f, compactFov, 0.01f)
         assertEquals(62f, standardFov, 0.01f)
         assertEquals(57f, cinemaFov, 0.01f)
+
+        // 2.1.0: AR透视/深空影院背景模式循环
+        assertEquals(WallBackdropMode.CINEMA_DARK, WallBackdropMode.AR_TRANSPARENT.next())
+        assertEquals(WallBackdropMode.AR_TRANSPARENT, WallBackdropMode.CINEMA_DARK.next())
     }
 }

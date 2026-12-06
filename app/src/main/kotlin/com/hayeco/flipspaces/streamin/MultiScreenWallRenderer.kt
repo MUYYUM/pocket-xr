@@ -68,6 +68,20 @@ enum class WallScalePreset(val label: String, val factor: Float) {
 }
 
 /**
+ * Multi-screen optical backdrop mode on birdbath waveguides (VITURE Pro Gen1).
+ */
+enum class WallBackdropMode(val label: String) {
+    AR_TRANSPARENT("AR透视"),
+    CINEMA_DARK("深空影院"),
+    ;
+
+    fun next(): WallBackdropMode = when (this) {
+        AR_TRANSPARENT -> CINEMA_DARK
+        CINEMA_DARK -> AR_TRANSPARENT
+    }
+}
+
+/**
  * Pure geometry helpers for 3D curved arc panels and 2D flat tiled multi-screen walls.
  */
 object WallLayoutMath {
@@ -238,6 +252,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     private var uActiveLoc = -1
     private var uHasFrameLoc = -1
     private var uBorderColorLoc = -1
+    private var uArTransparentLoc = -1
 
     private var badgeProgram = 0
     private var uBadgeMvpLoc = -1
@@ -249,6 +264,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     @Volatile private var hostBadges: Map<String, String> = emptyMap()
     @Volatile private var mode: WallLayoutMode = WallLayoutMode.WALL_3D
     @Volatile private var scalePreset: WallScalePreset = WallScalePreset.STANDARD
+    @Volatile private var backdropMode: WallBackdropMode = WallBackdropMode.AR_TRANSPARENT
     @Volatile private var anchorPose: Quat = Quat.IDENTITY
     @Volatile private var anchorInit = false
     @Volatile private var running = false
@@ -285,6 +301,10 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
 
     fun setScalePreset(next: WallScalePreset) {
         scalePreset = next
+    }
+
+    fun setBackdropMode(next: WallBackdropMode) {
+        backdropMode = next
     }
 
     override fun updateHostBadges(badges: Map<String, String>) {
@@ -502,9 +522,13 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
             }
         }
 
-        // Obsidian Glass backdrop #080C12
+        // Pure OLED-off black (0,0,0) in AR_TRANSPARENT mode for zero glowing dark haze on waveguide glasses
         GLES30.glViewport(0, 0, outWidth, outHeight)
-        GLES30.glClearColor(0.031f, 0.047f, 0.071f, 1.0f)
+        if (backdropMode == WallBackdropMode.AR_TRANSPARENT) {
+            GLES30.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
+        } else {
+            GLES30.glClearColor(0.031f, 0.047f, 0.071f, 1.0f)
+        }
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
         val visibleSlots = snapshot.take(4)
@@ -619,6 +643,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         GLES30.glUniform2f(uUVRangeLoc, uMin, uMax)
         GLES30.glUniform1f(uActiveLoc, if (isActive) 1.0f else 0.0f)
         GLES30.glUniform1f(uHasFrameLoc, if (slot.hasFrame) 1.0f else 0.0f)
+        GLES30.glUniform1f(uArTransparentLoc, if (backdropMode == WallBackdropMode.AR_TRANSPARENT) 1.0f else 0.0f)
         if (isActive) {
             // Obsidian Teal #2DD4BF
             GLES30.glUniform3f(uBorderColorLoc, 0.176f, 0.831f, 0.749f)
@@ -768,6 +793,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
             uniform samplerExternalOES uTex;
             uniform float uActive;
             uniform float uHasFrame;
+            uniform float uArTransparent;
             uniform vec3 uBorderColor;
             out vec4 fragColor;
 
@@ -785,10 +811,18 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
 
                 vec4 video = uHasFrame > 0.5
                     ? texture(uTex, vTexCoord)
-                    : vec4(0.063, 0.090, 0.133, 1.0);
+                    : (uArTransparent > 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(0.063, 0.090, 0.133, 1.0));
+                vec3 baseRgb = video.rgb;
+                if (uArTransparent > 0.5 && uHasFrame > 0.5) {
+                    float maxCh = max(baseRgb.r, max(baseRgb.g, baseRgb.b));
+                    baseRgb *= smoothstep(0.018, 0.055, maxCh);
+                }
                 float borderW = uActive > 0.5 ? 0.014 : 0.007;
                 float borderMask = smoothstep(-borderW - 0.004, -borderW, dist);
-                vec3 rgb = mix(video.rgb, uBorderColor, borderMask * (uActive > 0.5 ? 0.92 : 0.65));
+                float borderStrength = uArTransparent > 0.5
+                    ? (uActive > 0.5 ? 0.72 : (uHasFrame > 0.5 ? 0.0 : 0.35))
+                    : (uActive > 0.5 ? 0.92 : 0.65);
+                vec3 rgb = mix(baseRgb, uBorderColor, borderMask * borderStrength);
                 fragColor = vec4(rgb, alpha);
             }
             """.trimIndent(),
@@ -806,6 +840,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         uActiveLoc = GLES30.glGetUniformLocation(program, "uActive")
         uHasFrameLoc = GLES30.glGetUniformLocation(program, "uHasFrame")
         uBorderColorLoc = GLES30.glGetUniformLocation(program, "uBorderColor")
+        uArTransparentLoc = GLES30.glGetUniformLocation(program, "uArTransparent")
 
         val bvs = compileShader(
             GLES30.GL_VERTEX_SHADER,

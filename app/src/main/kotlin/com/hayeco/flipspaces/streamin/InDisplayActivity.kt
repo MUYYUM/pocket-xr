@@ -75,7 +75,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var hudFirstFocusBtn: Button
     private lateinit var hudLayoutBtn: Button
     private lateinit var hudScaleBtn: Button
+    private lateinit var hudBackdropBtn: Button
     private lateinit var consoleLayoutBtn: Button
+    private lateinit var consoleBackdropBtn: Button
     private lateinit var pocketOverlay: FrameLayout
     private lateinit var uiTwinWrap: SbsTwinViewGroup
 
@@ -107,6 +109,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var currentHosts: List<StreamIn.HostInfo> = emptyList()
     private var wallLayoutMode: WallLayoutMode = WallLayoutMode.WALL_3D
     private var wallScalePreset: WallScalePreset = WallScalePreset.STANDARD
+    private var wallBackdropMode: WallBackdropMode = WallBackdropMode.AR_TRANSPARENT
     private var wallRenderer: MultiScreenWallRenderer? = null
     private var wallAttachedSurface: Surface? = null
     private var wallAttachedW: Int = 0
@@ -189,6 +192,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         wallScalePreset = runCatching {
             WallScalePreset.valueOf(streamPrefs.getString(KEY_WALL_SCALE, WallScalePreset.STANDARD.name) ?: WallScalePreset.STANDARD.name)
         }.getOrDefault(WallScalePreset.STANDARD)
+        wallBackdropMode = runCatching {
+            WallBackdropMode.valueOf(streamPrefs.getString(KEY_WALL_BACKDROP, WallBackdropMode.AR_TRANSPARENT.name) ?: WallBackdropMode.AR_TRANSPARENT.name)
+        }.getOrDefault(WallBackdropMode.AR_TRANSPARENT)
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -294,6 +300,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         consoleLayoutBtn = makeBtn("布局：${wallLayoutMode.label}", "#122E32").apply {
             setOnClickListener { cycleWallLayoutMode(streamPrefs) }
         }
+        consoleBackdropBtn = makeBtn("背景：${wallBackdropMode.label}", "#131C2B").apply {
+            setOnClickListener { cycleWallBackdropMode(streamPrefs) }
+        }
         val recenterBtn = makeBtn("回正视角", "#131C2B").apply {
             setOnClickListener {
                 wallRenderer?.recenter()
@@ -304,12 +313,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         val pocketBtn = makeBtn("口袋锁屏", "#161F2E").apply {
             setOnClickListener { setPocketShield(true) }
         }
-        val lpThirdLeft = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f).apply { rightMargin = px(6) }
-        val lpThirdMid = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { rightMargin = px(6) }
-        val lpThirdRight = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
-        btnRow2.addView(consoleLayoutBtn, lpThirdLeft)
-        btnRow2.addView(recenterBtn, lpThirdMid)
-        btnRow2.addView(pocketBtn, lpThirdRight)
+        val lpQuad0 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { rightMargin = px(6) }
+        val lpQuad1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply { rightMargin = px(6) }
+        val lpQuad2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { rightMargin = px(6) }
+        val lpQuad3 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
+        btnRow2.addView(consoleLayoutBtn, lpQuad0)
+        btnRow2.addView(consoleBackdropBtn, lpQuad1)
+        btnRow2.addView(recenterBtn, lpQuad2)
+        btnRow2.addView(pocketBtn, lpQuad3)
 
         card.addView(glassesStatusView)
         card.addView(liveStatsView)
@@ -414,7 +425,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         // GOOVIS D4 Lite 全屏遥控器悬浮菜单（方向键选择，确认键执行，菜单/返回呼出）
         boxHudOverlay = FrameLayout(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#7A04070B"))
+            setBackgroundColor(if (wallBackdropMode == WallBackdropMode.AR_TRANSPARENT) Color.TRANSPARENT else Color.parseColor("#7A04070B"))
             val hudCard = LinearLayout(this@InDisplayActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 background = roundRect("#E6101722", px(14), "#263449")
@@ -452,6 +463,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     resetHudAutoHide()
                 }
             }
+            hudBackdropBtn = makeBtn("背景：${wallBackdropMode.label}", "#131C2B").apply {
+                setOnClickListener {
+                    cycleWallBackdropMode(streamPrefs)
+                    resetHudAutoHide()
+                }
+            }
             val hudRecenterBtn = makeBtn("回正视角", "#131C2B").apply {
                 setOnClickListener {
                     wallRenderer?.recenter()
@@ -473,7 +490,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val hudQuitBtn = makeBtn("退出", "#7F1D1D").apply {
                 setOnClickListener { finish() }
             }
-            listOf(hudFirstFocusBtn, hudLayoutBtn, hudScaleBtn, hudRecenterBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
+            listOf(hudFirstFocusBtn, hudLayoutBtn, hudScaleBtn, hudBackdropBtn, hudRecenterBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
                 val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) leftMargin = px(8)
                 }
@@ -949,6 +966,19 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         showBoxBanner("3D 画面缩放：${wallScalePreset.label} (${(wallScalePreset.factor * 100).toInt()}%)")
     }
 
+    private fun cycleWallBackdropMode(prefs: android.content.SharedPreferences) {
+        wallBackdropMode = wallBackdropMode.next()
+        prefs.edit().putString(KEY_WALL_BACKDROP, wallBackdropMode.name).apply()
+        val label = "背景：${wallBackdropMode.label}"
+        if (::hudBackdropBtn.isInitialized) hudBackdropBtn.text = label
+        if (::consoleBackdropBtn.isInitialized) consoleBackdropBtn.text = label
+        if (::boxHudOverlay.isInitialized) {
+            boxHudOverlay.setBackgroundColor(if (wallBackdropMode == WallBackdropMode.AR_TRANSPARENT) Color.TRANSPARENT else Color.parseColor("#7A04070B"))
+        }
+        wallRenderer?.setBackdropMode(wallBackdropMode)
+        showBoxBanner("背景模式：${wallBackdropMode.label}")
+    }
+
     private fun cycleWallLayoutMode(prefs: android.content.SharedPreferences) {
         wallLayoutMode = wallLayoutMode.next()
         prefs.edit().putString(KEY_WALL_LAYOUT, wallLayoutMode.name).apply()
@@ -998,6 +1028,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val wr = wallRenderer ?: MultiScreenWallRenderer().also { wallRenderer = it }
             wr.setLayoutMode(wallLayoutMode)
             wr.setScalePreset(wallScalePreset)
+            wr.setBackdropMode(wallBackdropMode)
             s.setMultiSurfaceProvider(wr)
             if (outSurface != null && outSurface.isValid) {
                 if (wallAttachedSurface !== outSurface || wallAttachedW != outW || wallAttachedH != outH) {
@@ -1469,6 +1500,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val KEY_BOX_FULLSCREEN = "box_fullscreen_mode"
         private const val KEY_WALL_LAYOUT = "wall_layout_mode"
         private const val KEY_WALL_SCALE = "wall_scale_preset"
+        private const val KEY_WALL_BACKDROP = "wall_backdrop_mode"
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L
