@@ -1157,6 +1157,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         fun setTwinMode(enabled: Boolean) {
             if (twinEnabled == enabled) return
             twinEnabled = enabled
+            // 1.8.5: HWUI RecordingCanvas 无法在同一帧对同一子 View RenderNode 平移重绘两次；
+            // 双目镜像开启时使用软件层绘制（视频 SurfaceView 在外层，完全不受影响），确保左右眼 UI 100% 同步。
+            setLayerType(if (enabled) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_NONE, null)
             requestLayout()
             invalidate()
         }
