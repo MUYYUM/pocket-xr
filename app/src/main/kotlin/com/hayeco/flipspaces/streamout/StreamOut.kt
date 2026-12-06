@@ -3,6 +3,7 @@ package com.hayeco.flipspaces.streamout
 import android.content.Context
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
+import android.os.Build
 import com.hayeco.flipspaces.spatial.HeadTracker
 import com.hayeco.flipspaces.spatial.SpaceActivity
 import com.hayeco.flipspaces.spatial.SpaceCommand
@@ -229,7 +230,7 @@ class StreamOut(
         }
         val want10Bit = prefer10Bit && wantCodec == LinkSession.CODEC_HEVC && EncoderOut.supportsHevc10Bit(probeW, probeH)
         val s = LinkSession(
-            name = "OnePlus 11 (Pocket XR)",
+            name = defaultHostName(),
             pairCode = pairCode,
             width = reqW,
             height = reqH,
@@ -874,5 +875,16 @@ class StreamOut(
         private const val CLOCK_PING_MS = 2_000L
         private const val RECONNECT_DELAY_MS = 2_500L
         private const val FAST_RECONNECT_DELAY_MS = 400L
+
+        internal fun defaultHostName(model: String = Build.MODEL.orEmpty()): String {
+            val m = model.trim()
+            val friendly = when {
+                m.equals("PHB110", ignoreCase = true) -> "OnePlus 11"
+                m.startsWith("XT2153", ignoreCase = true) -> "Edge S Pro"
+                m.isNotEmpty() -> m
+                else -> "Android Host"
+            }
+            return "$friendly (Pocket XR)"
+        }
     }
 }

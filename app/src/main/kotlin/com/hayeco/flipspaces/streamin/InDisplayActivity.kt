@@ -455,6 +455,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 },
             )
             setOnClickListener { setBoxHudVisible(false) }
+            // setOnClickListener 会默认打开 focusable，显式关闭以免遥控器切源重建芯片后焦点被遮罩吞掉
+            isFocusable = false
         }
 
         boxBannerView = TextView(this).apply {
@@ -602,6 +604,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         }
 
         if (::hudHostsContainer.isInitialized) {
+            val prevHudFocus = if (boxHudVisible && ::boxHudOverlay.isInitialized) boxHudOverlay.findFocus() else null
+            val wasOnChipOrNext = prevHudFocus == null ||
+                prevHudFocus === hudFirstFocusBtn ||
+                prevHudFocus.parent === hudHostsContainer
             hudHostsContainer.removeAllViews()
             if (hosts.isEmpty()) {
                 hudHostsContainer.addView(
@@ -626,6 +632,11 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                         if (idx > 0) leftMargin = px(8)
                     }
                     hudHostsContainer.addView(chip, lp)
+                }
+            }
+            if (boxHudVisible && ::hudFirstFocusBtn.isInitialized && (wasOnChipOrNext || boxHudOverlay.findFocus() == null)) {
+                hudFirstFocusBtn.post {
+                    if (boxHudVisible) hudFirstFocusBtn.requestFocus()
                 }
             }
         }
@@ -1085,7 +1096,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         logLines += line
         while (logLines.size > MAX_LOGS) logLines.removeAt(0)
         logView.text = logLines.joinToString("\n")
-        scrollView.post { scrollView.fullScroll(ScrollView.FOCUS_DOWN) }
+        scrollView.post { scrollView.scrollTo(0, logView.bottom) }
     }
 
     private fun makeBtn(label: String, hexBg: String): Button {

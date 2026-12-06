@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 1.8.6: Half-width (1920x1080) right-eye bitmap mirror avoiding HWUI 8.29MB software layer limit.
-        versionCode = 267
-        versionName = "1.8.6"
+        // 1.8.7: Distinct multi-host names, discovery tap auto-3D, and decoder forceReset on host switch.
+        versionCode = 268
+        versionName = "1.8.7"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB

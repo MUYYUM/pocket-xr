@@ -392,6 +392,7 @@ class OutHostActivity : Activity() {
                 textSize = 12f
                 setOnClickListener {
                     hostInput.setText(p.ip)
+                    resSpinner.setSelection(0)
                     beginStartFlow()
                 }
             }

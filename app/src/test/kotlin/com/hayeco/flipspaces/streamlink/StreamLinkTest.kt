@@ -862,5 +862,11 @@ class StreamLinkTest {
         assertNotNull(InDisplayActivity.box3dScaleForcedWarning(physicalW = 3840, logicalW = 1920))
         assertNull(InDisplayActivity.box3dScaleForcedWarning(physicalW = 3840, logicalW = 3840))
         assertNull(InDisplayActivity.box3dScaleForcedWarning(physicalW = 1920, logicalW = 1920))
+
+        // 4. 多主机设备名称识别（避免非一加主机也上报 OnePlus 11 导致 3 主机名撞车）
+        assertEquals("OnePlus 11 (Pocket XR)", StreamOut.defaultHostName("PHB110"))
+        assertEquals("Edge S Pro (Pocket XR)", StreamOut.defaultHostName("XT2153-1"))
+        assertEquals("Pixel 9 (Pocket XR)", StreamOut.defaultHostName("Pixel 9"))
+        assertEquals("Android Host (Pocket XR)", StreamOut.defaultHostName(""))
     }
 }

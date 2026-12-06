@@ -447,7 +447,7 @@ class StreamIn(
             if (surf != null && surf.isValid) {
                 val curDec = decoder
                 if (curDec != null) {
-                    curDec.configure(streamWidth, streamHeight, activeMime, streamFps)
+                    curDec.configure(streamWidth, streamHeight, activeMime, streamFps, forceReset = true)
                 } else {
                     decoder = DecoderIn(streamWidth, streamHeight, surf, activeMime, streamFps) { queue ->
                         feedback(queue, 0)

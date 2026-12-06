@@ -79,15 +79,21 @@ class DecoderIn(
         configure(width, height, codecMime, curFps)
     }
 
-    /** 配置解码器（分辨率、编码格式或目标帧率变化时在解码线程无锁重建）。 */
-    fun configure(w: Int, h: Int, mime: String = MediaFormat.MIMETYPE_VIDEO_HEVC, fps: Int = curFps) {
+    /** 配置解码器（分辨率、编码格式或目标帧率变化时在解码线程无锁重建；多主机切源传 [forceReset] 强制刷新参考帧与位深状态）。 */
+    fun configure(
+        w: Int,
+        h: Int,
+        mime: String = MediaFormat.MIMETYPE_VIDEO_HEVC,
+        fps: Int = curFps,
+        forceReset: Boolean = false,
+    ) {
         if (closed) return
         val clampedFps = fps.coerceIn(30, 120)
-        handler.post { configureOnThread(w, h, mime, clampedFps) }
+        handler.post { configureOnThread(w, h, mime, clampedFps, forceReset) }
     }
 
-    private fun configureOnThread(w: Int, h: Int, mime: String, fps: Int) {
-        if (closed || (codec != null && curW == w && curH == h && curMime == mime)) {
+    private fun configureOnThread(w: Int, h: Int, mime: String, fps: Int, forceReset: Boolean) {
+        if (closed || (!forceReset && codec != null && curW == w && curH == h && curMime == mime)) {
             if (curFps != fps) {
                 curFps = fps
                 applySurfaceFrameRate(output, fps)
