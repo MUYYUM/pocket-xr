@@ -1,6 +1,133 @@
 package com.hayeco.flipspaces.core.spatial
 
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * 2.6.0: Compensates slow MEMS yaw drift for glasses sending pre-fused orientation quaternions
+ * (e.g. VITURE Pro Gen1 over [Wire.TYPE_POSE]). Learns steady residual yaw rate across agreeing
+ * quiet windows without disturbing deliberate head turns.
+ */
+class PoseYawDriftCompensator {
+    private var prevRaw: Quat? = null
+    private var prevNs: Long = Long.MIN_VALUE
+    private var driftRadPerS: Double = 0.0
+    private var offsetRad: Double = 0.0
+    private var lastAgreedRate: Double? = null
+
+    private var bucketTime = 0.0
+    private var bucketYaw = 0.0
+    private var bucketMaxGyro = 0f
+
+    private var winTime = 0.0
+    private var totalBuckets = 0
+    private var quietBuckets = 0
+    private var quietYawSum = 0.0
+    private var quietTimeSum = 0.0
+
+    val driftDegPerMin: Float
+        get() = Math.toDegrees(driftRadPerS).toFloat() * 60f
+
+    fun update(rawOrientation: Quat, gyro: Vec3, timestampNs: Long): Quat {
+        val nq = rawOrientation.normalized()
+        val prev = prevRaw
+        val dt = if (prev == null || prevNs == Long.MIN_VALUE) -1.0 else (timestampNs - prevNs) / 1e9
+        prevRaw = nq
+        prevNs = timestampNs
+        if (prev == null || dt <= 0.0 || dt > 0.25) {
+            return applyOffset(nq)
+        }
+
+        var d = (nq * prev.conjugate()).normalized()
+        if (d.w < 0f) d = Quat(-d.w, -d.x, -d.y, -d.z)
+        val sinHalf = sqrt((d.x * d.x + d.y * d.y + d.z * d.z).toDouble())
+        val dYaw = if (sinHalf < 1e-9) {
+            2.0 * d.y.toDouble()
+        } else {
+            val angle = 2.0 * atan2(sinHalf, d.w.toDouble())
+            angle * (d.y.toDouble() / sinHalf)
+        }
+
+        bucketTime += dt
+        bucketYaw += dYaw
+        val gNorm = gyro.length
+        if (gNorm > bucketMaxGyro) bucketMaxGyro = gNorm
+
+        if (bucketTime >= BUCKET_S) {
+            val rate = abs(bucketYaw / bucketTime)
+            totalBuckets++
+            if (bucketMaxGyro < QUIET_GYRO_RAD_S && rate < QUIET_YAW_RATE_RAD_S) {
+                quietBuckets++
+                quietYawSum += bucketYaw
+                quietTimeSum += bucketTime
+            }
+            bucketTime = 0.0
+            bucketYaw = 0.0
+            bucketMaxGyro = 0f
+        }
+
+        winTime += dt
+        if (winTime >= WINDOW_S) {
+            if (totalBuckets > 0 && quietBuckets.toDouble() / totalBuckets >= QUIET_SHARE_MIN && quietTimeSum >= WINDOW_S * 0.5) {
+                val winRate = (quietYawSum / quietTimeSum).coerceIn(-MAX_DRIFT_RAD_S, MAX_DRIFT_RAD_S)
+                val prevRate = lastAgreedRate
+                if (prevRate != null && abs(winRate - prevRate) <= AGREE_TOL_RAD_S) {
+                    val pairMean = (winRate + prevRate) * 0.5
+                    driftRadPerS = (driftRadPerS * 0.70 + pairMean * 0.30).coerceIn(-MAX_DRIFT_RAD_S, MAX_DRIFT_RAD_S)
+                }
+                lastAgreedRate = winRate
+            }
+            winTime = 0.0
+            totalBuckets = 0
+            quietBuckets = 0
+            quietYawSum = 0.0
+            quietTimeSum = 0.0
+        }
+
+        offsetRad -= driftRadPerS * dt
+        return applyOffset(nq)
+    }
+
+    private fun applyOffset(nq: Quat): Quat {
+        if (abs(offsetRad) < 1e-9) return nq
+        val half = offsetRad * 0.5
+        val corr = Quat(cos(half).toFloat(), 0f, sin(half).toFloat(), 0f)
+        return (corr * nq).normalized()
+    }
+
+    fun onRecentre() {
+        offsetRad = 0.0
+    }
+
+    fun reset() {
+        prevRaw = null
+        prevNs = Long.MIN_VALUE
+        driftRadPerS = 0.0
+        offsetRad = 0.0
+        lastAgreedRate = null
+        bucketTime = 0.0
+        bucketYaw = 0.0
+        bucketMaxGyro = 0f
+        winTime = 0.0
+        totalBuckets = 0
+        quietBuckets = 0
+        quietYawSum = 0.0
+        quietTimeSum = 0.0
+    }
+
+    companion object {
+        private const val BUCKET_S = 0.2
+        private const val WINDOW_S = 8.0
+        private const val QUIET_SHARE_MIN = 0.80
+        private const val QUIET_GYRO_RAD_S = 0.045f
+        private const val QUIET_YAW_RATE_RAD_S = 0.015
+        private const val AGREE_TOL_RAD_S = 0.0025
+        private const val MAX_DRIFT_RAD_S = 0.006
+    }
+}
 
 /**
  * How the glasses' sensor axes map onto the head frame (x right, y up, z back). The One family
@@ -756,6 +883,7 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
     private var reference = Quat.IDENTITY
     private var lastOmega = Vec3.ZERO
     private var gravityNorm = 0f
+    private val poseDrift = PoseYawDriftCompensator()
 
     /** Latest raw accelerometer (sensor axes), for the axis check on the diagnostics screen. */
     var lastRawAccel: Vec3 = Vec3.ZERO
@@ -763,6 +891,8 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
 
     var samples: Long = 0
         private set
+
+    val poseYawDriftDegPerMin: Float get() = poseDrift.driftDegPerMin
 
     /** Feeds one IMU or pre-fused POSE report. Magnetometer reports are ignored. Returns the new pose or null. */
     fun update(report: ImuReport): HeadPose? {
@@ -783,8 +913,9 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         if (!nq.w.isFinite() || !nq.x.isFinite() || !nq.y.isFinite() || !nq.z.isFinite()) {
             return pose(timestampNs)
         }
-        q = nq
-        lastOmega = settings.axes.apply(rawGyro)
+        val gyroHead = settings.axes.apply(rawGyro)
+        q = poseDrift.update(nq, gyroHead, timestampNs)
+        lastOmega = gyroHead
         initialised = true
         lastNs = timestampNs
         val gReact = q.conjugate().rotate(Vec3(0f, AirImuProtocol.G, 0f))
@@ -2051,6 +2182,7 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         recentrePitchDeg = pitch
         recentreFlipped = flipped
         recentreTilt = tiltOf(pitch, flipped)
+        poseDrift.onRecentre()
         recentres++
         return String.format(
             java.util.Locale.ROOT,
@@ -2199,6 +2331,7 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         recentreFlipped = false
         recentreTilt = Quat.IDENTITY
         gravityNorm = 0f
+        poseDrift.reset()
         samples = 0
         biasLearned = false
         detector.reset()

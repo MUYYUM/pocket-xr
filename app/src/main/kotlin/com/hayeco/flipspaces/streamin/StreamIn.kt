@@ -812,6 +812,7 @@ class StreamIn(
             val curAudio = audioIn
             if (slot.audioOn) {
                 if (curAudio != null && curAudio.useOpus == wantOpus) {
+                    curAudio.resetSequence()
                     activeAudioOn = true
                 } else {
                     runCatching { curAudio?.close() }
@@ -820,6 +821,8 @@ class StreamIn(
                     if (aIn.start()) {
                         audioIn = aIn
                         activeAudioOn = true
+                    } else {
+                        Log.w(TAG, "AudioIn start failed (opus=$wantOpus)")
                     }
                 }
             } else {

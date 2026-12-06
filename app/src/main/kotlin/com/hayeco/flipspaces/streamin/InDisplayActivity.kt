@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +19,7 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.view.Display
 import android.view.Gravity
 import android.view.InputDevice
@@ -44,7 +46,12 @@ import android.graphics.Canvas
 import android.graphics.PorterDuff
 import com.hayeco.flipspaces.GlassesAutoOpen
 import com.hayeco.flipspaces.core.DisplaySelector
+import com.hayeco.flipspaces.core.ShizukuStatus
+import com.hayeco.flipspaces.core.spatial.DetectedGesture
+import com.hayeco.flipspaces.core.spatial.GlassesGesture
+import com.hayeco.flipspaces.core.spatial.GlassesGestureDetector
 import com.hayeco.flipspaces.platform.DisplayMonitor
+import com.hayeco.flipspaces.platform.ShizukuBridge
 import com.hayeco.flipspaces.spatial.HeadTracker
 import com.hayeco.flipspaces.spatial.SpaceActivity
 import com.hayeco.flipspaces.streamlink.LanDiscovery
@@ -87,6 +94,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var consoleHeadTrackBtn: Button
     private lateinit var consoleCursorModeBtn: Button
     private lateinit var pocketOverlay: FrameLayout
+    private lateinit var gestureOverlay: FrameLayout
+    private lateinit var gestureStatusLiveView: TextView
+    private lateinit var gestureToggleBtn: Button
+    private lateinit var gestureSensBtn: Button
+    private lateinit var gesturePolarityBtn: Button
+    private lateinit var gestureCloseBtn: Button
+    private val gestureBindButtons = LinkedHashMap<GlassesGesture, Button>()
+    private lateinit var consoleGestureBtn: Button
     private lateinit var uiTwinWrap: SbsTwinViewGroup
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -113,9 +128,16 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var forcedScaleWarning: String? = null
     private var lastForcedWarnLogged: String? = null
     private var attemptedShizukuSizeReset: Boolean = false
+    private var warnedLowDisplayVolume: Boolean = false
     private var lastPolledPhysW: Int = 0
     private var lastPolledPhysH: Int = 0
     private var lastPolledLogicalW: Int = 0
+    private var gestureOverlayVisible: Boolean = false
+    private var gesturesEnabled: Boolean = true
+    private var gestureSensitivityPct: Int = 100
+    private var gestureInvertSide: Boolean = false
+    private val gestureBindings = LinkedHashMap<GlassesGesture, GestureAction>()
+    private val gestureDetector = GlassesGestureDetector()
     private var boxFullscreenActive: Boolean = false
     private var forceShowConsole: Boolean = false
     private var hasVideoFrame: Boolean = false
@@ -276,6 +298,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         displayCursorMode = runCatching {
             DisplayCursorMode.valueOf(streamPrefs.getString(KEY_CURSOR_MODE, DisplayCursorMode.OFF.name) ?: DisplayCursorMode.OFF.name)
         }.getOrDefault(DisplayCursorMode.OFF)
+        loadGesturePrefs(streamPrefs)
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -295,7 +318,13 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     fullScreenSurface = holder.surface
                     fullScreenSurfaceW = width
                     fullScreenSurfaceH = height
+                    val m = displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.mode
+                    val physW = m?.physicalWidth?.takeIf { it > 0 } ?: activeGlassesW
+                    uiTwinWrap.setTwinMode(physW >= 3840 && width >= 3840)
                     updateActiveOutputSurface()
+                    if (!isMultiWallEffective() && wallOutputEyeMode == WallOutputEyeMode.AUTO && width > 0 && height > 0) {
+                        session?.requestResolutionSync(width, height)
+                    }
                 }
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
                     fullScreenSurface = null
@@ -535,6 +564,18 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         btnRow4.addView(modeHostBtn, lpFive)
         btnRow4.addView(exitSpaceBtn, lpFiveEnd)
 
+        val btnRow5 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, px(8), 0, 0)
+        }
+        consoleGestureBtn = makeBtn(
+            "镜腿手势：${if (gesturesEnabled) "已开" else "已关"} · 点击自定义敲击/摇头（1/2/3敲 · 重敲 · 左右腿）",
+            if (gesturesEnabled) "#122E32" else "#161F2E",
+        ).apply {
+            setOnClickListener { openGestureSettingsOverlay() }
+        }
+        btnRow5.addView(consoleGestureBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         card.addView(glassesStatusView)
         card.addView(liveStatsView)
         card.addView(hostsTitle)
@@ -543,6 +584,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         card.addView(btnRow2)
         card.addView(btnRow3)
         card.addView(btnRow4)
+        card.addView(btnRow5)
 
         val boxModeSwitch = Switch(this).apply {
             text = "GOOVIS D4 Lite / 单屏直投全屏模式（来流自动隐去控制台）"
@@ -756,6 +798,14 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     resetHudAutoHide()
                 }
             }
+            val hudGestureBtn = makeBtn("手势", "#122E32").apply {
+                textSize = 11.5f
+                setPadding(px(9), px(7), px(9), px(7))
+                setOnClickListener {
+                    setBoxHudVisible(false)
+                    openGestureSettingsOverlay()
+                }
+            }
             val hudRefreshBtn = makeBtn("刷新", "#131C2B").apply {
                 textSize = 11.5f
                 setPadding(px(9), px(7), px(9), px(7))
@@ -784,7 +834,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 }
                 hudActions.addView(b, lp)
             }
-            listOf(hudScaleBtn, hudBackdropBtn, hudHostDockBtn, hudHostBackBtn, hudHostDexBtn, hudRefreshBtn, hudConsoleBtn, hudHideBtn).forEachIndexed { idx, b ->
+            listOf(hudScaleBtn, hudBackdropBtn, hudHostDockBtn, hudHostBackBtn, hudHostDexBtn, hudGestureBtn, hudRefreshBtn, hudConsoleBtn, hudHideBtn).forEachIndexed { idx, b ->
                 val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) leftMargin = px(6)
                 }
@@ -839,10 +889,13 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
         }
 
+        gestureOverlay = buildGestureOverlay(streamPrefs)
+
         rootWrap.addView(fullScreenSurfaceView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         uiTwinWrap = SbsTwinViewGroup(this) { refreshDisplayTarget() }.apply {
             addView(contentScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(boxHudOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(gestureOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(
                 boxBannerView,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
@@ -888,6 +941,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     override fun onResume() {
         super.onResume()
+        HeadTracker.onImuSampleForGesture = { report -> handleGestureImuSample(report) }
         HeadTracker.kick("display resumed")
         session?.ensureImuForwardActive()
         refreshDisplayTarget()
@@ -897,6 +951,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     override fun onPause() {
         mainHandler.removeCallbacks(displayPollTask)
+        HeadTracker.onImuSampleForGesture = null
         super.onPause()
     }
 
@@ -976,6 +1031,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         lastPolledPhysH = physH
         lastPolledLogicalW = logicalW
         if (prevPhysW > 0 && (prevPhysW >= 3000) != (physW >= 3000)) {
+            if (physW >= 3840) attemptedShizukuSizeReset = false
             wallOutputEyeMode = WallOutputEyeMode.AUTO
             if (::hudEyeModeBtn.isInitialized) hudEyeModeBtn.text = "2D/3D：${wallOutputEyeMode.label}"
             if (::consoleEyeModeBtn.isInitialized) consoleEyeModeBtn.text = "2D/3D：${wallOutputEyeMode.label}"
@@ -1127,6 +1183,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
 
     private fun handleCustomBack(): Boolean {
         if (pocketShieldOn) return true
+        if (gestureOverlayVisible) {
+            closeGestureSettingsOverlay()
+            return true
+        }
         if (boxHudVisible) {
             setBoxHudVisible(false)
             return true
@@ -1327,16 +1387,23 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 lastPolledLogicalW = logicalW
                 if (w >= 3840 && logicalW in 1 until w && !attemptedShizukuSizeReset) {
                     attemptedShizukuSizeReset = true
-                    Thread({
+                    if (checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) {
                         runCatching {
-                            if (com.hayeco.flipspaces.platform.ShizukuBridge.status(applicationContext) == com.hayeco.flipspaces.core.ShizukuStatus.READY) {
-                                val res = com.hayeco.flipspaces.platform.ShizukuBridge.shell(listOf("wm", "size", "reset"), timeoutSeconds = 5)
-                                if (res.exitCode == 0) {
-                                    mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 400L)
+                            Settings.Global.putString(contentResolver, "display_size_forced", "")
+                            mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 400L)
+                        }
+                    } else {
+                        Thread({
+                            runCatching {
+                                if (ShizukuBridge.status(applicationContext) == ShizukuStatus.READY) {
+                                    val res = ShizukuBridge.shell(listOf("wm", "size", "reset"), timeoutSeconds = 5)
+                                    if (res.exitCode == 0) {
+                                        mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) refreshDisplayTarget() }, 400L)
+                                    }
                                 }
                             }
-                        }
-                    }, "shizuku-wm-reset").apply { isDaemon = true; start() }
+                        }, "shizuku-wm-reset").apply { isDaemon = true; start() }
+                    }
                 }
                 uiTwinWrap.setTwinMode(w >= 3840 && logicalW >= 3840)
                 forcedScaleWarning = box3dScaleForcedWarning(w, logicalW)
@@ -1344,9 +1411,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 activeGlassesDisplayId = Display.DEFAULT_DISPLAY
                 activeGlassesW = w
                 activeGlassesH = h
-                val effSurfaceW = if (fullScreenSurfaceW > 0) fullScreenSurfaceW else if (w >= 3840 && logicalW in 1 until w) logicalW else w
-                val effSurfaceH = if (fullScreenSurfaceH > 0) fullScreenSurfaceH else h
-                val (syncW, syncH) = resolveOutputSurfaceSize(w, h, effSurfaceW, effSurfaceH)
+                val (syncW, syncH) = resolveEffectiveDisplaySize(w, h, logicalW, fullScreenSurfaceW, fullScreenSurfaceH)
                 fullScreenSurfaceView.visibility = View.VISIBLE
                 previewHolderView.visibility = View.GONE
                 val modeNote = if (syncW >= 3840) "3D SBS ($syncW×$syncH)" else if (w >= 3840) "2D 窗口 ($syncW×$syncH / 物理 $w×$h)" else "2D ($syncW×$syncH)"
@@ -1607,7 +1672,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             outH = sz.second
         } else if (boxFullscreenActive && fullScreenSurface?.isValid == true) {
             outSurface = fullScreenSurface
-            val sz = resolveOutputSurfaceSize(activeGlassesW, activeGlassesH, fullScreenSurfaceW, fullScreenSurfaceH)
+            val sz = resolveEffectiveDisplaySize(activeGlassesW, activeGlassesH, logicalDisplayWidth(), fullScreenSurfaceW, fullScreenSurfaceH)
             outW = sz.first
             outH = sz.second
         } else {
@@ -1730,6 +1795,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     }
 
     override fun onDestroy() {
+        HeadTracker.onImuSampleForGesture = null
         mainHandler.removeCallbacksAndMessages(null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { runCatching { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) } }
@@ -1842,11 +1908,28 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     )
                 ) {
                     val nowMs = System.currentTimeMillis()
-                    if (nowMs - lastMismatchSyncMs >= 3_000L) {
+                    if (nowMs - lastMismatchSyncMs >= 2_000L) {
                         lastMismatchSyncMs = nowMs
                         session?.requestResolutionSync(targetW, targetH)
                     }
                 }
+            }
+            if (stats.linked && stats.audioOn && !warnedLowDisplayVolume) {
+                warnedLowDisplayVolume = true
+                runCatching {
+                    val am = getSystemService(AudioManager::class.java)
+                    if (am != null) {
+                        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        if (curVol <= 2 && maxVol > 0) {
+                            val vHint = "提示：显示端当前媒体音量偏低 ($curVol/$maxVol)，请按 D4 音量+ 调大音量"
+                            appendLog(vHint)
+                            if (boxFullscreenActive) showBoxBanner(vHint)
+                        }
+                    }
+                }
+            } else if (!stats.linked || !stats.audioOn) {
+                warnedLowDisplayVolume = false
             }
             val layoutTag = if (wallLayoutMode == WallLayoutMode.AUTO) "智能·${effLayout.badge}" else wallLayoutMode.badge
             val trackLabel = if (headTrackingEnabled) "3DoF悬停" else "0DoF跟随"
@@ -1926,6 +2009,266 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
         }
         return if (out.isEmpty()) "未知" else out.joinToString(", ")
+    }
+
+    private enum class GestureAction(val key: String, val label: String) {
+        NONE("none", "无动作"),
+        RECENTER("recenter", "快速居中 / 回正"),
+        TOGGLE_HEAD_TRACK("head_track", "切换头追 3DoF / 0DoF"),
+        CYCLE_2D_3D("eye_mode", "切换 2D / 3D 显示"),
+        TOGGLE_HUD("hud", "呼出 / 隐藏控制栏"),
+        HOST_DOCK("host_dock", "呼出主机应用 Dock"),
+        HOST_BACK("host_back", "主机返回"),
+        HOST_DEX("host_dex", "主机桌面 DeX"),
+        SWITCH_HOST("switch_host", "切换下一台主机"),
+        TOGGLE_CURSOR("cursor", "开关显示端鼠标"),
+        CYCLE_LAYOUT("layout", "切换单机 / 多屏布局"),
+        REFRESH_IDR("refresh", "刷新防卡"),
+        ;
+
+        fun next(): GestureAction {
+            val all = entries
+            return all[(ordinal + 1) % all.size]
+        }
+
+        companion object {
+            fun fromKey(k: String?): GestureAction = entries.firstOrNull { it.key == k } ?: NONE
+        }
+    }
+
+    private fun defaultActionFor(g: GlassesGesture): GestureAction = when (g) {
+        GlassesGesture.TAP_SINGLE -> GestureAction.NONE
+        GlassesGesture.TAP_DOUBLE -> GestureAction.RECENTER
+        GlassesGesture.TAP_TRIPLE -> GestureAction.HOST_DOCK
+        GlassesGesture.TAP_HEAVY -> GestureAction.TOGGLE_HEAD_TRACK
+        GlassesGesture.TAP_LEFT -> GestureAction.HOST_BACK
+        GlassesGesture.TAP_RIGHT -> GestureAction.TOGGLE_HUD
+        GlassesGesture.HEAD_SHAKE -> GestureAction.RECENTER
+    }
+
+    private fun loadGesturePrefs(prefs: android.content.SharedPreferences) {
+        gesturesEnabled = prefs.getBoolean(KEY_GESTURES_ENABLED, true)
+        gestureSensitivityPct = prefs.getInt(KEY_GESTURE_SENSITIVITY, 100).coerceIn(50, 200)
+        gestureInvertSide = prefs.getBoolean(KEY_GESTURE_INVERT_SIDE, false)
+        gestureDetector.sensitivityPct = gestureSensitivityPct
+        gestureDetector.invertSidePolarity = gestureInvertSide
+        gestureBindings.clear()
+        for (g in GlassesGesture.entries) {
+            val saved = prefs.getString(KEY_GESTURE_PREFIX + g.key, null)
+            gestureBindings[g] = if (saved != null) GestureAction.fromKey(saved) else defaultActionFor(g)
+        }
+    }
+
+    private fun handleGestureImuSample(report: com.hayeco.flipspaces.core.spatial.ImuReport) {
+        if (!gesturesEnabled) return
+        val detected: DetectedGesture = gestureDetector.feed(report.timestampNs, report.gyro, report.accel) ?: return
+        var action = gestureBindings[detected.gesture] ?: GestureAction.NONE
+        if (action == GestureAction.NONE && (detected.gesture == GlassesGesture.TAP_LEFT || detected.gesture == GlassesGesture.TAP_RIGHT)) {
+            action = gestureBindings[GlassesGesture.TAP_DOUBLE] ?: GestureAction.NONE
+        }
+        mainHandler.post {
+            val peakTxt = "%.2f rad/s".format(java.util.Locale.ROOT, detected.peakRadS)
+            val statusTxt = "实时识别：${detected.gesture.label} ($peakTxt) → ${action.label}"
+            if (::gestureStatusLiveView.isInitialized) {
+                gestureStatusLiveView.text = statusTxt
+            }
+            if (action != GestureAction.NONE) {
+                executeGestureAction(detected.gesture, action)
+            } else {
+                appendLog(statusTxt)
+            }
+        }
+    }
+
+    private fun executeGestureAction(gesture: GlassesGesture, action: GestureAction) {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        if (gestureOverlayVisible && action == GestureAction.TOGGLE_HUD) {
+            closeGestureSettingsOverlay()
+            return
+        }
+        when (action) {
+            GestureAction.NONE -> Unit
+            GestureAction.RECENTER -> {
+                wallRenderer?.recenter()
+                session?.sendRecenter()
+                buzzOnce()
+                showBoxBanner("手势[${gesture.label}]：已快速居中回正")
+                appendLog("手势触发：${gesture.label} → 快速居中")
+            }
+            GestureAction.TOGGLE_HEAD_TRACK -> {
+                toggleHeadTracking(prefs)
+            }
+            GestureAction.CYCLE_2D_3D -> {
+                cycleOutputEyeMode(prefs)
+            }
+            GestureAction.TOGGLE_HUD -> {
+                setBoxHudVisible(!boxHudVisible)
+            }
+            GestureAction.HOST_DOCK -> {
+                session?.sendPointer(Wire.PTR_DOCK)
+                showBoxBanner("手势[${gesture.label}]：已呼出主机应用 Dock")
+            }
+            GestureAction.HOST_BACK -> {
+                session?.sendPointer(Wire.PTR_BACK)
+                showBoxBanner("手势[${gesture.label}]：已发送主机返回")
+            }
+            GestureAction.HOST_DEX -> {
+                session?.sendPointer(Wire.PTR_DESKTOP_MODE)
+                showBoxBanner("手势[${gesture.label}]：已打开主机桌面 DeX")
+            }
+            GestureAction.SWITCH_HOST -> {
+                val next = session?.switchNextHost()
+                showBoxBanner(if (next != null) "手势[${gesture.label}]：已切换至 ${next.name}" else "手势：当前只有 1 台主机")
+            }
+            GestureAction.TOGGLE_CURSOR -> {
+                val next = if (displayCursorMode == DisplayCursorMode.OFF) DisplayCursorMode.HEAD_AIR_MOUSE else DisplayCursorMode.OFF
+                setDisplayCursorMode(prefs, next)
+            }
+            GestureAction.CYCLE_LAYOUT -> {
+                cycleWallLayoutMode(prefs)
+            }
+            GestureAction.REFRESH_IDR -> {
+                triggerManualRefresh()
+            }
+        }
+    }
+
+    private fun buildGestureOverlay(prefs: android.content.SharedPreferences): FrameLayout {
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val overlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#B305080D"))
+            isClickable = true
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundRect("#F2101722", px(14), "#2DD4BF")
+            setPadding(px(18), px(14), px(18), px(14))
+        }
+        val title = TextView(this).apply {
+            text = "镜腿敲击与摇头手势自定义（VITURE Pro Gen1 实时识别）"
+            textSize = 14.5f
+            setTextColor(Color.parseColor("#F1F5F9"))
+        }
+        gestureStatusLiveView = TextView(this).apply {
+            text = "实时识别：现在可轻敲左/右镜腿或快速摇头测试"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#2DD4BF"))
+            setPadding(0, px(4), 0, px(8))
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, px(8))
+        }
+        gestureToggleBtn = makeBtn(if (gesturesEnabled) "总开关：开" else "总开关：关", if (gesturesEnabled) "#122E32" else "#1E293B").apply {
+            textSize = 11.5f
+            setOnClickListener {
+                gesturesEnabled = !gesturesEnabled
+                prefs.edit().putBoolean(KEY_GESTURES_ENABLED, gesturesEnabled).apply()
+                gestureDetector.reset()
+                text = if (gesturesEnabled) "总开关：开" else "总开关：关"
+                background = focusableRect(if (gesturesEnabled) "#122E32" else "#1E293B", px(10))
+                if (::consoleGestureBtn.isInitialized) {
+                    consoleGestureBtn.text = "镜腿手势：${if (gesturesEnabled) "已开" else "已关"} · 点击自定义敲击/摇头（1/2/3敲 · 重敲 · 左右腿）"
+                }
+            }
+        }
+        val sensChoices = listOf(75, 100, 140, 180)
+        gestureSensBtn = makeBtn("灵敏度：$gestureSensitivityPct%", "#131C2B").apply {
+            textSize = 11.5f
+            setOnClickListener {
+                val idx = sensChoices.indexOfFirst { it >= gestureSensitivityPct }.let { if (it < 0) 0 else (it + 1) % sensChoices.size }
+                gestureSensitivityPct = sensChoices[idx]
+                gestureDetector.sensitivityPct = gestureSensitivityPct
+                prefs.edit().putInt(KEY_GESTURE_SENSITIVITY, gestureSensitivityPct).apply()
+                text = "灵敏度：$gestureSensitivityPct%"
+            }
+        }
+        gesturePolarityBtn = makeBtn(if (gestureInvertSide) "左右极性：反转" else "左右极性：标准", "#131C2B").apply {
+            textSize = 11.5f
+            setOnClickListener {
+                gestureInvertSide = !gestureInvertSide
+                gestureDetector.invertSidePolarity = gestureInvertSide
+                prefs.edit().putBoolean(KEY_GESTURE_INVERT_SIDE, gestureInvertSide).apply()
+                text = if (gestureInvertSide) "左右极性：反转" else "左右极性：标准"
+            }
+        }
+        gestureCloseBtn = makeBtn("完成关闭", "#2563EB").apply {
+            textSize = 11.5f
+            setOnClickListener { closeGestureSettingsOverlay() }
+        }
+        val lpTop = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(6) }
+        val lpTopEnd = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
+        topRow.addView(gestureToggleBtn, lpTop)
+        topRow.addView(gestureSensBtn, lpTop)
+        topRow.addView(gesturePolarityBtn, lpTop)
+        topRow.addView(gestureCloseBtn, lpTopEnd)
+
+        val rowsWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        gestureBindButtons.clear()
+        for (g in GlassesGesture.entries) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(3), 0, px(3))
+            }
+            val gLabel = TextView(this).apply {
+                text = g.label
+                textSize = 12f
+                setTextColor(Color.parseColor("#CBD5E1"))
+            }
+            val curAct = gestureBindings[g] ?: GestureAction.NONE
+            val bindBtn = makeBtn(curAct.label, if (curAct == GestureAction.NONE) "#131C2B" else "#122E32").apply {
+                textSize = 11.5f
+                setPadding(px(10), px(6), px(10), px(6))
+                setOnClickListener {
+                    val nextAct = (gestureBindings[g] ?: GestureAction.NONE).next()
+                    gestureBindings[g] = nextAct
+                    prefs.edit().putString(KEY_GESTURE_PREFIX + g.key, nextAct.key).apply()
+                    text = nextAct.label
+                    background = focusableRect(if (nextAct == GestureAction.NONE) "#131C2B" else "#122E32", px(10))
+                }
+            }
+            gestureBindButtons[g] = bindBtn
+            row.addView(gLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f))
+            row.addView(bindBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f))
+            rowsWrap.addView(row)
+        }
+
+        val scroll = ScrollView(this).apply {
+            addView(rowsWrap)
+        }
+        panel.addView(title)
+        panel.addView(gestureStatusLiveView)
+        panel.addView(topRow)
+        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(310)))
+
+        overlay.addView(
+            panel,
+            FrameLayout.LayoutParams(px(620), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER),
+        )
+        overlay.setOnClickListener { closeGestureSettingsOverlay() }
+        overlay.isFocusable = false
+        return overlay
+    }
+
+    private fun openGestureSettingsOverlay() {
+        gestureOverlayVisible = true
+        if (::gestureOverlay.isInitialized) {
+            gestureOverlay.visibility = View.VISIBLE
+            if (::gestureCloseBtn.isInitialized) {
+                gestureCloseBtn.post { gestureCloseBtn.requestFocus() }
+            }
+        }
+    }
+
+    private fun closeGestureSettingsOverlay() {
+        gestureOverlayVisible = false
+        if (::gestureOverlay.isInitialized) {
+            gestureOverlay.visibility = View.GONE
+        }
     }
 
     private fun logicalDisplayWidth(): Int {
@@ -2148,6 +2491,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val KEY_OUTPUT_EYE_MODE = "output_eye_mode"
         private const val KEY_HEAD_TRACKING = "head_tracking_enabled"
         private const val KEY_CURSOR_MODE = "display_cursor_mode"
+        private const val KEY_GESTURES_ENABLED = "glasses_gestures_enabled"
+        private const val KEY_GESTURE_SENSITIVITY = "glasses_gesture_sensitivity_pct"
+        private const val KEY_GESTURE_INVERT_SIDE = "glasses_gesture_invert_side"
+        private const val KEY_GESTURE_PREFIX = "glasses_gesture_bind_"
         private const val KEY_LAYOUT_SCHEMA_VER = "layout_schema_ver"
         private const val CURRENT_LAYOUT_SCHEMA_VER = 2
         private const val DISPLAY_POLL_MS = 1_000L
@@ -2155,6 +2502,23 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L
         private const val VOLUME_HOLD_RECENTER_MS = 600L
+
+        internal fun resolveEffectiveDisplaySize(
+            physicalW: Int,
+            physicalH: Int,
+            logicalW: Int,
+            surfaceW: Int,
+            surfaceH: Int,
+        ): Pair<Int, Int> {
+            val hasOverride = physicalW >= 3840 && logicalW in 1 until physicalW
+            return when {
+                !hasOverride && physicalW > 0 && physicalH > 0 -> physicalW to physicalH
+                surfaceW > 0 && surfaceH > 0 -> surfaceW to surfaceH
+                logicalW > 0 && physicalH > 0 -> logicalW to physicalH
+                physicalW > 0 && physicalH > 0 -> physicalW to physicalH
+                else -> 1920 to 1080
+            }
+        }
 
         internal fun resolveOutputSurfaceSize(
             physicalW: Int,

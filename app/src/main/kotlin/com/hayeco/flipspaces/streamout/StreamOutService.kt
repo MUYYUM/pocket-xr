@@ -48,7 +48,8 @@ class StreamOutService : Service(), StreamOut.Listener {
             if (savedMusicVolume == null) {
                 savedMusicVolume = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
             }
-            val minAudibleStep = 1.coerceAtMost(am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1))
+            val minAudibleStep = maxOf(2, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) / 6)
+                .coerceAtMost(am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1))
             am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, minAudibleStep, 0)
         }.onFailure { Log.w(TAG, "Anti-leak volume adjust skipped: ${it.message}") }
     }
@@ -119,9 +120,16 @@ class StreamOutService : Service(), StreamOut.Listener {
                 val prefer10Bit = intent.getBooleanExtra(EXTRA_HEVC_10BIT, false)
                 val enableFec = intent.getBooleanExtra(EXTRA_FEC, true)
                 val wantAudio = intent.getBooleanExtra(EXTRA_AUDIO, false)
+                val streamPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                if (!streamPrefs.getBoolean(KEY_AUDIO_ANTI_LEAK_MIGRATED_260, false)) {
+                    streamPrefs.edit()
+                        .putBoolean(KEY_AUDIO_ANTI_LEAK, false)
+                        .putBoolean(KEY_AUDIO_ANTI_LEAK_MIGRATED_260, true)
+                        .apply()
+                }
                 val audioAntiLeak = intent.getBooleanExtra(
                     EXTRA_AUDIO_ANTI_LEAK,
-                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_AUDIO_ANTI_LEAK, true),
+                    streamPrefs.getBoolean(KEY_AUDIO_ANTI_LEAK, false),
                 )
                 val resMode = StreamOut.ResolutionMode.fromKey(intent.getStringExtra(EXTRA_RES_MODE))
                 val qualityPreset = StreamOut.QualityPreset.fromKey(intent.getStringExtra(EXTRA_QUALITY))
@@ -421,6 +429,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         const val KEY_FPS = "target_fps"
         const val KEY_HEAD_TRACKING = "host_head_tracking"
         const val KEY_AUDIO_ANTI_LEAK = "audio_anti_leak"
+        const val KEY_AUDIO_ANTI_LEAK_MIGRATED_260 = "audio_anti_leak_migrated_260"
 
         private const val ACTION_START = "com.hayeco.flipspaces.streamout.START"
         private const val ACTION_STOP = "com.hayeco.flipspaces.streamout.STOP"
@@ -496,7 +505,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             prefer10Bit: Boolean = false,
             projResultCode: Int = Activity.RESULT_CANCELED,
             projData: Intent? = null,
-            audioAntiLeak: Boolean = true,
+            audioAntiLeak: Boolean = false,
         ) {
             val i = Intent(context, StreamOutService::class.java).apply {
                 action = ACTION_START

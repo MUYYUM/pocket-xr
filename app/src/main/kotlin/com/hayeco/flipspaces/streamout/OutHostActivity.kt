@@ -100,11 +100,17 @@ class OutHostActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences(StreamOutService.PREFS_NAME, MODE_PRIVATE)
+        if (!prefs.getBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK_MIGRATED_260, false)) {
+            prefs.edit()
+                .putBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK, false)
+                .putBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK_MIGRATED_260, true)
+                .apply()
+        }
         val savedHost = prefs.getString(StreamOutService.KEY_HOST, "") ?: ""
         val savedHevc = prefs.getBoolean(StreamOutService.KEY_HEVC, true)
         val savedHevc10Bit = prefs.getBoolean(StreamOutService.KEY_HEVC_10BIT, false)
         val savedAudio = prefs.getBoolean(StreamOutService.KEY_AUDIO, false)
-        val savedAudioAntiLeak = prefs.getBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK, true)
+        val savedAudioAntiLeak = prefs.getBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK, false)
         val savedFec = prefs.getBoolean(StreamOutService.KEY_FEC, true)
         val savedRes = StreamOut.ResolutionMode.fromKey(prefs.getString(StreamOutService.KEY_RES_MODE, null))
         val savedQuality = StreamOut.QualityPreset.fromKey(prefs.getString(StreamOutService.KEY_QUALITY, null))
@@ -332,7 +338,7 @@ class OutHostActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(StreamOutService.KEY_AUDIO, checked).apply() }
         }
         audioAntiLeakSwitch = Switch(this).apply {
-            text = "防漏音低外放（手机自动调至 1 格 + 眼镜自动增益，停止自动恢复音量）"
+            text = "防漏音低外放（开=手机降约 20% 音量并温和增益；关=原音量最佳音质）"
             isChecked = savedAudioAntiLeak
             setTextColor(Color.parseColor("#C7D3E3"))
             setPadding(0, px(2), 0, px(2))
@@ -342,7 +348,7 @@ class OutHostActivity : Activity() {
             }
         }
         val audioTip = TextView(this).apply {
-            text = "说明：Android 内录受媒体音量影响，降为 0 会无声；开启防漏音将自动把手机外放降到最低 1 格并放大眼镜端音量（需绝对 0 声可连蓝牙/USB 耳机）"
+            text = "说明：默认关闭防漏音以获得最高信噪比与清晰度；若周围安静怕外放太大再开启防漏音（需绝对 0 声可插蓝牙/USB 耳机）"
             textSize = 11f
             setTextColor(Color.parseColor("#7E8C9E"))
             setPadding(0, 0, 0, px(10))

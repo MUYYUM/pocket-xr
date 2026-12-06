@@ -9,7 +9,7 @@ Java_com_hayeco_flipspaces_streamlink_StreamOpus_nativeCreateEncoder(
     (void)env;
     (void)clazz;
     int err = 0;
-    OpusEncoder *enc = opus_encoder_create(sampleRate, channels, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+    OpusEncoder *enc = opus_encoder_create(sampleRate, channels, OPUS_APPLICATION_AUDIO, &err);
     if (!enc || err != OPUS_OK) {
         if (enc) opus_encoder_destroy(enc);
         return 0L;
@@ -17,6 +17,8 @@ Java_com_hayeco_flipspaces_streamlink_StreamOpus_nativeCreateEncoder(
     opus_encoder_ctl(enc, OPUS_SET_BITRATE(bitrateBps));
     opus_encoder_ctl(enc, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
     opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(5));
+    opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(1));
+    opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(5));
     return (jlong)(intptr_t)enc;
 }
 

@@ -544,6 +544,8 @@ object HeadTracker {
      */
     /** 1.6.12: taps on the glasses ([GlassesTaps]), read on the head reader's thread; set from [SpaceStore.glassesTaps]. */
     @Volatile var glassesTaps = false
+    /** 2.6.0: customizable tap/head-shake gesture callback invoked on the head reader's thread. */
+    @Volatile var onImuSampleForGesture: ((com.hayeco.flipspaces.core.spatial.ImuReport) -> Unit)? = null
     // 1.6.17: every jolt logged, with why it did or didn't count.
     private val taps = com.hayeco.flipspaces.core.spatial.GlassesTaps { Log.i(TAG, it) }
 
@@ -1454,6 +1456,7 @@ object HeadTracker {
                     val r = reports[ri]
                     if (r.type != ImuReportType.IMU && r.type != ImuReportType.POSE) continue
                     fusion.update(r)?.let { fused += it }
+                    onImuSampleForGesture?.invoke(r)
                     if (tapsOn && r.type == ImuReportType.IMU) {
                         val n = taps.feed(r.timestampNs / 1e9, r.gyro, r.accel)
                         if (n != 0) tapped(n)

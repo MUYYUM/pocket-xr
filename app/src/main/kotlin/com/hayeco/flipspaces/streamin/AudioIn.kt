@@ -19,6 +19,7 @@ class AudioIn(val useOpus: Boolean = false) {
     private class AudioChunk(val seq: Int, val data: ByteArray, val audioMode: Int)
 
     @Volatile private var closed = false
+    @Volatile private var seqResetPending = false
     private val queue = ArrayBlockingQueue<AudioChunk>(MAX_QUEUE)
     private var track: AudioTrack? = null
     private var opusDecoder: StreamOpus.Decoder? = null
@@ -53,9 +54,8 @@ class AudioIn(val useOpus: Boolean = false) {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build(),
                 )
-                .setBufferSizeInBytes(minBuf * 2)
+                .setBufferSizeInBytes(minBuf * 4)
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build()
         }.onFailure {
             Log.w(TAG, "AudioTrack init failed: ${it.message}")
@@ -87,8 +87,37 @@ class AudioIn(val useOpus: Boolean = false) {
             var lastSeq = Int.MIN_VALUE
             var activeOpus = false
             var plcStreak = 0
+            var prebuffering = true
+            var firstWaitNs = 0L
             while (!closed) {
-                val chunk = runCatching { queue.poll(25L, TimeUnit.MILLISECONDS) }.getOrNull()
+                if (seqResetPending) {
+                    seqResetPending = false
+                    lastSeq = Int.MIN_VALUE
+                    plcStreak = 0
+                    prebuffering = true
+                    firstWaitNs = 0L
+                }
+                if (prebuffering) {
+                    val qLen = queue.size
+                    if (qLen == 0) {
+                        firstWaitNs = 0L
+                        Thread.sleep(10L)
+                        continue
+                    }
+                    if (qLen < PREBUFFER_FRAMES) {
+                        if (firstWaitNs == 0L) firstWaitNs = System.nanoTime()
+                        if (System.nanoTime() - firstWaitNs < PREBUFFER_MAX_WAIT_NS) {
+                            Thread.sleep(8L)
+                            continue
+                        }
+                    }
+                    prebuffering = false
+                    firstWaitNs = 0L
+                }
+                while (queue.size > TRIM_QUEUE_HIGH) {
+                    queue.poll()
+                }
+                val chunk = runCatching { queue.poll(POLL_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.getOrNull()
                 if (closed) break
                 if (chunk == null) {
                     if (activeOpus && dec != null && plcStreak < MAX_PLC_FRAMES) {
@@ -96,13 +125,15 @@ class AudioIn(val useOpus: Boolean = false) {
                         if (samples > 0) {
                             runCatching { t.write(pcmBuf, 0, samples * Wire.AUDIO_CHANNELS * 2, AudioTrack.WRITE_BLOCKING) }
                             plcStreak++
-                            if (lastSeq != Int.MIN_VALUE) lastSeq++
                         }
+                    } else if (plcStreak >= MAX_PLC_FRAMES) {
+                        prebuffering = true
+                        firstWaitNs = 0L
                     }
                     continue
                 }
                 if (chunk.audioMode != 0 && !shouldPlayAudioSeq(lastSeq, chunk.seq)) {
-                    // 仅对 Opus/RED 丢弃超时 PLC 已填补后的迟到重复包；PCM/兼容流 seq 恒为 0 不拦截
+                    // 仅对 Opus/RED 丢弃过期迟到重复包；PCM/兼容流 seq 恒为 0 不拦截
                     continue
                 }
                 plcStreak = 0
@@ -175,6 +206,11 @@ class AudioIn(val useOpus: Boolean = false) {
     fun feed(seq: Int, data: ByteArray, isOpus: Boolean) =
         feed(seq, data, if (isOpus) Wire.AUDIO_FLAG_OPUS else 0)
 
+    fun resetSequence() {
+        queue.clear()
+        seqResetPending = true
+    }
+
     fun feed(pcm: ByteArray) = feed(0, pcm, 0)
 
     fun close() {
@@ -194,8 +230,12 @@ class AudioIn(val useOpus: Boolean = false) {
 
     companion object {
         private const val TAG = "StreamAudioIn"
-        private const val MAX_QUEUE = 12
-        private const val MAX_PLC_FRAMES = 2
+        private const val MAX_QUEUE = 24
+        private const val PREBUFFER_FRAMES = 4
+        private const val TRIM_QUEUE_HIGH = 12
+        private const val PREBUFFER_MAX_WAIT_NS = 80_000_000L
+        private const val POLL_TIMEOUT_MS = 45L
+        private const val MAX_PLC_FRAMES = 3
 
         internal data class RedSlice(val curOff: Int, val curLen: Int, val prevOff: Int, val prevLen: Int)
 

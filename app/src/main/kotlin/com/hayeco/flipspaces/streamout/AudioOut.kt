@@ -60,7 +60,7 @@ class AudioOut(
         }
 
         val enc = if (useOpus && StreamOpus.available) {
-            StreamOpus.Encoder(Wire.AUDIO_SAMPLE_RATE, Wire.AUDIO_CHANNELS, bitrateBps = 96_000).takeIf { it.isReady }
+            StreamOpus.Encoder(Wire.AUDIO_SAMPLE_RATE, Wire.AUDIO_CHANNELS, bitrateBps = 128_000).takeIf { it.isReady }
         } else {
             null
         }
@@ -248,18 +248,18 @@ class AudioOut(
                 count++
                 i += 2
             }
-            if (peak <= 6 || count == 0) {
+            if (peak <= 2 || count == 0) {
                 return (1.0f + (currentGain.coerceIn(1.0f, MAX_ANTI_LEAK_GAIN) - 1.0f) * 0.90f)
             }
             val rms = kotlin.math.sqrt(sumSq / count).toFloat().coerceAtLeast(1f)
-            val targetFromRms = (8000f / rms).coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
+            val targetFromRms = (7000f / rms).coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
             val maxSafeGain = (29000f / peak.toFloat()).coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
             val desired = minOf(targetFromRms, maxSafeGain)
             val prev = currentGain.coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
             val nextGain = if (desired < prev) {
-                prev * 0.45f + desired * 0.55f
+                prev * 0.70f + desired * 0.30f
             } else {
-                prev * 0.90f + desired * 0.10f
+                prev * 0.94f + desired * 0.06f
             }.coerceIn(1.0f, MAX_ANTI_LEAK_GAIN)
 
             i = 0
@@ -282,6 +282,6 @@ class AudioOut(
             return nextGain
         }
 
-        private const val MAX_ANTI_LEAK_GAIN = 16.0f
+        private const val MAX_ANTI_LEAK_GAIN = 6.0f
     }
 }

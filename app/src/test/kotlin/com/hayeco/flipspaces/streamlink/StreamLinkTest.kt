@@ -953,11 +953,14 @@ class StreamLinkTest {
         assertFalse(WallLayoutMath.resolveSbsOutput(1920, 1080, WallOutputEyeMode.FORCE_2D_MONO))
         assertEquals(1920 to 1080, StreamIn.effectiveAdvertiseSize(3840, 1080, multiWallActive = false, forceMono2d = true))
         assertTrue(StreamIn.shouldRenegotiateForTarget(3840, 1080, 3840, 1080, multiWallActive = false, forceMono2d = true))
-        // 2.5.0: GOOVIS wm override 下 EGL 画布以真实 Surface 尺寸为准，不盲目写 3840 导致画面被腰斩
+        // 2.5.0 / 2.6.0: GOOVIS wm override 下以真实 Surface 尺寸为准；无 override 时以物理显示器模式为准（避免旧 Surface 残留）
         assertEquals(1920 to 1080, InDisplayActivity.resolveOutputSurfaceSize(3840, 1080, 1920, 1080))
         assertEquals(3840 to 1080, InDisplayActivity.resolveOutputSurfaceSize(3840, 1080, 3840, 1080))
         assertEquals(3840 to 1080, InDisplayActivity.resolveOutputSurfaceSize(3840, 1080, 0, 0))
         assertEquals(1920 to 1080, InDisplayActivity.resolveOutputSurfaceSize(0, 0, 0, 0))
+        assertEquals(3840 to 1080, InDisplayActivity.resolveEffectiveDisplaySize(3840, 1080, 3840, 1920, 1080))
+        assertEquals(1920 to 1080, InDisplayActivity.resolveEffectiveDisplaySize(1920, 1080, 1920, 3840, 1080))
+        assertEquals(1920 to 1080, InDisplayActivity.resolveEffectiveDisplaySize(3840, 1080, 1920, 1920, 1080))
     }
 
     @Test
@@ -981,24 +984,24 @@ class StreamLinkTest {
             return peak
         }
 
-        // 1. Quiet step-1 speaker signal (amp=400) gains smooth envelope across 10ms frames without clipping
+        // 1. Quiet step-1 speaker signal (amp=400) gains smooth envelope across 10ms frames without clipping (2.6.0 max 6x gain)
         var gain = 1.0f
         var lastPeak = 0
-        repeat(15) {
+        repeat(20) {
             val quiet = makeSinePcm(400)
             gain = AudioOut.applyAntiLeakGain(quiet, quiet.size, gain)
             lastPeak = peakOf(quiet)
             assertTrue("Output peak $lastPeak exceeded int16 safe bound", lastPeak <= 32767)
         }
-        assertTrue("Expected boosted peak > 2000, got $lastPeak", lastPeak > 2000)
-        assertTrue("Expected gain > 1.5, got $gain", gain > 1.5f)
+        assertTrue("Expected boosted peak > 1400, got $lastPeak", lastPeak > 1400)
+        assertTrue("Expected gain in 1.5..6.0, got $gain", gain > 1.5f && gain <= 6.0f)
 
-        // 2. Tiny digital noise floor (amp=3) must stay completely untouched and decay gain back toward 1.0
-        val silent = makeSinePcm(3)
+        // 2. Tiny digital noise floor (amp=2) must stay completely untouched and decay gain back toward 1.0
+        val silent = makeSinePcm(2)
         val before = silent.copyOf()
         val decayedGain = AudioOut.applyAntiLeakGain(silent, silent.size, gain)
         assertArrayEquals(before, silent)
-        assertTrue(peakOf(silent) <= 3)
+        assertTrue(peakOf(silent) <= 2)
         assertTrue(decayedGain < gain)
 
         // 3. Already-loud signal (amp=28000) stays near 1.0x gain and <= 32767 without int16 overflow
@@ -1034,5 +1037,11 @@ class StreamLinkTest {
         val (rx, ry) = WallLayoutMath.headPoseToCursor(Quat.fromYawPitch(yawDeg = 6f, pitchDeg = 3.75f))
         assertTrue("Turn right should shift cursor right (>0.5), got $rx", rx > 0.65f)
         assertTrue("Look up should shift cursor up (<0.5), got $ry", ry < 0.35f)
+
+        // 4. AudioIn RED sequence reset works cleanly across host reconnects
+        val aIn = AudioIn(useOpus = false)
+        aIn.feed(0, ByteArray(16) { 1 }, 0)
+        aIn.resetSequence()
+        aIn.close()
     }
 }
