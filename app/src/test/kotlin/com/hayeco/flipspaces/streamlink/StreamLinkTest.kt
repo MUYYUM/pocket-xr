@@ -17,6 +17,7 @@ import com.hayeco.flipspaces.streamin.StreamIn
 import com.hayeco.flipspaces.streamin.WallBackdropMode
 import com.hayeco.flipspaces.streamin.WallLayoutMath
 import com.hayeco.flipspaces.streamin.WallLayoutMode
+import com.hayeco.flipspaces.streamin.WallOutputEyeMode
 import com.hayeco.flipspaces.streamin.WallScalePreset
 import com.hayeco.flipspaces.streamout.AudioOut
 import com.hayeco.flipspaces.streamout.ImuSocketSource
@@ -929,5 +930,16 @@ class StreamLinkTest {
         // 2.1.0: AR透视/深空影院背景模式循环
         assertEquals(WallBackdropMode.CINEMA_DARK, WallBackdropMode.AR_TRANSPARENT.next())
         assertEquals(WallBackdropMode.AR_TRANSPARENT, WallBackdropMode.CINEMA_DARK.next())
+
+        // 2.2.0: 单屏聚焦防劈半 2D/3D 映射与强制 2D 重协商逻辑
+        assertEquals(WallOutputEyeMode.FORCE_3D_SBS, WallOutputEyeMode.AUTO.next())
+        assertEquals(WallOutputEyeMode.FORCE_2D_MONO, WallOutputEyeMode.FORCE_3D_SBS.next())
+        assertEquals(WallOutputEyeMode.AUTO, WallOutputEyeMode.FORCE_2D_MONO.next())
+        assertTrue(WallLayoutMath.resolveSbsOutput(3840, 1080, WallOutputEyeMode.AUTO))
+        assertFalse(WallLayoutMath.resolveSbsOutput(1920, 1080, WallOutputEyeMode.AUTO))
+        assertTrue(WallLayoutMath.resolveSbsOutput(1920, 1080, WallOutputEyeMode.FORCE_3D_SBS))
+        assertFalse(WallLayoutMath.resolveSbsOutput(3840, 1080, WallOutputEyeMode.FORCE_2D_MONO))
+        assertEquals(1920 to 1080, StreamIn.effectiveAdvertiseSize(3840, 1080, multiWallActive = false, forceMono2d = true))
+        assertTrue(StreamIn.shouldRenegotiateForTarget(3840, 1080, 3840, 1080, multiWallActive = false, forceMono2d = true))
     }
 }

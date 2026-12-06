@@ -82,6 +82,22 @@ enum class WallBackdropMode(val label: String) {
 }
 
 /**
+ * Output stereo eye mapping for single-focus anti-split & quick 2D/3D toggling.
+ */
+enum class WallOutputEyeMode(val label: String) {
+    AUTO("自动"),
+    FORCE_3D_SBS("3D双目"),
+    FORCE_2D_MONO("2D单屏"),
+    ;
+
+    fun next(): WallOutputEyeMode = when (this) {
+        AUTO -> FORCE_3D_SBS
+        FORCE_3D_SBS -> FORCE_2D_MONO
+        FORCE_2D_MONO -> AUTO
+    }
+}
+
+/**
  * Pure geometry helpers for 3D curved arc panels and 2D flat tiled multi-screen walls.
  */
 object WallLayoutMath {
@@ -105,6 +121,12 @@ object WallLayoutMath {
         WallScalePreset.COMPACT -> 68f
         WallScalePreset.STANDARD -> 62f
         WallScalePreset.CINEMA -> 57f
+    }
+
+    fun resolveSbsOutput(outWidth: Int, outHeight: Int, eyeMode: WallOutputEyeMode): Boolean = when (eyeMode) {
+        WallOutputEyeMode.AUTO -> outWidth >= 3000 && outWidth > outHeight * 2
+        WallOutputEyeMode.FORCE_3D_SBS -> true
+        WallOutputEyeMode.FORCE_2D_MONO -> false
     }
 
     fun arcPanels(count: Int, radiusM: Float = 2.50f): List<ArcPanelPose> {
@@ -253,6 +275,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     private var uHasFrameLoc = -1
     private var uBorderColorLoc = -1
     private var uArTransparentLoc = -1
+    private var uBorderlessLoc = -1
 
     private var badgeProgram = 0
     private var uBadgeMvpLoc = -1
@@ -265,6 +288,8 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     @Volatile private var mode: WallLayoutMode = WallLayoutMode.WALL_3D
     @Volatile private var scalePreset: WallScalePreset = WallScalePreset.STANDARD
     @Volatile private var backdropMode: WallBackdropMode = WallBackdropMode.AR_TRANSPARENT
+    @Volatile private var outputEyeMode: WallOutputEyeMode = WallOutputEyeMode.AUTO
+    @Volatile private var headTrackingEnabled: Boolean = true
     @Volatile private var anchorPose: Quat = Quat.IDENTITY
     @Volatile private var anchorInit = false
     @Volatile private var running = false
@@ -305,6 +330,17 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
 
     fun setBackdropMode(next: WallBackdropMode) {
         backdropMode = next
+    }
+
+    fun setOutputEyeMode(next: WallOutputEyeMode) {
+        outputEyeMode = next
+    }
+
+    fun setHeadTrackingEnabled(enabled: Boolean) {
+        headTrackingEnabled = enabled
+        if (!enabled) {
+            anchorInit = false
+        }
     }
 
     override fun updateHostBadges(badges: Map<String, String>) {
@@ -542,7 +578,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         GLES30.glUseProgram(program)
         GLES30.glBindVertexArray(vao)
 
-        val sbsOutput = outWidth >= 3000 && outWidth > outHeight * 2
+        val sbsOutput = WallLayoutMath.resolveSbsOutput(outWidth, outHeight, outputEyeMode)
         val eyeCount = if (sbsOutput) 2 else 1
         val eyeW = outWidth / eyeCount
         val eyeH = outHeight
@@ -550,16 +586,20 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
 
         val curLayout = mode
         if (curLayout == WallLayoutMode.WALL_3D) {
-            val rawPose = HeadTracker.renderPose(System.nanoTime() + 16_000_000L, record = false)
-                ?: HeadTracker.poseAt(SystemClock.uptimeMillis())
-            if (rawPose != null && !anchorInit) {
-                anchorPose = rawPose
-                anchorInit = true
-            }
-            val relPose = if (rawPose != null) {
-                HeadView.pose((anchorPose.conjugate() * rawPose).normalized(), 0f)
-            } else {
+            val relPose = if (!headTrackingEnabled) {
                 Quat.IDENTITY
+            } else {
+                val rawPose = HeadTracker.renderPose(System.nanoTime() + 16_000_000L, record = false)
+                    ?: HeadTracker.poseAt(SystemClock.uptimeMillis())
+                if (rawPose != null && !anchorInit) {
+                    anchorPose = rawPose
+                    anchorInit = true
+                }
+                if (rawPose != null) {
+                    HeadView.pose((anchorPose.conjugate() * rawPose).normalized(), 0f)
+                } else {
+                    Quat.IDENTITY
+                }
             }
             val headView = Mat4.rotation(relPose.conjugate())
             val proj = ViewFrustum(eyeW, eyeH, WallLayoutMath.wall3dFovDeg(scalePreset)).projection(near = 0.05f, far = 25f)
@@ -597,6 +637,14 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                     }
                 }
             }
+        } else if (curLayout == WallLayoutMode.SINGLE_FOCUS) {
+            val activeSlot = visibleSlots.firstOrNull { it.ip == activeIp } ?: visibleSlots.first()
+            val fullMvp = scaleMat(2f, 2f, 1f)
+            for (eyeIdx in 0 until eyeCount) {
+                GLES30.glViewport(eyeIdx * eyeW, 0, eyeW, eyeH)
+                GLES30.glUseProgram(program)
+                drawQuad(activeSlot, fullMvp, eyeIdx, isActive = false, borderless = true)
+            }
         } else {
             val tiles = WallLayoutMath.flatTiles(visibleSlots.size, eyeAspect)
             for (eyeIdx in 0 until eyeCount) {
@@ -633,7 +681,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         EGL14.eglSwapBuffers(eglDisplay, surface)
     }
 
-    private fun drawQuad(slot: HostSlotTex, mvp: Mat4, eyeIdx: Int, isActive: Boolean) {
+    private fun drawQuad(slot: HostSlotTex, mvp: Mat4, eyeIdx: Int, isActive: Boolean, borderless: Boolean = false) {
         val isSbsSource = slot.srcWidth >= 3000 || (slot.srcHeight > 0 && slot.srcWidth.toFloat() / slot.srcHeight > 2.4f)
         val uMin = if (!isSbsSource) 0f else if (eyeIdx == 0) 0f else 0.5f
         val uMax = if (!isSbsSource) 1f else if (eyeIdx == 0) 0.5f else 1.0f
@@ -644,6 +692,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         GLES30.glUniform1f(uActiveLoc, if (isActive) 1.0f else 0.0f)
         GLES30.glUniform1f(uHasFrameLoc, if (slot.hasFrame) 1.0f else 0.0f)
         GLES30.glUniform1f(uArTransparentLoc, if (backdropMode == WallBackdropMode.AR_TRANSPARENT) 1.0f else 0.0f)
+        GLES30.glUniform1f(uBorderlessLoc, if (borderless) 1.0f else 0.0f)
         if (isActive) {
             // Obsidian Teal #2DD4BF
             GLES30.glUniform3f(uBorderColorLoc, 0.176f, 0.831f, 0.749f)
@@ -794,6 +843,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
             uniform float uActive;
             uniform float uHasFrame;
             uniform float uArTransparent;
+            uniform float uBorderless;
             uniform vec3 uBorderColor;
             out vec4 fragColor;
 
@@ -803,11 +853,15 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
             }
 
             void main() {
-                vec2 aspectUv = (vLocalUv - 0.5) * vec2(1.777778, 1.0);
-                vec2 halfBox = vec2(0.888889, 0.5);
-                float dist = roundedBoxSdf(aspectUv, halfBox, 0.036);
-                float alpha = 1.0 - smoothstep(-0.005, 0.005, dist);
-                if (alpha <= 0.001) discard;
+                float alpha = 1.0;
+                float dist = -1.0;
+                if (uBorderless < 0.5) {
+                    vec2 aspectUv = (vLocalUv - 0.5) * vec2(1.777778, 1.0);
+                    vec2 halfBox = vec2(0.888889, 0.5);
+                    dist = roundedBoxSdf(aspectUv, halfBox, 0.036);
+                    alpha = 1.0 - smoothstep(-0.005, 0.005, dist);
+                    if (alpha <= 0.001) discard;
+                }
 
                 vec4 video = uHasFrame > 0.5
                     ? texture(uTex, vTexCoord)
@@ -816,6 +870,10 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                 if (uArTransparent > 0.5 && uHasFrame > 0.5) {
                     float maxCh = max(baseRgb.r, max(baseRgb.g, baseRgb.b));
                     baseRgb *= smoothstep(0.018, 0.055, maxCh);
+                }
+                if (uBorderless > 0.5) {
+                    fragColor = vec4(baseRgb, 1.0);
+                    return;
                 }
                 float borderW = uActive > 0.5 ? 0.014 : 0.007;
                 float borderMask = smoothstep(-borderW - 0.004, -borderW, dist);
@@ -841,6 +899,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         uHasFrameLoc = GLES30.glGetUniformLocation(program, "uHasFrame")
         uBorderColorLoc = GLES30.glGetUniformLocation(program, "uBorderColor")
         uArTransparentLoc = GLES30.glGetUniformLocation(program, "uArTransparent")
+        uBorderlessLoc = GLES30.glGetUniformLocation(program, "uBorderless")
 
         val bvs = compileShader(
             GLES30.GL_VERTEX_SHADER,

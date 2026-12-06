@@ -51,6 +51,10 @@ class OutHostActivity : Activity() {
     private lateinit var trackpadBtn: Button
     private lateinit var diagBtn: Button
     private lateinit var diagView: TextView
+    private lateinit var quickAutoBtn: Button
+    private lateinit var quick2dBtn: Button
+    private lateinit var quick3dBtn: Button
+    private lateinit var quickHeadTrackBtn: Button
     private lateinit var liveStatsView: TextView
     private lateinit var statusView: TextView
     private lateinit var scrollView: ScrollView
@@ -82,6 +86,7 @@ class OutHostActivity : Activity() {
         val savedRes = StreamOut.ResolutionMode.fromKey(prefs.getString(StreamOutService.KEY_RES_MODE, null))
         val savedQuality = StreamOut.QualityPreset.fromKey(prefs.getString(StreamOutService.KEY_QUALITY, null))
         val savedFps = prefs.getInt(StreamOutService.KEY_FPS, 60)
+        val savedHeadTrack = prefs.getBoolean(StreamOutService.KEY_HEAD_TRACKING, true)
         StreamOutService.probeCodecsAsync()
 
         val dp = resources.displayMetrics.density
@@ -278,6 +283,72 @@ class OutHostActivity : Activity() {
             topMargin = px(8)
         }
 
+        val quickLabel = TextView(this).apply {
+            text = "实时快捷控制（串流中免断开瞬切 2D/3D、头追与刷新）"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, px(10), 0, px(6))
+        }
+        fun applyHostQuickResUi(activeMode: StreamOut.ResolutionMode) {
+            val map = listOf(
+                quickAutoBtn to StreamOut.ResolutionMode.AUTO,
+                quick2dBtn to StreamOut.ResolutionMode.FLAT_2D,
+                quick3dBtn to StreamOut.ResolutionMode.SBS_3D,
+            )
+            for ((b, m) in map) {
+                b.background = roundRect(if (m == activeMode) "#122E32" else "#161F2E", px(10), if (m == activeMode) "#2DD4BF" else "#263449")
+            }
+        }
+        fun selectQuickResMode(mode: StreamOut.ResolutionMode) {
+            prefs.edit().putString(StreamOutService.KEY_RES_MODE, mode.key).apply()
+            val idx = modes.indexOf(mode).coerceAtLeast(0)
+            resSpinner.setSelection(idx)
+            applyHostQuickResUi(mode)
+            StreamOutService.setResolutionModeLive(mode)
+        }
+        quickAutoBtn = makeButton("自动", "#161F2E").apply { textSize = 12f; setOnClickListener { selectQuickResMode(StreamOut.ResolutionMode.AUTO) } }
+        quick2dBtn = makeButton("2D 平屏", "#161F2E").apply { textSize = 12f; setOnClickListener { selectQuickResMode(StreamOut.ResolutionMode.FLAT_2D) } }
+        quick3dBtn = makeButton("3D 双目", "#161F2E").apply { textSize = 12f; setOnClickListener { selectQuickResMode(StreamOut.ResolutionMode.SBS_3D) } }
+        applyHostQuickResUi(savedRes)
+        val quickRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val qLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(6) }
+        val qLpEnd = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        quickRow1.addView(quickAutoBtn, qLp)
+        quickRow1.addView(quick2dBtn, qLp)
+        quickRow1.addView(quick3dBtn, qLpEnd)
+
+        var hostHeadTrack = savedHeadTrack
+        quickHeadTrackBtn = makeButton(if (hostHeadTrack) "头追：3DoF悬停" else "头追：0DoF跟随", if (hostHeadTrack) "#122E32" else "#1E293B").apply {
+            textSize = 12f
+            setOnClickListener {
+                hostHeadTrack = !hostHeadTrack
+                prefs.edit().putBoolean(StreamOutService.KEY_HEAD_TRACKING, hostHeadTrack).apply()
+                text = if (hostHeadTrack) "头追：3DoF悬停" else "头追：0DoF跟随"
+                background = roundRect(if (hostHeadTrack) "#122E32" else "#1E293B", px(10), if (hostHeadTrack) "#2DD4BF" else "#475569")
+                StreamOutService.setHeadTrackingLive(hostHeadTrack)
+            }
+        }
+        val quickRecenterBtn = makeButton("一键回正", "#131C2B").apply {
+            textSize = 12f
+            setOnClickListener { StreamOutService.recenterLive() }
+        }
+        val quickRefreshBtn = makeButton("刷新画面", "#131C2B").apply {
+            textSize = 12f
+            setOnClickListener { StreamOutService.refreshIdrLive() }
+        }
+        val quickRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val p = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            p.topMargin = px(6)
+            layoutParams = p
+        }
+        val q2Left = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f).apply { rightMargin = px(6) }
+        val q2Mid = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { rightMargin = px(6) }
+        val q2End = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
+        quickRow2.addView(quickHeadTrackBtn, q2Left)
+        quickRow2.addView(quickRecenterBtn, q2Mid)
+        quickRow2.addView(quickRefreshBtn, q2End)
+
         diagBtn = makeButton("无线链路诊断（硬件编码 / WiFi 锁 / RTT 抖动）", "#131A26").apply {
             textSize = 12f
             setOnClickListener {
@@ -310,6 +381,9 @@ class OutHostActivity : Activity() {
         card.addView(btnRow)
         card.addView(p2pBtn, p2pParams)
         card.addView(trackpadBtn, padParams)
+        card.addView(quickLabel)
+        card.addView(quickRow1)
+        card.addView(quickRow2)
         card.addView(diagBtn, padParams)
         card.addView(diagView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(6)

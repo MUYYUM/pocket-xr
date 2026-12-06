@@ -158,13 +158,17 @@ class StreamOutService : Service(), StreamOut.Listener {
         projection: MediaProjection?,
     ) {
         streamOut?.close(finishSpace = false)
+        activeInstance = this
         acquireLocks()
         probeCodecsAsync()
+        val headTrack = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_HEAD_TRACKING, true)
         _state.update {
             it.copy(
                 running = true,
                 host = host,
                 p2pNeedsAudioConfirm = false,
+                resolutionMode = resMode,
+                headTrackingEnabled = headTrack,
                 stats = StreamOut.Stats(connected = false, targetFps = targetFps, fecOn = enableFec, audioOn = projection != null),
             )
         }
@@ -184,6 +188,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             prefer10Bit = prefer10Bit,
             mediaProjection = projection,
             autoReconnect = true,
+            initialHeadTracking = headTrack,
         ).also { it.listener = this }
         streamOut = out
         out.start()
@@ -238,6 +243,7 @@ class StreamOutService : Service(), StreamOut.Listener {
     private fun stopAll() {
         streamOut?.close(finishSpace = true)
         streamOut = null
+        activeInstance = null
         p2pLink?.close()
         p2pLink = null
         releaseLocks()
@@ -350,6 +356,8 @@ class StreamOutService : Service(), StreamOut.Listener {
         val hevc3dSupported: Boolean? = null,
         val hevc2dSupported: Boolean? = null,
         val hevc10BitSupported: Boolean? = null,
+        val resolutionMode: StreamOut.ResolutionMode = StreamOut.ResolutionMode.AUTO,
+        val headTrackingEnabled: Boolean = true,
         val stats: StreamOut.Stats = StreamOut.Stats(connected = false),
         val logs: List<String> = listOf("状态：未连接"),
     )
@@ -370,6 +378,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         const val KEY_RES_MODE = "resolution_mode"
         const val KEY_QUALITY = "quality_preset"
         const val KEY_FPS = "target_fps"
+        const val KEY_HEAD_TRACKING = "host_head_tracking"
 
         private const val ACTION_START = "com.hayeco.flipspaces.streamout.START"
         private const val ACTION_STOP = "com.hayeco.flipspaces.streamout.STOP"
@@ -389,6 +398,25 @@ class StreamOutService : Service(), StreamOut.Listener {
         private val _state = MutableStateFlow(HostUiState())
         val state: StateFlow<HostUiState> = _state.asStateFlow()
         @Volatile private var probeStarted = false
+        @Volatile private var activeInstance: StreamOutService? = null
+
+        fun setResolutionModeLive(mode: StreamOut.ResolutionMode) {
+            _state.update { it.copy(resolutionMode = mode) }
+            activeInstance?.streamOut?.setResolutionModeLive(mode)
+        }
+
+        fun setHeadTrackingLive(enabled: Boolean) {
+            _state.update { it.copy(headTrackingEnabled = enabled) }
+            activeInstance?.streamOut?.setHeadTrackingEnabled(enabled)
+        }
+
+        fun recenterLive() {
+            activeInstance?.streamOut?.triggerRecenter()
+        }
+
+        fun refreshIdrLive() {
+            activeInstance?.streamOut?.triggerRefreshIdr()
+        }
 
         fun probeCodecsAsync() {
             if (probeStarted) return

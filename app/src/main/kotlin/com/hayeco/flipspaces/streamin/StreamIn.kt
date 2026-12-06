@@ -142,6 +142,9 @@ class StreamIn(
 
     @Volatile private var outputSurface: Surface? = initialOutput
     @Volatile private var multiProvider: MultiSurfaceProvider? = null
+    @Volatile private var multiWallActive: Boolean = false
+    @Volatile private var forceMono2d: Boolean = false
+    @Volatile private var headTrackingEnabled: Boolean = true
     @Volatile private var targetWidth: Int = initialWidth
     @Volatile private var targetHeight: Int = initialHeight
 
@@ -224,7 +227,7 @@ class StreamIn(
                 return true
             }
             val prevSlot = prevIp?.let { hosts[it] }
-            if (prevSlot != null && multiProvider == null) {
+            if (prevSlot != null && !multiWallActive) {
                 ctrlExecutor.execute { sendCtrlToSlot(prevSlot, Wire.CTRL_STANDBY) }
             }
             activateHostLocked(target)
@@ -253,18 +256,20 @@ class StreamIn(
         return null
     }
 
-    /** Enable or disable simultaneous multi-host surface decoding (3D Curved Wall / Flat Tiled). */
-    fun setMultiSurfaceProvider(provider: MultiSurfaceProvider?) {
+    /** Enable or disable multi-surface GL decoding ([multiWallMode]=true for 3D arc / flat grid, false for anti-split SINGLE_FOCUS). */
+    fun setMultiSurfaceProvider(provider: MultiSurfaceProvider?, multiWallMode: Boolean = (provider != null)) {
+        val effWallMode = provider != null && multiWallMode
         val slotsToActivate = ArrayList<HostSlot>()
         val hostsSnap: List<HostSlot>
         synchronized(hostLock) {
             hostsSnap = hosts.values.sortedBy { it.ip }
             synchronized(surfaceLock) {
-                if (multiProvider === provider) {
+                if (multiProvider === provider && multiWallActive == effWallMode) {
                     if (provider != null) syncMultiProviderState()
                     return
                 }
                 multiProvider = provider
+                multiWallActive = effWallMode
                 if (provider != null) {
                     outputSurface = null
                 }
@@ -285,7 +290,9 @@ class StreamIn(
                     if (provider != null && !closed) {
                         slot.workerClosed = false
                         slot.rxQueue.clear()
-                        ensureSlotDecoderLocked(slot, provider)
+                        if (effWallMode || slot.ip == activeHostIp) {
+                            ensureSlotDecoderLocked(slot, provider)
+                        }
                         slotsToActivate += slot
                     } else {
                         stopSlotWorker(slot)
@@ -294,10 +301,11 @@ class StreamIn(
             }
         }
         syncMultiProviderState()
-        if (provider != null) {
+        val active = activeHostIp
+        if (provider != null && effWallMode) {
             ctrlExecutor.execute {
                 for (slot in slotsToActivate) {
-                    if (targetWidth >= 3000 && slot.width > 1920) {
+                    if (shouldRenegotiateForTarget(slot.width, slot.height, targetWidth, targetHeight, true, forceMono2d)) {
                         sendCtrlToSlot(slot, Wire.CTRL_RENEGOTIATE)
                     } else {
                         sendCtrlToSlot(slot, Wire.CTRL_ACTIVE)
@@ -306,16 +314,74 @@ class StreamIn(
                     }
                 }
             }
-        } else {
-            val active = activeHostIp
+        } else if (provider != null) {
             ctrlExecutor.execute {
                 for (slot in hostsSnap) {
                     if (slot.ip != active) {
                         sendCtrlToSlot(slot, Wire.CTRL_STANDBY)
-                    } else if (targetWidth >= 3000 && slot.width in 1 until 3000) {
+                    } else if (shouldRenegotiateForTarget(slot.width, slot.height, targetWidth, targetHeight, false, forceMono2d)) {
+                        sendCtrlToSlot(slot, Wire.CTRL_RENEGOTIATE)
+                    } else {
+                        sendCtrlToSlot(slot, Wire.CTRL_ACTIVE)
+                        sendIdrToSlot(slot)
+                    }
+                }
+            }
+        } else {
+            ctrlExecutor.execute {
+                for (slot in hostsSnap) {
+                    if (slot.ip != active) {
+                        sendCtrlToSlot(slot, Wire.CTRL_STANDBY)
+                    } else if (shouldRenegotiateForTarget(slot.width, slot.height, targetWidth, targetHeight, false, forceMono2d)) {
                         sendCtrlToSlot(slot, Wire.CTRL_RENEGOTIATE)
                     }
                 }
+            }
+        }
+    }
+
+    /** Force hosts to negotiate 2D (1920x1080) or follow display physical mode. */
+    fun setForceMono2d(mono: Boolean) {
+        if (forceMono2d == mono) return
+        forceMono2d = mono
+        val snap = synchronized(hostLock) { hosts.values.toList() }
+        ctrlExecutor.execute {
+            for (slot in snap) {
+                if (multiWallActive || slot.ip == activeHostIp) {
+                    if (shouldRenegotiateForTarget(slot.width, slot.height, targetWidth, targetHeight, multiWallActive, forceMono2d)) {
+                        sendCtrlToSlot(slot, Wire.CTRL_RENEGOTIATE)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Enable/disable head tracking (3DoF world-locked vs 0DoF head-locked follow). */
+    fun setHeadTrackingEnabled(enabled: Boolean) {
+        if (headTrackingEnabled == enabled) return
+        headTrackingEnabled = enabled
+        if (!enabled) {
+            sendRecenter()
+        }
+    }
+
+    /** Force immediate keyframe refresh across active hosts to recover from any visual glitch. */
+    fun forceRefreshAll() {
+        seenKey = false
+        val snap = synchronized(hostLock) { hosts.values.toList() }
+        for (slot in snap) {
+            slot.seenKey = false
+        }
+        ctrlExecutor.execute {
+            val active = activeHostIp
+            for (slot in snap) {
+                if (multiWallActive || slot.ip == active) {
+                    sendCtrlToSlot(slot, Wire.CTRL_ACTIVE)
+                    sendIdrToSlot(slot)
+                }
+            }
+            if (snap.isEmpty()) {
+                requestIdr()
             }
         }
     }
@@ -483,7 +549,7 @@ class StreamIn(
         targetWidth = width
         targetHeight = height
         val slot = activeHostIp?.let { hosts[it] } ?: return
-        if (!shouldRenegotiateForTarget(streamWidth, streamHeight, width, height, multiProvider != null)) return
+        if (!shouldRenegotiateForTarget(streamWidth, streamHeight, width, height, multiWallActive, forceMono2d)) return
         ctrlExecutor.execute { sendCtrlToSlot(slot, Wire.CTRL_RENEGOTIATE) }
     }
 
@@ -567,7 +633,7 @@ class StreamIn(
                 if (closed) break
                 continue
             }
-            val (advW, advH) = effectiveAdvertiseSize(targetWidth, targetHeight, multiProvider != null)
+            val (advW, advH) = effectiveAdvertiseSize(targetWidth, targetHeight, multiWallActive, forceMono2d)
             val wantAudioCodec = if (preferAudio && StreamOpus.available) LinkSession.CODEC_AUDIO_OPUS else LinkSession.CODEC_AUDIO_PCM
             val wantFecMode = if (StreamRs.available) LinkSession.FEC_RS else LinkSession.FEC_XOR
             val s = LinkSession(
@@ -669,7 +735,7 @@ class StreamIn(
                     "linked: ${slot.name} (${slot.width}x${slot.height}@${slot.fps}fps, ${slot.codec} ${slot.bitDepth}bit, " +
                         "Audio=${if (slot.audioOn) slot.audioCodec.uppercase() else "OFF"}); rtt ${"%.1f".format(s.rttNs / 1e6)} ms",
                 )
-            } else if (multiProvider != null) {
+            } else if (multiWallActive) {
                 listener?.onText("新主机已同屏加入墙面：${slot.name} (${slot.ip})")
                 ctrlExecutor.execute {
                     sendCtrlToSlot(slot, Wire.CTRL_ACTIVE)
@@ -842,7 +908,7 @@ class StreamIn(
                     }
                     Wire.TYPE_VIDEO, Wire.TYPE_VIDEO_FEC, Wire.TYPE_VIDEO_RS -> {
                         val provider = multiProvider
-                        if (provider != null && slot != null) {
+                        if (provider != null && slot != null && (multiWallActive || senderIp == activeHostIp || activeHostIp == null)) {
                             if (!gotVideo) {
                                 gotVideo = true
                                 listener?.onVideoActive()
@@ -1102,8 +1168,8 @@ class StreamIn(
     }
 
     private fun sendImu(reports: List<ImuReport>) {
-        // Multi-screen curved/tiled wall runs 0-RTT local 3DoF on the glasses; keep remote hosts head-locked.
-        if (multiProvider != null) return
+        // Multi-screen curved/tiled wall runs 0-RTT local 3DoF on the glasses; when head tracking is disabled (0DoF), stop forwarding IMU.
+        if (multiWallActive || !headTrackingEnabled) return
         val sock = socket ?: return
         val addr = peer ?: return
         val port = peerPort
@@ -1178,8 +1244,13 @@ class StreamIn(
         private const val UDP_RCV_BUF_BYTES = 6 * 1024 * 1024
         private const val UDP_SND_BUF_BYTES = 512 * 1024
 
-        internal fun effectiveAdvertiseSize(targetW: Int, targetH: Int, multiWallActive: Boolean): Pair<Int, Int> =
-            if (multiWallActive && targetW >= 3000) 1920 to 1080 else targetW to targetH
+        internal fun effectiveAdvertiseSize(
+            targetW: Int,
+            targetH: Int,
+            multiWallActive: Boolean,
+            forceMono2d: Boolean = false,
+        ): Pair<Int, Int> =
+            if (forceMono2d || (multiWallActive && targetW >= 3000)) 1920 to 1080 else targetW to targetH
 
         internal fun shouldRenegotiateForTarget(
             streamW: Int,
@@ -1187,9 +1258,10 @@ class StreamIn(
             targetW: Int,
             targetH: Int,
             multiWallActive: Boolean,
+            forceMono2d: Boolean = false,
         ): Boolean {
             if (targetW <= 0 || targetH <= 0) return false
-            val (effW, effH) = effectiveAdvertiseSize(targetW, targetH, multiWallActive)
+            val (effW, effH) = effectiveAdvertiseSize(targetW, targetH, multiWallActive, forceMono2d)
             return streamW != effW || streamHeightDiffers(streamH, effH)
         }
 

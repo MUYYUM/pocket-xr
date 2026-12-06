@@ -36,12 +36,13 @@ class StreamOut(
     private val height: Int = 1080,
     private val fps: Int = 60,
     private val preferHevc: Boolean = true,
-    private val resolutionMode: ResolutionMode = ResolutionMode.AUTO,
+    resolutionMode: ResolutionMode = ResolutionMode.AUTO,
     private val qualityPreset: QualityPreset = QualityPreset.BALANCED,
     private val enableFec: Boolean = true,
     private val prefer10Bit: Boolean = false,
     private val mediaProjection: MediaProjection? = null,
     private val autoReconnect: Boolean = true,
+    initialHeadTracking: Boolean = true,
 ) {
     enum class ResolutionMode(val key: String, val label: String) {
         AUTO("auto", "自动匹配眼镜"),
@@ -110,6 +111,8 @@ class StreamOut(
     }
 
     private val appContext = context.applicationContext
+    @Volatile private var activeResolutionMode: ResolutionMode = resolutionMode
+    @Volatile private var headTrackingEnabled: Boolean = initialHeadTracking
     @Volatile private var spaceEngine: StreamSpaceEngine? = null
     @Volatile private var encoder: EncoderOut? = null
     @Volatile private var audioOut: AudioOut? = null
@@ -173,6 +176,35 @@ class StreamOut(
     private val txAudioDg = DatagramPacket(txAudioPkt, txAudioPkt.size)
 
     var listener: Listener? = null
+
+    fun setResolutionModeLive(mode: ResolutionMode) {
+        if (activeResolutionMode == mode) return
+        activeResolutionMode = mode
+        fastReconnect = true
+        listener?.onText("输出模式切换为 ${mode.label}，正在快速重协商…")
+        runCatching { socket?.close() }
+    }
+
+    fun setHeadTrackingEnabled(enabled: Boolean) {
+        if (headTrackingEnabled == enabled) return
+        headTrackingEnabled = enabled
+        if (!enabled) {
+            SpaceSession.send(SpaceCommand.Recentre)
+            listener?.onText("已关闭头部追踪（0DoF 随头跟随）")
+        } else {
+            listener?.onText("已开启头部追踪（3DoF 空间悬停）")
+        }
+    }
+
+    fun triggerRecenter() {
+        SpaceSession.send(SpaceCommand.Recentre)
+        listener?.onText("已回正视角")
+    }
+
+    fun triggerRefreshIdr() {
+        encoder?.requestIdr()
+        listener?.onText("已主动刷新关键帧")
+    }
 
     fun start() {
         EncoderOut.debugFile = java.io.File(appContext.filesDir, "encoder_cfg.txt")
@@ -374,13 +406,13 @@ class StreamOut(
         receiveLoop(s, outW, outH, outFps, audioActive)
     }
 
-    private fun requestedSize(): Pair<Int, Int> = when (resolutionMode) {
+    private fun requestedSize(): Pair<Int, Int> = when (activeResolutionMode) {
         ResolutionMode.SBS_3D -> 3840 to 1080
         ResolutionMode.FLAT_2D -> 1920 to 1080
         ResolutionMode.AUTO -> 0 to 0
     }
 
-    private fun resolveTargetSize(s: LinkSession): Pair<Int, Int> = when (resolutionMode) {
+    private fun resolveTargetSize(s: LinkSession): Pair<Int, Int> = when (activeResolutionMode) {
         ResolutionMode.SBS_3D -> 3840 to 1080
         ResolutionMode.FLAT_2D -> 1920 to 1080
         ResolutionMode.AUTO -> {
@@ -437,8 +469,8 @@ class StreamOut(
                         }
                     }
                     Wire.TYPE_IDR -> encoder?.requestIdr()
-                    Wire.TYPE_IMU -> imuSource?.feed(p.payload)
-                    Wire.TYPE_POSE -> imuSource?.feedPose(p.payload)
+                    Wire.TYPE_IMU -> if (headTrackingEnabled) imuSource?.feed(p.payload)
+                    Wire.TYPE_POSE -> if (headTrackingEnabled) imuSource?.feedPose(p.payload)
                     Wire.TYPE_CLOCK -> {
                         if (p.payload.size >= 8) {
                             val t1 = ByteBuffer.wrap(p.payload, 0, 8).order(ByteOrder.LITTLE_ENDIAN).long

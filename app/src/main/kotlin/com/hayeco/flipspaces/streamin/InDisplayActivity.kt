@@ -76,8 +76,12 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private lateinit var hudLayoutBtn: Button
     private lateinit var hudScaleBtn: Button
     private lateinit var hudBackdropBtn: Button
+    private lateinit var hudEyeModeBtn: Button
+    private lateinit var hudHeadTrackBtn: Button
     private lateinit var consoleLayoutBtn: Button
     private lateinit var consoleBackdropBtn: Button
+    private lateinit var consoleEyeModeBtn: Button
+    private lateinit var consoleHeadTrackBtn: Button
     private lateinit var pocketOverlay: FrameLayout
     private lateinit var uiTwinWrap: SbsTwinViewGroup
 
@@ -110,6 +114,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private var wallLayoutMode: WallLayoutMode = WallLayoutMode.WALL_3D
     private var wallScalePreset: WallScalePreset = WallScalePreset.STANDARD
     private var wallBackdropMode: WallBackdropMode = WallBackdropMode.AR_TRANSPARENT
+    private var wallOutputEyeMode: WallOutputEyeMode = WallOutputEyeMode.AUTO
+    private var headTrackingEnabled: Boolean = true
+    private var lastActiveStreamW: Int = 0
     private var wallRenderer: MultiScreenWallRenderer? = null
     private var wallAttachedSurface: Surface? = null
     private var wallAttachedW: Int = 0
@@ -195,6 +202,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         wallBackdropMode = runCatching {
             WallBackdropMode.valueOf(streamPrefs.getString(KEY_WALL_BACKDROP, WallBackdropMode.AR_TRANSPARENT.name) ?: WallBackdropMode.AR_TRANSPARENT.name)
         }.getOrDefault(WallBackdropMode.AR_TRANSPARENT)
+        wallOutputEyeMode = runCatching {
+            WallOutputEyeMode.valueOf(streamPrefs.getString(KEY_OUTPUT_EYE_MODE, WallOutputEyeMode.AUTO.name) ?: WallOutputEyeMode.AUTO.name)
+        }.getOrDefault(WallOutputEyeMode.AUTO)
+        headTrackingEnabled = streamPrefs.getBoolean(KEY_HEAD_TRACKING, true)
 
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -322,12 +333,33 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         btnRow2.addView(recenterBtn, lpQuad2)
         btnRow2.addView(pocketBtn, lpQuad3)
 
+        val btnRow3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, px(8), 0, 0)
+        }
+        consoleEyeModeBtn = makeBtn("2D/3D：${wallOutputEyeMode.label}", "#131C2B").apply {
+            setOnClickListener { cycleOutputEyeMode(streamPrefs) }
+        }
+        consoleHeadTrackBtn = makeBtn(if (headTrackingEnabled) "头追：3DoF悬停" else "头追：0DoF跟随", if (headTrackingEnabled) "#122E32" else "#1E293B").apply {
+            setOnClickListener { toggleHeadTracking(streamPrefs) }
+        }
+        val consoleRefreshBtn = makeBtn("刷新防卡", "#131C2B").apply {
+            setOnClickListener { triggerManualRefresh() }
+        }
+        val lpTri0 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply { rightMargin = px(6) }
+        val lpTri1 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { rightMargin = px(6) }
+        val lpTri2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
+        btnRow3.addView(consoleEyeModeBtn, lpTri0)
+        btnRow3.addView(consoleHeadTrackBtn, lpTri1)
+        btnRow3.addView(consoleRefreshBtn, lpTri2)
+
         card.addView(glassesStatusView)
         card.addView(liveStatsView)
         card.addView(hostsTitle)
         card.addView(hostsContainer)
         card.addView(btnRow1)
         card.addView(btnRow2)
+        card.addView(btnRow3)
 
         val boxModeSwitch = Switch(this).apply {
             text = "GOOVIS D4 Lite / 单屏直投全屏模式（来流自动隐去控制台）"
@@ -444,6 +476,10 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val hudActions = LinearLayout(this@InDisplayActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
+            val hudActions2 = LinearLayout(this@InDisplayActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, px(6), 0, 0)
+            }
             hudFirstFocusBtn = makeBtn("切换下一主机", "#2563EB").apply {
                 setOnClickListener {
                     val next = session?.switchNextHost()
@@ -454,6 +490,26 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             hudLayoutBtn = makeBtn("布局：${wallLayoutMode.label}", "#122E32").apply {
                 setOnClickListener {
                     cycleWallLayoutMode(streamPrefs)
+                    resetHudAutoHide()
+                }
+            }
+            hudEyeModeBtn = makeBtn("2D/3D：${wallOutputEyeMode.label}", "#131C2B").apply {
+                setOnClickListener {
+                    cycleOutputEyeMode(streamPrefs)
+                    resetHudAutoHide()
+                }
+            }
+            hudHeadTrackBtn = makeBtn(if (headTrackingEnabled) "头追：3DoF悬停" else "头追：0DoF跟随", if (headTrackingEnabled) "#122E32" else "#1E293B").apply {
+                setOnClickListener {
+                    toggleHeadTracking(streamPrefs)
+                    resetHudAutoHide()
+                }
+            }
+            val hudRecenterBtn = makeBtn("回正视角", "#131C2B").apply {
+                setOnClickListener {
+                    wallRenderer?.recenter()
+                    session?.sendRecenter()
+                    showBoxBanner("已同步回正视角")
                     resetHudAutoHide()
                 }
             }
@@ -469,11 +525,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                     resetHudAutoHide()
                 }
             }
-            val hudRecenterBtn = makeBtn("回正视角", "#131C2B").apply {
+            val hudRefreshBtn = makeBtn("刷新防卡", "#131C2B").apply {
                 setOnClickListener {
-                    wallRenderer?.recenter()
-                    session?.sendRecenter()
-                    showBoxBanner("已同步回正视角")
+                    triggerManualRefresh()
                     resetHudAutoHide()
                 }
             }
@@ -490,15 +544,22 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val hudQuitBtn = makeBtn("退出", "#7F1D1D").apply {
                 setOnClickListener { finish() }
             }
-            listOf(hudFirstFocusBtn, hudLayoutBtn, hudScaleBtn, hudBackdropBtn, hudRecenterBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
+            listOf(hudFirstFocusBtn, hudLayoutBtn, hudEyeModeBtn, hudHeadTrackBtn, hudRecenterBtn).forEachIndexed { idx, b ->
                 val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) leftMargin = px(8)
                 }
                 hudActions.addView(b, lp)
             }
+            listOf(hudScaleBtn, hudBackdropBtn, hudRefreshBtn, hudConsoleBtn, hudHideBtn, hudQuitBtn).forEachIndexed { idx, b ->
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    if (idx > 0) leftMargin = px(8)
+                }
+                hudActions2.addView(b, lp)
+            }
             hudCard.addView(hudTitleView)
             hudCard.addView(hudHostsContainer)
             hudCard.addView(hudActions)
+            hudCard.addView(hudActions2)
             addView(
                 hudCard,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
@@ -994,6 +1055,49 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         appendLog("已切换显示布局：${wallLayoutMode.label}")
     }
 
+    private fun cycleOutputEyeMode(prefs: android.content.SharedPreferences) {
+        wallOutputEyeMode = wallOutputEyeMode.next()
+        prefs.edit().putString(KEY_OUTPUT_EYE_MODE, wallOutputEyeMode.name).apply()
+        val label = "2D/3D：${wallOutputEyeMode.label}"
+        if (::hudEyeModeBtn.isInitialized) hudEyeModeBtn.text = label
+        if (::consoleEyeModeBtn.isInitialized) consoleEyeModeBtn.text = label
+        wallRenderer?.setOutputEyeMode(wallOutputEyeMode)
+        session?.setForceMono2d(wallOutputEyeMode == WallOutputEyeMode.FORCE_2D_MONO)
+        updateActiveOutputSurface()
+        showBoxBanner("2D/3D 输出模式：${wallOutputEyeMode.label}")
+        appendLog("2D/3D 输出模式：${wallOutputEyeMode.label}")
+    }
+
+    private fun toggleHeadTracking(prefs: android.content.SharedPreferences) {
+        headTrackingEnabled = !headTrackingEnabled
+        prefs.edit().putBoolean(KEY_HEAD_TRACKING, headTrackingEnabled).apply()
+        val label = if (headTrackingEnabled) "头追：3DoF悬停" else "头追：0DoF跟随"
+        val bg = if (headTrackingEnabled) "#122E32" else "#1E293B"
+        val px10 = (10 * resources.displayMetrics.density).toInt()
+        if (::hudHeadTrackBtn.isInitialized) {
+            hudHeadTrackBtn.text = label
+            hudHeadTrackBtn.background = focusableRect(bg, px10)
+        }
+        if (::consoleHeadTrackBtn.isInitialized) {
+            consoleHeadTrackBtn.text = label
+            consoleHeadTrackBtn.background = focusableRect(bg, px10)
+        }
+        wallRenderer?.setHeadTrackingEnabled(headTrackingEnabled)
+        session?.setHeadTrackingEnabled(headTrackingEnabled)
+        if (!headTrackingEnabled) {
+            wallRenderer?.recenter()
+        }
+        showBoxBanner(if (headTrackingEnabled) "已开启头部追踪（3DoF 空间悬停）" else "已关闭头部追踪（0DoF 随头跟随）")
+        appendLog(label)
+    }
+
+    private fun triggerManualRefresh() {
+        session?.forceRefreshAll()
+        wallRenderer?.recenter()
+        showBoxBanner("已刷新关键帧并回正防卡")
+        appendLog("已触发手动刷新关键帧 (IDR)")
+    }
+
     private fun updateActiveOutputSurface() {
         val s = session ?: return
         val pres = presentation
@@ -1021,43 +1125,36 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             }
         }
 
-        if (wallLayoutMode != WallLayoutMode.SINGLE_FOCUS) {
-            if (wallAttachedSurface == null) {
-                s.setOutputSurface(null, outW, outH)
+        val isMultiWall = wallLayoutMode != WallLayoutMode.SINGLE_FOCUS
+        if (wallAttachedSurface == null) {
+            s.setOutputSurface(null, outW, outH)
+        }
+        val wr = wallRenderer ?: MultiScreenWallRenderer().also { wallRenderer = it }
+        wr.setLayoutMode(wallLayoutMode)
+        wr.setScalePreset(wallScalePreset)
+        wr.setBackdropMode(wallBackdropMode)
+        wr.setOutputEyeMode(wallOutputEyeMode)
+        wr.setHeadTrackingEnabled(headTrackingEnabled)
+        s.setMultiSurfaceProvider(wr, multiWallMode = isMultiWall)
+        if (outSurface != null && outSurface.isValid) {
+            if (wallAttachedSurface !== outSurface || wallAttachedW != outW || wallAttachedH != outH) {
+                wr.attachOutput(outSurface, outW, outH)
+                wallAttachedSurface = outSurface
+                wallAttachedW = outW
+                wallAttachedH = outH
             }
-            val wr = wallRenderer ?: MultiScreenWallRenderer().also { wallRenderer = it }
-            wr.setLayoutMode(wallLayoutMode)
-            wr.setScalePreset(wallScalePreset)
-            wr.setBackdropMode(wallBackdropMode)
-            s.setMultiSurfaceProvider(wr)
-            if (outSurface != null && outSurface.isValid) {
-                if (wallAttachedSurface !== outSurface || wallAttachedW != outW || wallAttachedH != outH) {
-                    wr.attachOutput(outSurface, outW, outH)
-                    wallAttachedSurface = outSurface
-                    wallAttachedW = outW
-                    wallAttachedH = outH
-                }
-            } else if (wallAttachedSurface != null) {
-                wr.detachOutput()
-                wallAttachedSurface = null
-                wallAttachedW = 0
-                wallAttachedH = 0
-            }
-        } else {
-            if (wallAttachedSurface != null) {
-                wallRenderer?.detachOutput()
-                wallAttachedSurface = null
-                wallAttachedW = 0
-                wallAttachedH = 0
-            }
-            s.setMultiSurfaceProvider(null)
-            s.setOutputSurface(outSurface, outW, outH)
+        } else if (wallAttachedSurface != null) {
+            wr.detachOutput()
+            wallAttachedSurface = null
+            wallAttachedW = 0
+            wallAttachedH = 0
         }
     }
 
     private fun restartStreamSession() {
         session?.close()
         hasVideoFrame = false
+        lastActiveStreamW = 0
         renderHostChips(emptyList())
         val (initW, initH) = resolvePreferredInitialSize()
         val devLabel = friendlyDeviceName()
@@ -1070,6 +1167,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             deviceName = devLabel,
             batteryProvider = { readBatteryPct() },
         ).also {
+            it.setForceMono2d(wallOutputEyeMode == WallOutputEyeMode.FORCE_2D_MONO)
+            it.setHeadTrackingEnabled(headTrackingEnabled)
             it.listener = this
             it.start()
         }
@@ -1198,7 +1297,13 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             val depthTag = if (stats.bitDepth == 10) " 10bit" else ""
             val nackTag = if (stats.nackSent > 0) " | NACK ${stats.nackSent}" else ""
             val hostsTag = if (stats.hostCount > 1) " [${stats.hostCount}台接入]" else ""
-            val mismatch = if (stats.linked && wallLayoutMode == WallLayoutMode.SINGLE_FOCUS) mismatchHint(stats.width, activeGlassesW) else null
+            val mismatch = if (stats.linked && wallLayoutMode == WallLayoutMode.SINGLE_FOCUS && wallOutputEyeMode == WallOutputEyeMode.AUTO) {
+                mismatchHint(stats.width, activeGlassesW)
+            } else {
+                null
+            }
+            val newStreamW = if (stats.linked) stats.width else 0
+            lastActiveStreamW = newStreamW
             if (!stats.linked) {
                 lastMismatchShown = null
                 lastMismatchSyncKey = null
@@ -1206,9 +1311,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 if (mismatch != lastMismatchShown) {
                     lastMismatchShown = mismatch
                     appendLog(mismatch)
-                    if (boxFullscreenActive) showBoxBanner(mismatch)
                 }
-                if (stats.width in 1..2560 && activeGlassesW >= 3840) {
+                if (wallAttachedSurface == null && stats.width in 1..2560 && activeGlassesW >= 3840) {
                     val syncKey = "${stats.peerName}:${stats.width}x${stats.height}->${activeGlassesW}x${activeGlassesH}"
                     if (syncKey != lastMismatchSyncKey) {
                         lastMismatchSyncKey = syncKey
@@ -1218,8 +1322,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             } else {
                 lastMismatchShown = null
             }
+            val trackLabel = if (headTrackingEnabled) "3DoF悬停" else "0DoF跟随"
             liveStatsView.text = if (stats.linked) {
-                val base = "已连接 ${stats.peerName}$hostsTag · ${wallLayoutMode.badge} | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
+                val base = "已连接 ${stats.peerName}$hostsTag · ${wallLayoutMode.badge}($trackLabel) | ${stats.width}×${stats.height} ${stats.codec.uppercase()}$depthTag ${stats.fps}fps | " +
                     "FEC恢复 ${stats.fecRecovered}$nackTag | 丢帧 ${stats.lostFrames} | 音频 $audioMode | $imuMode ${stats.imuHz}Hz ($ht)"
                 if (mismatch != null) "$base\n$mismatch" else base
             } else {
@@ -1230,8 +1335,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
                 "等待主机连接… | 本机 IP：${localIpv4()} | IMU 已发 ${stats.imuSent} ($ht)"
             }
             if (::hudTitleView.isInitialized && stats.linked) {
-                val warnSuffix = if (mismatch != null) " | ⚠2D/3D错配" else ""
-                hudTitleView.text = "[${wallLayoutMode.badge}] ${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}$warnSuffix"
+                val eyeTag = if (wallOutputEyeMode == WallOutputEyeMode.AUTO) "" else " · ${wallOutputEyeMode.label}"
+                hudTitleView.text = "[${wallLayoutMode.badge}·$trackLabel$eyeTag] ${stats.peerName}$hostsTag · ${stats.width}×${stats.height} ${stats.fps}fps · 丢帧 ${stats.lostFrames}"
             }
         }
     }
@@ -1501,6 +1606,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val KEY_WALL_LAYOUT = "wall_layout_mode"
         private const val KEY_WALL_SCALE = "wall_scale_preset"
         private const val KEY_WALL_BACKDROP = "wall_backdrop_mode"
+        private const val KEY_OUTPUT_EYE_MODE = "output_eye_mode"
+        private const val KEY_HEAD_TRACKING = "head_tracking_enabled"
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L
