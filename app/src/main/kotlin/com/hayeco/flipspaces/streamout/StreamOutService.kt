@@ -134,6 +134,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                 val resMode = StreamOut.ResolutionMode.fromKey(intent.getStringExtra(EXTRA_RES_MODE))
                 val qualityPreset = StreamOut.QualityPreset.fromKey(intent.getStringExtra(EXTRA_QUALITY))
                 val targetFps = intent.getIntExtra(EXTRA_FPS, 60).coerceIn(30, 120)
+                val ecoMode = intent.getBooleanExtra(EXTRA_ECO_MODE, streamPrefs.getBoolean(KEY_ECO_MODE, false))
                 val projCode = intent.getIntExtra(EXTRA_PROJ_CODE, Activity.RESULT_CANCELED)
                 val projData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(EXTRA_PROJ_DATA, Intent::class.java)
@@ -170,7 +171,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                     }.getOrNull()
                 }
 
-                startStreamInternal(host, preferHevc, prefer10Bit, resMode, qualityPreset, targetFps, enableFec, projection, audioAntiLeak)
+                startStreamInternal(host, preferHevc, prefer10Bit, resMode, qualityPreset, targetFps, enableFec, projection, audioAntiLeak, ecoMode)
                 return START_NOT_STICKY
             }
         }
@@ -194,12 +195,14 @@ class StreamOutService : Service(), StreamOut.Listener {
         enableFec: Boolean,
         projection: MediaProjection?,
         audioAntiLeak: Boolean = true,
+        ecoMode: Boolean = false,
     ) {
         streamOut?.close(finishSpace = false)
         activeInstance = this
         acquireLocks()
         probeCodecsAsync()
         val headTrack = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_HEAD_TRACKING, true)
+        com.hayeco.flipspaces.spatial.SpaceStore(this).ecoPowerMode = ecoMode
         if (projection != null && audioAntiLeak) {
             applyAntiLeakSpeakerVolume(true)
         } else {
@@ -213,12 +216,13 @@ class StreamOutService : Service(), StreamOut.Listener {
                 resolutionMode = resMode,
                 headTrackingEnabled = headTrack,
                 audioAntiLeakEnabled = audioAntiLeak,
+                ecoMode = ecoMode,
                 stats = StreamOut.Stats(connected = false, targetFps = targetFps, fecOn = enableFec, audioOn = projection != null),
             )
         }
         appendLog(
-            "connecting $host (${if (preferHevc) (if (prefer10Bit) "HEVC 10bit" else "HEVC") else "AVC"}, " +
-                "${resMode.label}, ${qualityPreset.label}, ${targetFps}fps, FEC=$enableFec, Audio=${projection != null})...",
+            "connecting $host (${if (preferHevc) (if (!ecoMode && prefer10Bit) "HEVC 10bit" else "HEVC") else "AVC"}, " +
+                "${resMode.label}, ${qualityPreset.label}, ${targetFps}fps, FEC=$enableFec, Audio=${projection != null}, Eco=$ecoMode)...",
         )
         val out = StreamOut(
             context = this,
@@ -234,6 +238,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             autoReconnect = true,
             initialHeadTracking = headTrack,
             initialAudioAntiLeak = audioAntiLeak,
+            initialEcoMode = ecoMode,
         ).also { it.listener = this }
         streamOut = out
         out.start()
@@ -268,7 +273,8 @@ class StreamOutService : Service(), StreamOut.Listener {
                         val qual = StreamOut.QualityPreset.fromKey(prefs.getString(KEY_QUALITY, null))
                         val fps = prefs.getInt(KEY_FPS, 60)
                         val antiLeak = prefs.getBoolean(KEY_AUDIO_ANTI_LEAK, true)
-                        startStreamInternal(host, hevc, hevc10, res, qual, fps, fec, null, antiLeak)
+                        val ecoMode = prefs.getBoolean(KEY_ECO_MODE, false)
+                        startStreamInternal(host, hevc, hevc10, res, qual, fps, fec, null, antiLeak, ecoMode)
                     }
                 }
             }
@@ -407,6 +413,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         val resolutionMode: StreamOut.ResolutionMode = StreamOut.ResolutionMode.AUTO,
         val headTrackingEnabled: Boolean = true,
         val audioAntiLeakEnabled: Boolean = true,
+        val ecoMode: Boolean = false,
         val stats: StreamOut.Stats = StreamOut.Stats(connected = false),
         val logs: List<String> = listOf("状态：未连接"),
     )
@@ -430,6 +437,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         const val KEY_HEAD_TRACKING = "host_head_tracking"
         const val KEY_AUDIO_ANTI_LEAK = "audio_anti_leak"
         const val KEY_AUDIO_ANTI_LEAK_MIGRATED_260 = "audio_anti_leak_migrated_260"
+        const val KEY_ECO_MODE = "eco_power_mode"
 
         private const val ACTION_START = "com.hayeco.flipspaces.streamout.START"
         private const val ACTION_STOP = "com.hayeco.flipspaces.streamout.STOP"
@@ -444,6 +452,7 @@ class StreamOutService : Service(), StreamOut.Listener {
         private const val EXTRA_RES_MODE = "res_mode"
         private const val EXTRA_QUALITY = "quality"
         private const val EXTRA_FPS = "fps"
+        private const val EXTRA_ECO_MODE = "eco_mode"
         private const val EXTRA_PROJ_CODE = "proj_code"
         private const val EXTRA_PROJ_DATA = "proj_data"
 
@@ -482,6 +491,12 @@ class StreamOutService : Service(), StreamOut.Listener {
             }
         }
 
+        fun setEcoPowerModeLive(context: Context, enabled: Boolean) {
+            com.hayeco.flipspaces.spatial.SpaceStore(context.applicationContext).ecoPowerMode = enabled
+            _state.update { it.copy(ecoMode = enabled) }
+            activeInstance?.streamOut?.setEcoPowerModeLive(enabled)
+        }
+
         fun probeCodecsAsync() {
             if (probeStarted) return
             probeStarted = true
@@ -506,6 +521,7 @@ class StreamOutService : Service(), StreamOut.Listener {
             projResultCode: Int = Activity.RESULT_CANCELED,
             projData: Intent? = null,
             audioAntiLeak: Boolean = false,
+            ecoMode: Boolean = false,
         ) {
             val i = Intent(context, StreamOutService::class.java).apply {
                 action = ACTION_START
@@ -518,6 +534,7 @@ class StreamOutService : Service(), StreamOut.Listener {
                 putExtra(EXTRA_RES_MODE, resMode.key)
                 putExtra(EXTRA_QUALITY, qualityPreset.key)
                 putExtra(EXTRA_FPS, fps)
+                putExtra(EXTRA_ECO_MODE, ecoMode)
                 putExtra(EXTRA_PROJ_CODE, projResultCode)
                 if (projData != null) putExtra(EXTRA_PROJ_DATA, projData)
             }

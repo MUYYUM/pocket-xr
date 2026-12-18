@@ -120,6 +120,10 @@ class EncoderOut(
             listOf(preferredMime)
         }
         val intraModes = if (preferIntraRefresh) listOf(true, false) else listOf(false)
+        val bitrateModes = listOf(
+            MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR,
+            MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+        )
         var lastErr: Throwable? = null
         for (mime in candidates) {
             val depthModes = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC && prefer10Bit) {
@@ -129,37 +133,40 @@ class EncoderOut(
             }
             for (use10Bit in depthModes) {
                 for (useIntraRefresh in intraModes) {
-                    var c: MediaCodec? = null
-                    try {
-                        c = MediaCodec.createEncoderByType(mime)
-                        val f = MediaFormat.createVideoFormat(mime, width, height)
-                        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                        f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
-                        f.setInteger(MediaFormat.KEY_BITRATE_MODE, 2) // BITRATE_MODE_CBR
-                        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, if (useIntraRefresh) 3 else 1)
-                        if (useIntraRefresh) {
-                            f.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, (fps / 2).coerceAtLeast(15))
+                    for (bitrateMode in bitrateModes) {
+                        var c: MediaCodec? = null
+                        try {
+                            c = MediaCodec.createEncoderByType(mime)
+                            val f = MediaFormat.createVideoFormat(mime, width, height)
+                            f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                            f.setInteger(MediaFormat.KEY_BIT_RATE, initialBitrate)
+                            f.setInteger(MediaFormat.KEY_BITRATE_MODE, bitrateMode)
+                            f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                            f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3)
+                            if (useIntraRefresh) {
+                                f.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, (fps / 2).coerceAtLeast(15))
+                            }
+                            if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC && use10Bit) {
+                                f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+                                runCatching { f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709) }
+                                runCatching { f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO) }
+                            } else if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
+                                f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
+                            }
+                            runCatching { f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
+                            runCatching { f.setInteger(MediaFormat.KEY_LATENCY, 1) }
+                            runCatching { f.setInteger(MediaFormat.KEY_PRIORITY, 0) }
+                            runCatching { f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps) }
+                            c.setCallback(codecCallback, handler)
+                            c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                            val modeTag = if (bitrateMode == MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) "VBR" else "CBR"
+                            Log.i(TAG, "async encoder configured: $mime ${width}x${height}@$fps (10bit=$use10Bit, mode=$modeTag, idr=3s, intraRefresh=$useIntraRefresh)")
+                            return Triple(c, mime, use10Bit)
+                        } catch (t: Throwable) {
+                            lastErr = t
+                            runCatching { c?.release() }
+                            Log.w(TAG, "encoder $mime (10bit=$use10Bit, mode=$bitrateMode, intraRefresh=$useIntraRefresh) unavailable (${t.message})")
                         }
-                        if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC && use10Bit) {
-                            f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
-                            runCatching { f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709) }
-                            runCatching { f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO) }
-                        } else if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
-                            f.setInteger(MediaFormat.KEY_PROFILE, 1) // Baseline
-                        }
-                        runCatching { f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
-                        runCatching { f.setInteger(MediaFormat.KEY_LATENCY, 1) }
-                        runCatching { f.setInteger(MediaFormat.KEY_PRIORITY, 0) }
-                        runCatching { f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps) }
-                        c.setCallback(codecCallback, handler)
-                        c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                        Log.i(TAG, "async encoder configured: $mime ${width}x${height}@$fps (10bit=$use10Bit, intraRefresh=$useIntraRefresh)")
-                        return Triple(c, mime, use10Bit)
-                    } catch (t: Throwable) {
-                        lastErr = t
-                        runCatching { c?.release() }
-                        Log.w(TAG, "encoder $mime (10bit=$use10Bit, intraRefresh=$useIntraRefresh) unavailable (${t.message})")
                     }
                 }
             }

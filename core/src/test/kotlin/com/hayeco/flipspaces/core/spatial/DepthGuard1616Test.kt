@@ -47,4 +47,20 @@ class DepthGuard1616Test {
     fun heatIsNamedFirstSinceItOutlastsTheWindowBeingStill() {
         assertEquals("heat", DepthGuard.holdReason(ThermalGuard.CRITICAL, 60_000L))
     }
+
+    @Test
+    fun ecoModeCapsAi3dRateScalesThermalAndHoldsStillEarlier() {
+        assertEquals(83L, DepthGuard.effectivePeriodMs(33L, ThermalGuard.NONE, ecoMode = true))
+        assertEquals(125L, DepthGuard.effectivePeriodMs(125L, ThermalGuard.NONE, ecoMode = true))
+        assertEquals(124L, DepthGuard.effectivePeriodMs(33L, ThermalGuard.LIGHT, ecoMode = true))
+        assertEquals(207L, DepthGuard.effectivePeriodMs(33L, ThermalGuard.MODERATE, ecoMode = true))
+        assertEquals(50L, DepthGuard.effectivePeriodMs(40L, ThermalGuard.LIGHT, ecoMode = false))
+        assertEquals(80L, DepthGuard.effectivePeriodMs(40L, ThermalGuard.MODERATE, ecoMode = false))
+
+        assertTrue(DepthGuard.hold(ThermalGuard.NONE, DepthGuard.ECO_STILL_MS, ecoMode = true))
+        assertFalse(DepthGuard.hold(ThermalGuard.NONE, DepthGuard.ECO_STILL_MS, ecoMode = false))
+        assertEquals("still", DepthGuard.holdReason(ThermalGuard.NONE, DepthGuard.ECO_STILL_MS, ecoMode = true))
+        assertNull(DepthGuard.holdReason(ThermalGuard.NONE, DepthGuard.ECO_STILL_MS, ecoMode = false))
+        assertEquals("heat", DepthGuard.holdReason(ThermalGuard.SEVERE, 0L, ecoMode = true))
+    }
 }

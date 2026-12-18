@@ -45,27 +45,21 @@ class StreamInKeepAliveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        acquireLocks()
+        activeInstance = this
+        acquireWakeLock()
+        syncWifiLock()
         return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         releaseLocks()
         super.onDestroy()
     }
 
-    private fun acquireLocks() {
-        if (wifiLock == null) {
-            runCatching {
-                val wm = applicationContext.getSystemService(WifiManager::class.java)
-                val lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "PocketXR:StreamIn")
-                lock.setReferenceCounted(false)
-                lock.acquire()
-                wifiLock = lock
-            }.onFailure { Log.w(TAG, "WifiLock acquire skipped: ${it.message}") }
-        }
+    private fun acquireWakeLock() {
         if (wakeLock == null) {
             runCatching {
                 val pm = getSystemService(PowerManager::class.java)
@@ -74,6 +68,23 @@ class StreamInKeepAliveService : Service() {
                 lock.acquire(8 * 60 * 60 * 1000L)
                 wakeLock = lock
             }.onFailure { Log.w(TAG, "WakeLock acquire skipped: ${it.message}") }
+        }
+    }
+
+    private fun syncWifiLock() {
+        if (streamingActive) {
+            if (wifiLock == null) {
+                runCatching {
+                    val wm = applicationContext.getSystemService(WifiManager::class.java)
+                    val lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "PocketXR:StreamIn")
+                    lock.setReferenceCounted(false)
+                    lock.acquire()
+                    wifiLock = lock
+                }.onFailure { Log.w(TAG, "WifiLock acquire skipped: ${it.message}") }
+            }
+        } else {
+            runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+            wifiLock = null
         }
     }
 
@@ -126,6 +137,18 @@ class StreamInKeepAliveService : Service() {
 
         @Volatile
         var onStopRequested: (() -> Unit)? = null
+
+        @Volatile
+        private var activeInstance: StreamInKeepAliveService? = null
+
+        @Volatile
+        private var streamingActive: Boolean = false
+
+        fun setStreamingActive(active: Boolean) {
+            if (streamingActive == active) return
+            streamingActive = active
+            activeInstance?.syncWifiLock()
+        }
 
         fun start(context: Context) {
             runCatching {

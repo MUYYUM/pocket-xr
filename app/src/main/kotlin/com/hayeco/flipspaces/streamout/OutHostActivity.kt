@@ -55,6 +55,7 @@ class OutHostActivity : Activity() {
     private lateinit var audioSwitch: Switch
     private lateinit var audioAntiLeakSwitch: Switch
     private lateinit var fecSwitch: Switch
+    private lateinit var ecoSwitch: Switch
     private lateinit var startBtn: Button
     private lateinit var stopBtn: Button
     private lateinit var p2pBtn: Button
@@ -116,6 +117,7 @@ class OutHostActivity : Activity() {
         val savedQuality = StreamOut.QualityPreset.fromKey(prefs.getString(StreamOutService.KEY_QUALITY, null))
         val savedFps = prefs.getInt(StreamOutService.KEY_FPS, 60)
         val savedHeadTrack = prefs.getBoolean(StreamOutService.KEY_HEAD_TRACKING, true)
+        val savedEcoMode = prefs.getBoolean(StreamOutService.KEY_ECO_MODE, false)
         StreamOutService.probeCodecsAsync()
 
         val dp = resources.displayMetrics.density
@@ -351,6 +353,26 @@ class OutHostActivity : Activity() {
             text = "说明：默认关闭防漏音以获得最高信噪比与清晰度；若周围安静怕外放太大再开启防漏音（需绝对 0 声可插蓝牙/USB 耳机）"
             textSize = 11f
             setTextColor(Color.parseColor("#7E8C9E"))
+            setPadding(0, 0, 0, px(8))
+        }
+        ecoSwitch = Switch(this).apply {
+            text = "续航省电模式 (Eco)（静止 12fps · 码率≤14M · AI 3D 降载）"
+            isChecked = savedEcoMode
+            setTextColor(Color.parseColor("#E8EEF5"))
+            setPadding(0, px(2), 0, px(2))
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(StreamOutService.KEY_ECO_MODE, checked).apply()
+                StreamOutService.setEcoPowerModeLive(this@OutHostActivity, checked)
+            }
+        }
+        val ecoTip = TextView(this).apply {
+            text = if (Build.VERSION.SDK_INT >= 34) {
+                "省电技巧：Android 14+ 支持直接按手机电源键锁屏熄屏，眼镜空间窗口与推流仍可继续保持活跃（比纯黑遮罩更省电）。"
+            } else {
+                "省电技巧：阅读/观影时可使用下方「纯黑熄屏」关闭 OLED 像素，并开启 Eco 模式大幅降低 GPU 与编码功耗。"
+            }
+            textSize = 11f
+            setTextColor(Color.parseColor("#7E8C9E"))
             setPadding(0, 0, 0, px(10))
         }
 
@@ -556,6 +578,8 @@ class OutHostActivity : Activity() {
         card.addView(audioSwitch)
         card.addView(audioAntiLeakSwitch)
         card.addView(audioTip)
+        card.addView(ecoSwitch)
+        card.addView(ecoTip)
         card.addView(btnRow)
         card.addView(p2pBtn, p2pParams)
         card.addView(trackpadBtn, padParams)
@@ -673,6 +697,7 @@ class OutHostActivity : Activity() {
                 wantAudio = false,
                 prefer10Bit = hevc10BitSwitch.isChecked,
                 audioAntiLeak = audioAntiLeakSwitch.isChecked,
+                ecoMode = ecoSwitch.isChecked,
             )
         }
     }
@@ -749,6 +774,7 @@ class OutHostActivity : Activity() {
             .putBoolean(StreamOutService.KEY_AUDIO, audioSwitch.isChecked)
             .putBoolean(StreamOutService.KEY_AUDIO_ANTI_LEAK, audioAntiLeakSwitch.isChecked)
             .putBoolean(StreamOutService.KEY_FEC, fecSwitch.isChecked)
+            .putBoolean(StreamOutService.KEY_ECO_MODE, ecoSwitch.isChecked)
             .putString(StreamOutService.KEY_RES_MODE, selectedResMode().key)
             .putString(StreamOutService.KEY_QUALITY, selectedQuality().key)
             .putInt(StreamOutService.KEY_FPS, selectedFps())
@@ -783,6 +809,7 @@ class OutHostActivity : Activity() {
                 wantAudio = false,
                 prefer10Bit = hevc10BitSwitch.isChecked,
                 audioAntiLeak = audioAntiLeakSwitch.isChecked,
+                ecoMode = ecoSwitch.isChecked,
             )
             return
         }
@@ -825,6 +852,7 @@ class OutHostActivity : Activity() {
                 projResultCode = resultCode,
                 projData = data,
                 audioAntiLeak = audioAntiLeakSwitch.isChecked,
+                ecoMode = ecoSwitch.isChecked,
             )
             if (!granted) {
                 audioSwitch.isChecked = false
@@ -862,6 +890,7 @@ class OutHostActivity : Activity() {
                         wantAudio = false,
                         prefer10Bit = hevc10BitSwitch.isChecked,
                         audioAntiLeak = audioAntiLeakSwitch.isChecked,
+                        ecoMode = ecoSwitch.isChecked,
                     )
                 }
             }
@@ -919,7 +948,8 @@ class OutHostActivity : Activity() {
                 null -> "检测中…"
             }
             diagView.text = buildString {
-                append("渲染通路：${s.renderPath}（跳过虚拟屏 + 异步 MediaCodec + 1s全IDR + 预测补偿+${"%.0f".format(s.wirelessPredictMs)}ms）\n")
+                val ecoLabel = if (st.ecoMode) "Eco续航(12fps静止/≤14M)" else "标准动态降频(20fps静止)"
+                append("渲染通路：${s.renderPath}（VBR + 3s IDR + $ecoLabel + 预测+${"%.0f".format(s.wirelessPredictMs)}ms）\n")
                 append("HEVC 3D：${capText(st.hevc3dSupported)} | 2D：${capText(st.hevc2dSupported)} | 10-bit：${capText(st.hevc10BitSupported)}\n")
                 append("WiFi 低延迟锁：${if (st.wifiLockHeld) "已锁定" else "未锁定（串流后开启）"} | 姿态：${if (s.poseDirect) "VITURE 四元数直传(TYPE_POSE)" else "IMU(TYPE_IMU)"}\n")
                 append("RTT 最小/当前/峰值：${"%.1f".format(s.rttMinMs)} / ${"%.1f".format(s.rttMs)} / ${"%.1f".format(s.rttMaxMs)} ms\n")
@@ -994,7 +1024,9 @@ class OutHostActivity : Activity() {
         if (on) {
             hostPocketHint.visibility = View.VISIBLE
             handler.postDelayed(fadeHostHintTask, POCKET_HINT_FADE_MS)
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT < 34) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }

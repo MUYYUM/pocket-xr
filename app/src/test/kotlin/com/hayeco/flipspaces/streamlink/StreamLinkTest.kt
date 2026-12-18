@@ -1049,4 +1049,29 @@ class StreamLinkTest {
         aIn.resetSequence()
         aIn.close()
     }
+
+    @Test
+    fun streamPowerPolicyIdlePacingBitrateCapAndOnDemandWallRender() {
+        assertEquals(1_000_000_000L / 60, StreamPowerPolicy.effectiveFramePeriodNs(60, idleMs = 0L, ecoMode = false))
+        assertEquals(1_000_000_000L / 20, StreamPowerPolicy.effectiveFramePeriodNs(60, idleMs = StreamPowerPolicy.IDLE_THRESHOLD_MS, ecoMode = false))
+        assertEquals(1_000_000_000L / 12, StreamPowerPolicy.effectiveFramePeriodNs(120, idleMs = StreamPowerPolicy.IDLE_THRESHOLD_MS, ecoMode = true))
+        assertEquals(1_000_000_000L / 15, StreamPowerPolicy.effectiveFramePeriodNs(10, idleMs = 0L, ecoMode = false))
+
+        assertEquals(30_000_000, StreamPowerPolicy.effectiveBitrateBps(30_000_000, ecoMode = false))
+        assertEquals(14_000_000, StreamPowerPolicy.effectiveBitrateBps(60_000_000, ecoMode = true))
+        assertEquals(8_000_000, StreamPowerPolicy.effectiveBitrateBps(8_000_000, ecoMode = true))
+
+        // 0 hosts: draw once when sceneDirty, skip subsequent idle VSyncs
+        assertTrue(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = true, headTrackingEnabled = true, hasVisibleSlots = false, sceneDirty = true, anySlotDirty = false))
+        assertFalse(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = true, headTrackingEnabled = true, hasVisibleSlots = false, sceneDirty = false, anySlotDirty = false))
+
+        // Active 3DoF 3D wall renders continuously for smooth head perspective
+        assertTrue(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = true, headTrackingEnabled = true, hasVisibleSlots = true, sceneDirty = false, anySlotDirty = false))
+
+        // 0DoF / SINGLE_FOCUS / WALL_FLAT skip empty VSyncs when neither UI nor video frame is dirty
+        assertFalse(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = true, headTrackingEnabled = false, hasVisibleSlots = true, sceneDirty = false, anySlotDirty = false))
+        assertFalse(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = false, headTrackingEnabled = true, hasVisibleSlots = true, sceneDirty = false, anySlotDirty = false))
+        assertTrue(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = false, headTrackingEnabled = true, hasVisibleSlots = true, sceneDirty = false, anySlotDirty = true))
+        assertTrue(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = false, headTrackingEnabled = true, hasVisibleSlots = true, sceneDirty = true, anySlotDirty = false))
+    }
 }

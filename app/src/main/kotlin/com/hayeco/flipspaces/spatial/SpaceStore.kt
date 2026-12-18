@@ -945,6 +945,10 @@ class SpaceStore(context: Context) {
         get() = prefs.getBoolean(KEY_PINS_SEEDED, false)
         set(value) = prefs.edit().putBoolean(KEY_PINS_SEEDED, value).apply()
 
+    var ecoPowerMode: Boolean
+        get() = prefs.getBoolean(KEY_ECO_POWER_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ECO_POWER_MODE, value).apply()
+
     /** Apps opened from the Space, most recent first, for the launcher's recents strip. */
     var recents: List<String>
         get() = prefs.getString(KEY_RECENTS, null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
@@ -1069,5 +1073,6 @@ class SpaceStore(context: Context) {
         private const val KEY_WALLPAPER_DARKEN = "wallpaper_darken_lenses"
         private const val KEY_WALLPAPER_PICTURE_DEG = "wallpaper_picture_deg"
         private const val KEY_WALLPAPER_TURN_DEG = "wallpaper_turn_deg"
+        private const val KEY_ECO_POWER_MODE = "eco_power_mode_280"
     }
 }

@@ -246,8 +246,8 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private val displayPollTask: Runnable = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed) return
-            checkSilentDisplayModeChange()
-            mainHandler.postDelayed(this, DISPLAY_POLL_MS)
+            val nextDelay = checkSilentDisplayModeChange()
+            mainHandler.postDelayed(this, nextDelay)
         }
     }
 
@@ -1036,7 +1036,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     private fun isMultiWallEffective(): Boolean =
         effectiveWallLayout() != WallLayoutMode.SINGLE_FOCUS
 
-    private fun checkSilentDisplayModeChange() {
+    private fun checkSilentDisplayModeChange(): Long {
         val ext = displayMonitor.snapshot()
             .filter(DisplaySelector::isEligible)
             .maxByOrNull { it.widthPx.toLong() * it.heightPx }
@@ -1053,18 +1053,19 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
             physH = m?.physicalHeight?.takeIf { it > 0 } ?: 1080
             logicalW = logicalDisplayWidth()
         } else {
-            return
+            return DISPLAY_STEADY_POLL_MS
         }
         val elapsedMs = System.currentTimeMillis() - lastSizeResetAttemptMs
         val overrideRetryPending = ext == null && boxModeEnabled &&
             shouldAttemptBoxSizeReset(physW, logicalW, sizeResetAttemptsInEpisode, elapsedMs)
         if (!overrideRetryPending && physW == lastPolledPhysW && physH == lastPolledPhysH && logicalW == lastPolledLogicalW) {
-            return
+            return DISPLAY_STEADY_POLL_MS
         }
         lastPolledPhysW = physW
         lastPolledPhysH = physH
         lastPolledLogicalW = logicalW
         refreshDisplayTarget()
+        return DISPLAY_POLL_MS
     }
 
     private fun renderHostChips(hosts: List<StreamIn.HostInfo>) {
@@ -1893,6 +1894,9 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
     }
 
     override fun onHostsChanged(hosts: List<StreamIn.HostInfo>) {
+        val hasHosts = hosts.isNotEmpty()
+        StreamInKeepAliveService.setStreamingActive(hasHosts)
+        lanBroadcaster?.activeStream = hasHosts
         runOnUiThread {
             renderHostChips(hosts)
             val nextEff = effectiveWallLayout()
@@ -2565,6 +2569,7 @@ class InDisplayActivity : Activity(), StreamIn.Listener {
         private const val KEY_LAYOUT_SCHEMA_VER = "layout_schema_ver"
         private const val CURRENT_LAYOUT_SCHEMA_VER = 2
         private const val DISPLAY_POLL_MS = 1_000L
+        private const val DISPLAY_STEADY_POLL_MS = 2_000L
         private const val REQ_P2P = 102
         private const val MAX_LOGS = 60
         private const val POCKET_UNLOCK_HOLD_MS = 1_500L

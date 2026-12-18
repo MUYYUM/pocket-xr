@@ -945,6 +945,14 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     /** 1.6.15: live 2D to 3D for the watched window ([PanelDepth]: the model, its worker and the depth texture). */
     private val depth3d = PanelDepth(context)
 
+    /** 2.8.0: updated whenever visual content, head rotation (>0.08°), or pointer/UI state changes for idle frame pacing. */
+    @Volatile var lastVisualActivityMs: Long = SystemClock.uptimeMillis()
+    @Volatile var ecoPowerMode: Boolean = store.ecoPowerMode
+    private var lastActHead: Quat = Quat.IDENTITY
+    private var lastActPanelCount: Int = -1
+    private var lastActControlsOpen: Boolean = false
+    private var lastActLauncherOpen: Boolean = false
+
     /** 1.6.17: the apps whose windows get no AI 3D ([com.hayeco.flipspaces.core.spatial.Depth3dApps]). */
     private val depthApps = com.hayeco.flipspaces.core.spatial.Depth3dApps(store.depth3dOff)
 
@@ -1442,6 +1450,13 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         scrollHead(live, nowMs)
         var head = HeadView.pose(follow.relative(tracked), manualYaw)
         this.head = head
+        val headDot = kotlin.math.abs(
+            head.w * lastActHead.w + head.x * lastActHead.x + head.y * lastActHead.y + head.z * lastActHead.z,
+        )
+        if (1f - headDot > 3e-7f) {
+            lastActHead = head
+            lastVisualActivityMs = nowMs
+        }
         // 1.6.41 (Crr66: the wallpaper tipped as they turned after a recentre 31.6 deg below the horizon): the wallpaper is
         // drawn against the level room, the recentre's tilt taken back off ([HeadTracker.recentreTilt]). Windows keep it.
         wallpaperLevel = if (live == null || ultrawide || follow.mode == com.hayeco.flipspaces.core.spatial.FollowMode.SMOOTH_FOLLOW) null
@@ -1492,6 +1507,14 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // mode's Ultrawide canvas), set before the pointer's frame so its aim and the drawing agree.
         com.hayeco.flipspaces.core.spatial.WindowControls.depthShown = eyes.size > 1 && !ultrawide
         apply(pointer.frame(head, layout, nowMs))
+        if (incoming.isNotEmpty() || pointer.heldPanelId != null ||
+            xr.isOpen != lastActLauncherOpen || controls.isOpen != lastActControlsOpen || layout.panels.size != lastActPanelCount
+        ) {
+            lastActLauncherOpen = xr.isOpen
+            lastActControlsOpen = controls.isOpen
+            lastActPanelCount = layout.panels.size
+            lastVisualActivityMs = nowMs
+        }
         SpaceSession.heldPanelId = pointer.heldPanelId
         // Unreleased (John Davis): the focused window worked out once, for the Game controller and the Menu's This window.
         val focused = com.hayeco.flipspaces.core.spatial.FocusedWindow.of(focusedPanelId) { panels[it]?.panel }
@@ -1927,8 +1950,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
         val t = p.drawn.texture
         if (t.id == 0 || t.width <= 0 || t.height <= 0) return
+        val eco = ecoPowerMode
+        val effDetailLevel = if (eco) minOf(store.depthDetailLevel, 1) else store.depthDetailLevel
         val fade = com.hayeco.flipspaces.core.spatial.Depth3d.fadeMs(store.depthSmoothingLevel)
-        val detail = com.hayeco.flipspaces.core.spatial.Depth3d.longSide(store.depthDetailLevel)
+        val detail = com.hayeco.flipspaces.core.spatial.Depth3d.longSide(effDetailLevel)
         if (id != depthStillId || p.copiesSeen != depthCopies) {
             depthStillId = id
             depthCopies = p.copiesSeen
@@ -1939,7 +1964,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             depthDetailSeen = detail
             depthCopyAtMs = nowMs
         }
-        val reason = com.hayeco.flipspaces.core.spatial.DepthGuard.holdReason(thermalStatus, nowMs - depthCopyAtMs)
+        val reason = com.hayeco.flipspaces.core.spatial.DepthGuard.holdReason(thermalStatus, nowMs - depthCopyAtMs, eco)
         if (reason != null) {
             if (depthHold != reason) {
                 depthHold = reason
@@ -1958,15 +1983,16 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         depth3d.params = PanelDepth.Params(
             fadeMs = fade,
             longSide = detail,
-            periodMs = load * com.hayeco.flipspaces.core.spatial.DepthGuard.periodMs(
+            periodMs = load * com.hayeco.flipspaces.core.spatial.DepthGuard.effectivePeriodMs(
                 com.hayeco.flipspaces.core.spatial.Depth3d.periodMs(store.depthRateLevel),
                 thermalStatus,
+                eco,
             ),
             // 1.6.35: the model's own size follows the detail step too, so "Fast" is a rate step as well as a sharpness one.
-            modelW = com.hayeco.flipspaces.core.spatial.Depth3d.modelW(store.depthDetailLevel),
-            modelH = com.hayeco.flipspaces.core.spatial.Depth3d.modelH(store.depthDetailLevel),
+            modelW = com.hayeco.flipspaces.core.spatial.Depth3d.modelW(effDetailLevel),
+            modelH = com.hayeco.flipspaces.core.spatial.Depth3d.modelH(effDetailLevel),
         )
-        depth3d.refresh(id, t.id, t.width, t.height, viewport.surfaceWidth, viewport.surfaceHeight, nowMs)
+        depth3d.refresh(id, t.id, t.width, t.height, viewport.surfaceWidth, viewport.surfaceHeight, nowMs, p.copiesSeen.toLong(), eco)
     }
 
     /** 1.6.17: the watched window's app, for the AI 3D page's "this app" switch (null when no window has one). */
@@ -5545,6 +5571,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
         p.freshThisFrame = s.copies != p.copiesSeen
         p.copiesSeen = s.copies
+        if (p.freshThisFrame) lastVisualActivityMs = nowMs
         perf.panel(panel.id, System.nanoTime() - t0, p.freshThisFrame)
     }
 

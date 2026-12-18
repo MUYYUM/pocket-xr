@@ -19,6 +19,7 @@ object LanDiscovery {
     private const val APP_TAG = "pocketxr"
     private const val PROTO_VER = 1
     private const val BEACON_INTERVAL_MS = 1_500L
+    private const val BEACON_ACTIVE_INTERVAL_MS = 5_000L
     private const val PEER_EXPIRE_MS = 6_000L
 
     data class Peer(
@@ -115,6 +116,7 @@ object LanDiscovery {
         private val deviceName: String,
         private val infoProvider: () -> Triple<Int, Int, Boolean>,
     ) {
+        @Volatile var activeStream: Boolean = false
         @Volatile private var closed = false
         private var socket: DatagramSocket? = null
         private var worker: Thread? = null
@@ -138,7 +140,7 @@ object LanDiscovery {
                         }
                     }
                     try {
-                        Thread.sleep(BEACON_INTERVAL_MS)
+                        Thread.sleep(if (activeStream) BEACON_ACTIVE_INTERVAL_MS else BEACON_INTERVAL_MS)
                     } catch (_: InterruptedException) {
                         break
                     }

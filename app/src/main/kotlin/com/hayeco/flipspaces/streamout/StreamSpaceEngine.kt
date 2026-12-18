@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.Surface
@@ -27,6 +28,7 @@ import com.hayeco.flipspaces.spatial.SpaceRenderer
 import com.hayeco.flipspaces.spatial.SpaceSession
 import com.hayeco.flipspaces.spatial.SpaceSnapshot
 import com.hayeco.flipspaces.spatial.SpaceStore
+import com.hayeco.flipspaces.streamlink.StreamPowerPolicy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -45,10 +47,15 @@ class StreamSpaceEngine(
     private val width: Int,
     private val height: Int,
     private val targetFps: Int,
+    initialEcoMode: Boolean = false,
     private val onLog: (String) -> Unit = {},
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var closed = false
+    @Volatile private var standbyPaused = false
+    @Volatile var ecoPowerMode: Boolean = initialEcoMode
+        private set
+    @Volatile var onResumeRequestIdr: (() -> Unit)? = null
     private val ownershipReleased = AtomicBoolean(false)
     @Volatile private var registeredActive = false
     @Volatile private var rendererRef: SpaceRenderer? = null
@@ -56,6 +63,18 @@ class StreamSpaceEngine(
     private val startLatch = CountDownLatch(1)
     private var initError: Throwable? = null
     private var worker: Thread? = null
+
+    fun setStandbyPaused(paused: Boolean) {
+        standbyPaused = paused
+        if (!paused) {
+            rendererRef?.lastVisualActivityMs = SystemClock.uptimeMillis()
+        }
+    }
+
+    fun setEcoPowerMode(enabled: Boolean) {
+        ecoPowerMode = enabled
+        rendererRef?.ecoPowerMode = enabled
+    }
 
     fun start(): Boolean {
         activeCount.incrementAndGet()
@@ -136,6 +155,7 @@ class StreamSpaceEngine(
                 setRefreshRate(fps.toFloat())
                 setDisplayTiming(periodNs, 0L, 0L, height, width)
                 setGlasses(store.glasses)
+                ecoPowerMode = this@StreamSpaceEngine.ecoPowerMode
                 wirelessExtraDelayMs = pendingWirelessExtraDelayMs
                 headlessViewToggleCallback = { _ ->
                     onLog("无线模式：请长按眼镜镜腿切换 2D / 3D，或在主机端切换输出分辨率模式")
@@ -176,26 +196,53 @@ class StreamSpaceEngine(
             startLatch.countDown()
 
             var nextFrameNs = System.nanoTime()
+            var wasStandby = false
             while (!closed) {
+                if (standbyPaused) {
+                    wasStandby = true
+                    runCatching { Thread.sleep(200L) }
+                    continue
+                }
+                if (wasStandby) {
+                    wasStandby = false
+                    r.lastVisualActivityMs = SystemClock.uptimeMillis()
+                    nextFrameNs = System.nanoTime()
+                    onResumeRequestIdr?.invoke()
+                }
                 r.onDrawFrame(null)
                 EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, System.nanoTime())
                 if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
                     Log.w(TAG, "eglSwapBuffers returned false (0x${Integer.toHexString(EGL14.eglGetError())})")
                     break
                 }
-                nextFrameNs += periodNs
+                val idleMs = (SystemClock.uptimeMillis() - r.lastVisualActivityMs).coerceAtLeast(0L)
+                val activePeriodNs = StreamPowerPolicy.effectiveFramePeriodNs(fps, idleMs, ecoPowerMode)
+                nextFrameNs += activePeriodNs
                 val nowNs = System.nanoTime()
                 val remainNs = nextFrameNs - nowNs
                 if (remainNs > 0L) {
-                    val sleepMs = (remainNs - 1_500_000L) / 1_000_000L
-                    if (sleepMs > 0L) {
-                        runCatching { Thread.sleep(sleepMs) }
+                    if (activePeriodNs > periodNs) {
+                        while (!closed && !standbyPaused) {
+                            val leftMs = (nextFrameNs - System.nanoTime()) / 1_000_000L
+                            if (leftMs <= 1L) break
+                            val idleNow = SystemClock.uptimeMillis() - r.lastVisualActivityMs
+                            if (idleNow < StreamPowerPolicy.IDLE_THRESHOLD_MS) {
+                                nextFrameNs = System.nanoTime()
+                                break
+                            }
+                            runCatching { Thread.sleep(minOf(leftMs, 8L)) }
+                        }
+                    } else {
+                        val sleepMs = (remainNs - 1_500_000L) / 1_000_000L
+                        if (sleepMs > 0L) {
+                            runCatching { Thread.sleep(sleepMs) }
+                        }
+                        val tailNs = nextFrameNs - System.nanoTime()
+                        if (tailNs > 0L && !closed) {
+                            LockSupport.parkNanos(tailNs)
+                        }
                     }
-                    val tailNs = nextFrameNs - System.nanoTime()
-                    if (tailNs > 0L && !closed) {
-                        LockSupport.parkNanos(tailNs)
-                    }
-                } else if (nowNs - nextFrameNs > periodNs * 2L) {
+                } else if (nowNs - nextFrameNs > activePeriodNs * 2L) {
                     // 落后超 2 帧时重置节拍，防止连续追帧雪崩
                     nextFrameNs = nowNs
                 }

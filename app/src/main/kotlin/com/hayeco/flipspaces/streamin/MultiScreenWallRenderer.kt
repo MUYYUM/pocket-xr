@@ -28,6 +28,7 @@ import com.hayeco.flipspaces.core.spatial.Quat
 import com.hayeco.flipspaces.core.spatial.Vec3
 import com.hayeco.flipspaces.core.spatial.ViewFrustum
 import com.hayeco.flipspaces.spatial.HeadTracker
+import com.hayeco.flipspaces.streamlink.StreamPowerPolicy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -334,6 +335,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     private var cursorPressedTexId = 0
     @Volatile private var running = false
     @Volatile private var released = false
+    @Volatile private var sceneDirty = true
 
     private var choreographer: Choreographer? = null
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -361,32 +363,51 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     }
 
     fun setLayoutMode(next: WallLayoutMode) {
-        mode = next
+        if (mode != next) {
+            mode = next
+            sceneDirty = true
+        }
     }
 
     fun setScalePreset(next: WallScalePreset) {
-        scalePreset = next
+        if (scalePreset != next) {
+            scalePreset = next
+            sceneDirty = true
+        }
     }
 
     fun setBackdropMode(next: WallBackdropMode) {
-        backdropMode = next
+        if (backdropMode != next) {
+            backdropMode = next
+            sceneDirty = true
+        }
     }
 
     fun setOutputEyeMode(next: WallOutputEyeMode) {
-        outputEyeMode = next
+        if (outputEyeMode != next) {
+            outputEyeMode = next
+            sceneDirty = true
+        }
     }
 
     fun setHeadTrackingEnabled(enabled: Boolean) {
         if (headTrackingEnabled != enabled) {
             headTrackingEnabled = enabled
             anchorInit = false
+            sceneDirty = true
         }
     }
 
     fun setCursorState(visible: Boolean, normX: Float, normY: Float, pressed: Boolean) {
+        val nx = normX.coerceIn(0.0f, 1.0f)
+        val ny = normY.coerceIn(0.0f, 1.0f)
+        val moved = visible && (kotlin.math.abs(cursorNormX - nx) > 1e-4f || kotlin.math.abs(cursorNormY - ny) > 1e-4f)
+        if (cursorVisible != visible || cursorPressed != pressed || moved) {
+            sceneDirty = true
+        }
         cursorVisible = visible
-        cursorNormX = normX.coerceIn(0.0f, 1.0f)
-        cursorNormY = normY.coerceIn(0.0f, 1.0f)
+        cursorNormX = nx
+        cursorNormY = ny
         cursorPressed = pressed
     }
 
@@ -403,7 +424,10 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     }
 
     override fun updateHostBadges(badges: Map<String, String>) {
-        hostBadges = badges
+        if (hostBadges != badges) {
+            hostBadges = badges
+            sceneDirty = true
+        }
     }
 
     fun recenter() {
@@ -412,6 +436,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
             ?: return
         anchorPose = latest
         anchorInit = true
+        sceneDirty = true
     }
 
     fun attachOutput(surface: Surface, width: Int, height: Int) {
@@ -431,6 +456,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                     return@post
                 }
                 EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+                sceneDirty = true
                 if (!running) {
                     running = true
                     choreographer?.postFrameCallback(frameCallback)
@@ -507,6 +533,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
                     }, glHandler)
                     slots[hostIp] = slotTex
                     created = surf
+                    sceneDirty = true
                 }
             } catch (t: Throwable) {
                 Log.e(tag, "acquireSurface($hostIp) failed: ${t.message}", t)
@@ -521,9 +548,10 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     override fun updateSourceGeometry(hostIp: String, width: Int, height: Int) {
         synchronized(slots) {
             slots[hostIp]?.let {
-                if (width > 0 && height > 0) {
+                if (width > 0 && height > 0 && (it.srcWidth != width || it.srcHeight != height)) {
                     it.srcWidth = width
                     it.srcHeight = height
+                    sceneDirty = true
                 }
             }
         }
@@ -532,6 +560,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     override fun releaseHost(hostIp: String) {
         glHandler.post {
             val removed = synchronized(slots) { slots.remove(hostIp) } ?: return@post
+            sceneDirty = true
             runCatching { removed.surfaceTexture.setOnFrameAvailableListener(null) }
             runCatching { removed.surface.release() }
             runCatching { removed.surfaceTexture.release() }
@@ -544,8 +573,11 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     }
 
     override fun setHostState(orderedIps: List<String>, activeIp: String?) {
-        this.orderedIps = orderedIps
-        this.activeIp = activeIp
+        if (this.orderedIps != orderedIps || this.activeIp != activeIp) {
+            this.orderedIps = orderedIps
+            this.activeIp = activeIp
+            sceneDirty = true
+        }
     }
 
     fun releaseAll() {
@@ -601,9 +633,7 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
     private fun drawFrameLocked() {
         val surface = eglSurface
         if (surface == EGL14.EGL_NO_SURFACE || outWidth <= 0 || outHeight <= 0) return
-        if (!EGL14.eglMakeCurrent(eglDisplay, surface, surface, eglContext)) return
 
-        // Update any pending video textures cleanly on GL thread
         val snapshot: List<HostSlotTex> = synchronized(slots) {
             val order = orderedIps
             val list = ArrayList<HostSlotTex>(slots.size)
@@ -615,6 +645,24 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
             }
             list
         }
+        val visibleSlots = snapshot.take(4)
+        val curLayout = WallLayoutMath.resolveEffectiveLayout(mode, visibleSlots.size)
+        val anySlotDirty = snapshot.any { it.dirty }
+        if (!StreamPowerPolicy.shouldRenderWallFrame(
+                isWall3d = curLayout == WallLayoutMode.WALL_3D,
+                headTrackingEnabled = headTrackingEnabled,
+                hasVisibleSlots = visibleSlots.isNotEmpty(),
+                sceneDirty = sceneDirty,
+                anySlotDirty = anySlotDirty,
+            )
+        ) {
+            return
+        }
+        sceneDirty = false
+
+        if (!EGL14.eglMakeCurrent(eglDisplay, surface, surface, eglContext)) return
+
+        // Update any pending video textures cleanly on GL thread
         for (s in snapshot) {
             if (s.dirty) {
                 s.dirty = false
@@ -634,7 +682,6 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         }
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
-        val visibleSlots = snapshot.take(4)
         if (visibleSlots.isEmpty()) {
             EGL14.eglSwapBuffers(eglDisplay, surface)
             return
@@ -651,7 +698,6 @@ class MultiScreenWallRenderer : StreamIn.MultiSurfaceProvider {
         val eyeH = outHeight
         val eyeAspect = eyeW.toFloat() / eyeH.coerceAtLeast(1)
 
-        val curLayout = WallLayoutMath.resolveEffectiveLayout(mode, visibleSlots.size)
         if (curLayout == WallLayoutMode.WALL_3D) {
             val relPose = if (!headTrackingEnabled) {
                 Quat.IDENTITY

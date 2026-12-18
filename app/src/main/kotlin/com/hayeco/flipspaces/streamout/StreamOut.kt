@@ -15,6 +15,7 @@ import com.hayeco.flipspaces.spatial.SpaceSession
 import com.hayeco.flipspaces.streamlink.AdaptiveRsController
 import com.hayeco.flipspaces.streamlink.LinkSession
 import com.hayeco.flipspaces.streamlink.StreamOpus
+import com.hayeco.flipspaces.streamlink.StreamPowerPolicy
 import com.hayeco.flipspaces.streamlink.StreamRs
 import com.hayeco.flipspaces.streamlink.Wire
 import java.net.DatagramPacket
@@ -48,6 +49,7 @@ class StreamOut(
     private val autoReconnect: Boolean = true,
     initialHeadTracking: Boolean = true,
     initialAudioAntiLeak: Boolean = true,
+    initialEcoMode: Boolean = false,
 ) {
     enum class ResolutionMode(val key: String, val label: String) {
         AUTO("auto", "自动匹配眼镜"),
@@ -150,6 +152,7 @@ class StreamOut(
     @Volatile private var nackRetransmittedTotal = 0
     @Volatile private var audioSilentWarning = false
     @Volatile private var standbyPaused = false
+    @Volatile private var ecoMode = initialEcoMode
     @Volatile private var currentPredictMs = 18f
     @Volatile private var activeMaxBitrateBps = qualityPreset.maxBps
     private val adaptiveRs = AdaptiveRsController()
@@ -219,6 +222,20 @@ class StreamOut(
         listener?.onText("防漏音低外放增益已${if (enabled) "开启" else "关闭"}")
     }
 
+    fun setEcoPowerModeLive(enabled: Boolean) {
+        ecoMode = enabled
+        spaceEngine?.setEcoPowerMode(enabled)
+        synchronized(bitrateLock) {
+            activeMaxBitrateBps = StreamPowerPolicy.effectiveBitrateBps(qualityPreset.maxBps, enabled)
+            val clamped = StreamPowerPolicy.effectiveBitrateBps(bitrate, enabled)
+            if (clamped != bitrate) {
+                bitrate = clamped
+                encoder?.setBitrate(clamped)
+            }
+        }
+        listener?.onText("续航省电模式(Eco) 已${if (enabled) "开启：VBR 码率上限 14M / AI 3D 降载 / 静止 12fps" else "关闭：恢复标准策略"}")
+    }
+
     fun start() {
         EncoderOut.debugFile = java.io.File(appContext.filesDir, "encoder_cfg.txt")
         Thread({
@@ -274,7 +291,7 @@ class StreamOut(
             if (preferHevc) listener?.onText("硬件不支持 ${probeW}x${probeH} HEVC，握手提前回退 AVC")
             LinkSession.CODEC_AVC
         }
-        val want10Bit = prefer10Bit && wantCodec == LinkSession.CODEC_HEVC && EncoderOut.supportsHevc10Bit(probeW, probeH)
+        val want10Bit = !ecoMode && prefer10Bit && wantCodec == LinkSession.CODEC_HEVC && EncoderOut.supportsHevc10Bit(probeW, probeH)
         val s = LinkSession(
             name = defaultHostName(),
             pairCode = pairCode,
@@ -306,13 +323,18 @@ class StreamOut(
         val mime = LinkSession.mimeOf(s.negotiatedCodec)
         synchronized(bitrateLock) {
             val baseBps = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) qualityPreset.initHevcBps else qualityPreset.initAvcBps
-            if (outW <= 1920) {
-                activeMaxBitrateBps = (qualityPreset.maxBps * 0.55f).toInt().coerceAtLeast(qualityPreset.minBps)
-                bitrate = (baseBps * 0.55f).toInt().coerceAtLeast(qualityPreset.minBps)
+            val rawMax = if (outW <= 1920) {
+                (qualityPreset.maxBps * 0.55f).toInt().coerceAtLeast(qualityPreset.minBps)
             } else {
-                activeMaxBitrateBps = qualityPreset.maxBps
-                bitrate = baseBps
+                qualityPreset.maxBps
             }
+            val rawInit = if (outW <= 1920) {
+                (baseBps * 0.55f).toInt().coerceAtLeast(qualityPreset.minBps)
+            } else {
+                baseBps
+            }
+            activeMaxBitrateBps = StreamPowerPolicy.effectiveBitrateBps(rawMax, ecoMode)
+            bitrate = StreamPowerPolicy.effectiveBitrateBps(rawInit, ecoMode)
         }
         val enc = EncoderOut(outW, outH, outFps, bitrate, mime, prefer10Bit = s.negotiatedBitDepth == 10) { buf, offset, size, csd, pts, key ->
             sendFrame(buf, offset, size, csd, pts, key)
@@ -333,7 +355,9 @@ class StreamOut(
             width = outW,
             height = outH,
             targetFps = outFps,
+            initialEcoMode = ecoMode,
         ) { msg -> listener?.onText(msg) }
+        engine.onResumeRequestIdr = { encoder?.requestIdr() }
         engine.setWirelessExtraDelayMs(currentPredictMs)
         if (!engine.start()) {
             engine.close()
@@ -521,12 +545,14 @@ class StreamOut(
                             Wire.CTRL_STANDBY -> {
                                 if (!standbyPaused) {
                                     standbyPaused = true
+                                    spaceEngine?.setStandbyPaused(true)
                                     audioOut?.sendingEnabled = false
-                                    listener?.onText("显示端已切至其他主机，本机进入低功耗待机（心跳保持）")
+                                    listener?.onText("显示端已切至其他主机，本机进入真待机休眠（0 GL/AI/编码 · 心跳保持）")
                                 }
                             }
                             Wire.CTRL_ACTIVE -> {
                                 audioOut?.sendingEnabled = audioActive
+                                spaceEngine?.setStandbyPaused(false)
                                 encoder?.requestIdr()
                                 if (standbyPaused) {
                                     standbyPaused = false

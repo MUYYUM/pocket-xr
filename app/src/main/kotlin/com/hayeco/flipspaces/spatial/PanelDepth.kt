@@ -316,6 +316,7 @@ internal class PanelDepth(private val context: Context) {
     private var haveLuma = false
     private var lastMotionAtMs = 0L
     private var motionTex = 0
+    private var lastMotionCopiesSeen = -1L
 
     /** Accumulated motion since stream start and the base captured for the currently shown map. */
     private val totalX = FloatArray(COLS * ROWS)
@@ -346,11 +347,21 @@ internal class PanelDepth(private val context: Context) {
      * GL thread: reads the panel's picture back and asks for a new depth map once [Params.periodMs] has passed. [texId]
      * is the panel's level 0 (a `GL_TEXTURE_2D`); leaves the viewport as it found it.
      */
-    fun refresh(panelId: Int, texId: Int, texW: Int, texH: Int, surfaceW: Int, surfaceH: Int, nowMs: Long) {
+    fun refresh(
+        panelId: Int,
+        texId: Int,
+        texW: Int,
+        texH: Int,
+        surfaceW: Int,
+        surfaceH: Int,
+        nowMs: Long,
+        copiesSeen: Long = -1L,
+        ecoMode: Boolean = false,
+    ) {
         if (closed || texId == 0 || texW <= 0 || texH <= 0) return
         val p = params
         // 1.6.34 / 1.7.0: 双缓冲 PBO 异步回读运动场与深度图，消除 GL 线程同步等待 GPU 冲刷造成的卡顿。
-        sampleMotion(texId, surfaceW, surfaceH, nowMs)
+        sampleMotion(texId, surfaceW, surfaceH, nowMs, copiesSeen, ecoMode)
         if (depthPboPending) drainDepthPbo(panelId)
         if (nowMs - lastSubmitMs < p.periodMs) return
         lastSubmitMs = nowMs
@@ -484,10 +495,11 @@ internal class PanelDepth(private val context: Context) {
      *
      * GL thread only; leaves the viewport, the framebuffer and the blend as it found them.
      */
-    private fun sampleMotion(texId: Int, surfaceW: Int, surfaceH: Int, nowMs: Long) {
+    private fun sampleMotion(texId: Int, surfaceW: Int, surfaceH: Int, nowMs: Long, copiesSeen: Long, ecoMode: Boolean) {
         if (texId != motionTex) {
             // 1.6.34: another window (or a new texture): nothing accumulated here means anything for it.
             motionTex = texId
+            lastMotionCopiesSeen = -1L
             haveLuma = false
             motionPboPending = false
             totalX.fill(0f)
@@ -502,8 +514,11 @@ internal class PanelDepth(private val context: Context) {
         if (motionPboPending) {
             drainMotionPbo()
         }
-        if (nowMs - lastMotionAtMs < MOTION_MS) return
+        if (copiesSeen >= 0L && copiesSeen == lastMotionCopiesSeen) return
+        val motionPeriodMs = if (ecoMode) 33L else MOTION_MS
+        if (nowMs - lastMotionAtMs < motionPeriodMs) return
         lastMotionAtMs = nowMs
+        lastMotionCopiesSeen = copiesSeen
         ensureMotionTarget()
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, mFbo)
         GLES30.glViewport(0, 0, MOTION_W, MOTION_H)
