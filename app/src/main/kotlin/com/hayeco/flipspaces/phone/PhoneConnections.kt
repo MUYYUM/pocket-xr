@@ -122,7 +122,7 @@ object PhoneConnections {
     fun grantBluetooth(context: Context): String? {
         val r = ShizukuBridge.shell(listOf("pm", "grant", context.packageName, Manifest.permission.BLUETOOTH_CONNECT))
         Log.i(TAG, "Bluetooth access asked for through Shizuku: exit ${r.exitCode} ${r.output.take(200)}")
-        return if (r.exitCode == 0) null else r.output.ifBlank { context.getString(R.string.sys_shizuku_not_running) }
+        return if (r.exitCode == 0) null else r.output.ifBlank { context.getString(com.hayeco.flipspaces.platform.helper.HelperFix.res(R.string.sys_shizuku_not_running, R.string.sys_shizuku_not_running_helper)) }
     }
 
     /** Blocking (Shizuku): Wi-Fi or Bluetooth on or off. */
@@ -130,7 +130,7 @@ object PhoneConnections {
         val cmd = if (wifiPage) listOf("cmd", "wifi", "set-wifi-enabled", if (on) "enabled" else "disabled") else listOf("cmd", "bluetooth_manager", if (on) "enable" else "disable")
         val r = ShizukuBridge.shell(cmd)
         Log.i(TAG, "${cmd.joinToString(" ")}: exit ${r.exitCode} ${r.output.take(200)}")
-        return if (r.exitCode == 0) null else r.output.ifBlank { context.getString(R.string.sys_shizuku_not_running) }
+        return if (r.exitCode == 0) null else r.output.ifBlank { context.getString(com.hayeco.flipspaces.platform.helper.HelperFix.res(R.string.sys_shizuku_not_running, R.string.sys_shizuku_not_running_helper)) }
     }
 
     /** Blocking (Shizuku): forgets the saved network [id]. */

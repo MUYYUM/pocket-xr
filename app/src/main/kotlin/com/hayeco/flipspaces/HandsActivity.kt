@@ -112,10 +112,11 @@ class HandsActivity : ComponentActivity() {
                         message = message,
                         autoStart = checks.autoStart,
                         shoulderRay = checks.shoulderRay,
+                        fingerTouch = checks.fingerTouch,
                         twoHands = checks.twoHands,
                         usbHint = checks.usbHint,
                         micAllowed = checks.micAllowed,
-                        usbHintText = UsbAsk.hint(checks.micAllowed),
+                        usbHintText = UsbAsk.hint(checks.micAllowed, checks.glassesName),
                     ),
                     onMessageShown = { message = null },
                     // 1.1.11 (Google Play): the add-on's disclosure first; it opens the service's page once agreed.
@@ -127,7 +128,7 @@ class HandsActivity : ComponentActivity() {
                     },
                     onGetAddon = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AddonLink.getUrl(this)))) },
                     onAskCamera = { askPermissions.launch(runtimePermissions()) },
-                    onAskUsb = { GlassesUsbAccess.find(this)?.let { GlassesUsbAccess.requestPermission(this, it) } },
+                    onAskUsb = { GlassesUsbAccess.findForHands(this)?.let { GlassesUsbAccess.requestPermission(this, it) } },
                     onDownloadModel = { downloadModel() },
                     onReadFormats = {
                         Thread {
@@ -147,6 +148,10 @@ class HandsActivity : ComponentActivity() {
                         HandFeed.resize()
                         refresh()
                     },
+                    onFingerTouchChange = {
+                        prefs.fingerTouch = it
+                        refresh()
+                    },
                     onAllowMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
                     onUsbHintDone = {
                         prefs.usbHintShown = true
@@ -155,6 +160,7 @@ class HandsActivity : ComponentActivity() {
                     // 0.5.101 (Mike: a reset to Pocket XR's defaults on each settings screen).
                     onResetAll = {
                         prefs.shoulderRay = false
+                        prefs.fingerTouch = false
                         HandFeed.resize()
                         message = getString(R.string.hands_reset_done)
                         refresh()
@@ -204,9 +210,12 @@ class HandsActivity : ComponentActivity() {
         val modelReady: Boolean,
         val autoStart: Boolean,
         val shoulderRay: Boolean,
+        val fingerTouch: Boolean,
         val twoHands: Boolean,
         val usbHint: Boolean,
         val micAllowed: Boolean,
+        /** The USB product name Android's plug-in prompt shows (for UsbAsk.hint). */
+        val glassesName: String? = null,
     )
 
     private val prefs by lazy { HandsPrefs(this) }
@@ -216,7 +225,7 @@ class HandsActivity : ComponentActivity() {
     }
 
     private fun checks(): Checks {
-        val device = GlassesUsbAccess.find(this)
+        val device = GlassesUsbAccess.findForHands(this)
         return Checks(
             addonInstalled = AddonLink.isInstalled(this),
             serviceEnabled = PointerHub.enabledInSettings(this),
@@ -226,10 +235,12 @@ class HandsActivity : ComponentActivity() {
             modelReady = HandModelStore.available(this),
             autoStart = prefs.autoStart,
             shoulderRay = prefs.shoulderRay,
+            fingerTouch = prefs.fingerTouch,
             twoHands = prefs.twoHands,
             // Shown once, after hands have been started (when the plug-in prompt matters).
             usbHint = !prefs.usbHintShown && prefs.autoStart,
             micAllowed = UsbPrompt.recordAudioGranted(this),
+            glassesName = device?.let { runCatching { it.productName }.getOrNull() },
         )
     }
 

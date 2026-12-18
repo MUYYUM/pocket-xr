@@ -5,6 +5,7 @@
     <string name="pointer_service_description">Pocket XR で、手やスマホの画面を使って XR グラスを操作できるようにします。グラスにカーソルを描画し、グラスのディスプレイ上にあるアプリのウィンドウの位置（位置、サイズ、ウィンドウのタイトル）と、そこにある DeX のウィンドウのタイトルバーのボタンのラベルを読み取り、タップやドラッグを行って、ウィンドウのクリック、移動、サイズ変更をできるようにします。スマホ本体の画面では何もせず、入力した内容やアプリのウィンドウの中身は読み取らず、スマホの外には何も送りません。</string>
     <string name="addon_link_permission_label">Pocket XR アドオン連携</string>
     <string name="addon_setup_intro">Pocket XR 用の 2 つの任意のサービスです。どちらも、下で同意して Android の設定でオンにするまではオフのままです。</string>
+    <string name="addon_back">戻る</string>
     <string name="addon_setup_it_reads">読み取る内容:</string>
     <string name="addon_setup_on">オン。Android の設定でいつでもオフにできます。</string>
     <string name="addon_setup_open_settings">設定を開く</string>

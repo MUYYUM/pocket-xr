@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.75 (a YouTube viewer could not find how to start the Space; Mike: wallpapers far easier to find): the
+     trackpad's Open the Space prompt and tile, and Wallpaper on the Menu and at the top of Pocket XR Settings. -->
+<resources>
+    <string name="find_space_ready">Vos lunettes sont connectées.</string>
+    <string name="find_plug_in">Branchez vos lunettes pour lancer l\'Espace.</string>
+    <string name="find_open_space_description">Ouvrir l\'Espace sur vos lunettes</string>
+    <string name="find_wallpaper_description">Fond : choisissez ce qu\'il y a derrière vos fenêtres</string>
+    <string name="find_wallpaper_detail">Ciel nocturne, crépuscule, aurore boréale, studio ou votre propre image derrière vos fenêtres</string>
+    <string name="find_wallpaper_intro">Choisissez ce que vous voyez derrière vos fenêtres dans l\'Espace.</string>
+    <string name="find_own_picture">Votre propre image</string>
+    <string name="find_own_panorama">Votre propre panorama à 360°</string>
+    <string name="find_choose_photo">Touchez pour choisir une photo</string>
+</resources>

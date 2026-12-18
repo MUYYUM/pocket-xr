@@ -165,7 +165,8 @@ object SpatialModeChooser {
     fun choose(head: HeadTrackingStatus, shizuku: ShizukuStatus): ModeChoice {
         val reasons = mutableListOf<String>()
         if (shizuku != ShizukuStatus.READY) {
-            reasons += UiText.format("spatial_mode_needs_shizuku", "%1\$s: app panels need Shizuku to create their virtual displays.", shizuku.label)
+            // Unreleased (built-in helper, stage 2): names the helper while it is the backend.
+            reasons += com.hayeco.flipspaces.core.shell.ShellWording.format("spatial_mode_needs_shizuku", "%1\$s: app panels need Shizuku to create their virtual displays.", "%1\$s. App panels need it to create their virtual displays.", shizuku.label)
             return ModeChoice(SpatialMode.FLAT, reasons)
         }
         if (!head.tracking) {

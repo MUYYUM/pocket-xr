@@ -42,11 +42,41 @@ object SendLogs {
     /** 1.2.8: a motion recording older than this is not sent. */
     private const val MOTION_MAX_AGE_MS = 2L * 24 * 60 * 60 * 1000
 
-    /** Builds the zip off the main thread, then opens the email from [context] (an activity). */
+    /**
+     * Builds the zip off the main thread, then opens the email from [context] (an activity). Bridge test 6 (Crr66: "Sending
+     * logs takes quite long. So long that I whish there were a progress screen"; 38 s on his Galaxy S20 for 64 MB of logs):
+     * a dialog with a progress bar and how many log files are done stays up until the email opens.
+     */
     fun send(context: Context, owner: LifecycleOwner) {
-        Toast.makeText(context, R.string.home_logs_getting_ready, Toast.LENGTH_SHORT).show()
+        val bar = android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+        val count = android.widget.TextView(context).apply { gravity = android.view.Gravity.END }
+        val pad = (20 * context.resources.displayMetrics.density).toInt()
+        val box = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(bar)
+            addView(count)
+        }
+        val dialog = android.app.AlertDialog.Builder(context)
+            .setTitle(R.string.home_logs_getting_ready)
+            .setView(box)
+            .setCancelable(false)
+            .create()
+        runCatching { dialog.show() }
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val progress: (Int, Int) -> Unit = { done, total ->
+            main.post {
+                if (total > 0) {
+                    bar.isIndeterminate = false
+                    bar.max = total
+                    bar.progress = done
+                    count.text = String.format(Locale.getDefault(), "%d / %d", done, total)
+                }
+            }
+        }
         owner.lifecycleScope.launch {
-            val made = withContext(Dispatchers.IO) { runCatching { build(context) } }
+            val made = withContext(Dispatchers.IO) { runCatching { build(context, progress) } }
+            runCatching { dialog.dismiss() }
             made.onSuccess { (file, info) -> open(context, file, info) }
                 .onFailure {
                     Log.w(TAG, "logs not zipped: ${it.javaClass.simpleName}: ${it.message}")
@@ -76,7 +106,7 @@ object SendLogs {
         )
     }
 
-    internal fun build(context: Context): Pair<File, LogBundle.Info> {
+    internal fun build(context: Context, progress: ((Int, Int) -> Unit)? = null): Pair<File, LogBundle.Info> {
         AppLogFile.flush()
         val info = info(context)
         val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "reports").apply { mkdirs() }
@@ -102,7 +132,7 @@ object SendLogs {
             }
         }
         val written = file.outputStream().use { out ->
-            LogBundle.write(out, info, HeadDiagnosticsFile.text(context), LogBundle.logFiles(logDir), secrets, btNames = btNames, extras = extras)
+            LogBundle.write(out, info, HeadDiagnosticsFile.text(context), LogBundle.logFiles(logDir), secrets, btNames = btNames, extras = extras, onProgress = progress)
         }
         Log.i(TAG, "logs zipped for Mike: ${file.name}, ${written.bytes / 1024} KB, ${written.included.size} log files" +
             if (written.leftOut.isEmpty()) "" else ", ${written.leftOut.size} older ones left out")

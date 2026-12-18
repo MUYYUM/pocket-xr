@@ -5,6 +5,7 @@
     <string name="pointer_service_description">Vous permet de contrôler vos lunettes XR avec vos mains ou l\'écran de votre téléphone dans Pocket XR. Il dessine un curseur sur les lunettes, lit où se trouvent les fenêtres d\'apps sur l\'écran des lunettes (position, taille et titre de la fenêtre) ainsi que les libellés des boutons des barres de titre des fenêtres DeX, et y effectue des touches et des glissements pour que vous puissiez cliquer sur les fenêtres, les déplacer et les redimensionner. Il n\'agit pas sur l\'écran du téléphone, ne lit pas ce que vous tapez ni le contenu des fenêtres d\'apps, et n\'envoie rien hors du téléphone.</string>
     <string name="addon_link_permission_label">Lien de l\'extension Pocket XR</string>
     <string name="addon_setup_intro">Deux services facultatifs pour Pocket XR. Chacun reste désactivé tant que vous n\'avez pas accepté ci-dessous et ne l\'avez pas activé dans les paramètres d\'Android.</string>
+    <string name="addon_back">Retour</string>
     <string name="addon_setup_it_reads">Il lit :</string>
     <string name="addon_setup_on">Activé. Vous pouvez le désactiver à tout moment dans les paramètres d\'Android.</string>
     <string name="addon_setup_open_settings">Ouvrir les paramètres</string>

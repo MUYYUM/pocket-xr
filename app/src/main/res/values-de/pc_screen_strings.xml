@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">Die Einrichtung läuft auf %1$s: Beantworte dort die Fragen. Tippe dann unten auf deinen PC.</string>
     <string name="pc_screen_setup_refused">%1$s hat nicht Ja gesagt. Tippe auf „Meinen PC einrichten“, um erneut zu fragen.</string>
     <string name="wake_relay_title">PC-Weckrelais</string>
-    <string name="wake_relay_row_subtitle">Dieses Handy weckt zu Hause deinen PC, wenn du unterwegs bist</string>
+    <string name="wake_relay_why">Weckt deinen schlafenden PC, wenn du dich von unterwegs verbindest. Lass es auf einem Ersatzhandy eingeschaltet, das zu Hause im WLAN bleibt.</string>
     <string name="wake_relay_explain">Ein schlafender PC kann nur aus seinem eigenen Heimnetz geweckt werden. Lass dieses Handy zu Hause im WLAN, am Ladekabel, mit diesem Schalter an und Tailscale an (angemeldet mit demselben Konto wie dein PC und dein anderes Handy). Dann weckt Pocket XR auf deinem anderen Handy den PC von überall über dieses Handy. Öffne einmal zu Hause einen PC-Bildschirm auf deinem anderen Handy, damit es dieses Handy findet.</string>
     <string name="wake_relay_turn_on">Weckrelais einschalten</string>
     <string name="wake_relay_turn_off">Weckrelais ausschalten</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">Apollo blockiert dieses Handy. Öffne auf dem PC %1$s, geh zu Clients und schalte für dieses Handy Apps starten, Maus und Tastatur ein. Tippe dann auf „Verbinden“.</string>
     <string name="pc_screen_trouble_unpaired">Der PC kennt dieses Handy nicht mehr. Tippe unten auf deinen PC, um neu zu koppeln.</string>
     <string name="pc_screen_connect">Verbinden</string>
+    <string name="pc_screen_stop_connecting">Stoppen und Einstellungen zeigen</string>
     <string name="pc_screen_enter_pin">Gib die PIN %1$s auf dem PC ein, auf der Webseite von Sunshine oder Apollo (Tab PIN). Bei Apollo: Gib diesem Gerät dort dann die Rechte für Apps starten, Maus und Tastatur.</string>
     <string name="pc_screen_paired_with">Gekoppelt mit %1$s. Verbinde dich, um seinen Bildschirm zu streamen.</string>
     <string name="pc_screen_pair_failed">Koppeln fehlgeschlagen: %1$s</string>

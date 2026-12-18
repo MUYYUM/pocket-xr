@@ -231,6 +231,32 @@ class PadControlsTest {
         assertEquals(1.4f + 0.1f * 3f * 1.96f / 6f, layout.panel(1)!!.distanceM, 1e-4f)
     }
 
+    // Unreleased (Mike, 13 Dec 2026, Flip 7: with the launcher open, the scroll strip still resized a held window).
+    @Test
+    fun theOpenLauncherLetsGoOfAHeldWindowSoTheStripNeverReachesIt() {
+        val p = pickUp()
+        var open = false
+        p.launcherOpen = { open }
+        val before = layout.panel(1)!!.distanceM
+        open = true
+        p.send(PadSignal.Scroll(0f, 0f, 0f, 0f, Phase.BEGIN, strip = true))
+        assertNull(p.heldPanelId)
+        p.send(PadSignal.Scroll(0f, -0.4f, 0f, 0.1f, Phase.UPDATE, strip = true))
+        p.send(PadSignal.Scroll(0f, -0.4f, 0f, 0.1f, Phase.END, strip = true))
+        assertEquals(before, layout.panel(1)!!.distanceM, 1e-6f)
+        // Two fingers and a pinch leave it alone too.
+        p.send(PadSignal.TwoFinger(0f, 0.1f, 0f, 0.1f, 1.5f, Phase.UPDATE))
+        assertEquals(before, layout.panel(1)!!.distanceM, 1e-6f)
+    }
+
+    @Test
+    fun withTheLauncherClosedAHeldWindowStaysHeld() {
+        val p = pickUp()
+        p.launcherOpen = { false }
+        p.send(PadSignal.Scroll(0f, 0f, 0f, 0f, Phase.BEGIN, strip = true))
+        assertEquals(1, p.heldPanelId)
+    }
+
     @Test
     fun resetPutsTheWindowInFront02MBelowTheEyesOver05S() {
         val p = SpatialPointer(frustum)

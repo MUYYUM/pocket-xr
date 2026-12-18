@@ -10,4 +10,8 @@
     <string name="space_tip_wide_view">寬視圖：橫向版面</string>
     <string name="space_tip_fit_video">符合影片：16:9</string>
     <string name="space_tip_immersive">沉浸：填滿視野</string>
+    <string name="space_tip_full_screen">在眼鏡上全螢幕</string>
+    <string name="space_tip_depth_on">左右並排 3D</string>
+    <string name="space_tip_depth_off">關閉左右並排 3D</string>
+    <string name="space_full_screen_own_window">全螢幕僅適用於應用程式。Pocket XR 自己的視窗維持為視窗。</string>
 </resources>

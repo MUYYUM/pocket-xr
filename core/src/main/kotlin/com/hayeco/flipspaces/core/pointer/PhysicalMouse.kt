@@ -24,8 +24,9 @@ data class MouseReport(
  * pill or resize handle moves or resizes it, which Lock screens already refuses in [com.hayeco.flipspaces.core.spatial.SpatialPointer];
  * the right button is the trackpad's two finger tap ([PointerSignal.SecondaryTap]: the app's long press, the
  * launcher's menu); the wheel scrolls the window under the pointer ([PointerSignal.Scroll], a burst of notches from
- * BEGIN to END, [pxPerNotch] glasses pixels a notch as the trackpad's wheel has it). A mouse's Back button needs
- * nothing here: Android sends it as the Back key, which the Space already takes.
+ * BEGIN to END, [pxPerNotch] glasses pixels a notch as the trackpad's wheel has it); the middle button (the wheel's
+ * click) holds every window together or lets go of them ([PointerSignal.ToggleAllWindows], the Menu's Adjust all). A
+ * mouse's Back button needs nothing here: Android sends it as the Back key, which the Space already takes.
  *
  * Plain Kotlin, so the mapping is tested on the JVM; the app feeds it from the Space's window and the trackpad's.
  */
@@ -72,6 +73,8 @@ class PhysicalMouse(
         if (up and BUTTON_PRIMARY != 0) out += PointerSignal.Up()
         // A right click while the left is held would cut the drag short; it waits for the release.
         if (down and BUTTON_SECONDARY != 0 && r.buttons and BUTTON_PRIMARY == 0) out += PointerSignal.SecondaryTap
+        // The wheel's click while the left is held would cut the drag short too; it is left out.
+        if (down and BUTTON_TERTIARY != 0 && r.buttons and BUTTON_PRIMARY == 0) out += PointerSignal.ToggleAllWindows
         // The wheel while dragging would cancel the drag (a scroll's start lets go); it is left out.
         if ((r.wheelV != 0f || r.wheelH != 0f) && !pressed) {
             if (!wheelOpen) {

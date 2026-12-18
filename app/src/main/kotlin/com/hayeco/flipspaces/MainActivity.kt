@@ -136,7 +136,11 @@ class MainActivity : ComponentActivity() {
                     connected?.let { SpacesLauncher.assess(this, it.display) }
                 }
                 val settingsTarget = remember(resumes) { SettingsShortcuts.best(this) }
-                val surface = remember(resumes, connected?.display?.id) { SpaceRouter.surfaceFor(SpaceRouting.choice(this)) }
+                // Unreleased (Mike's Flip 7 on 1.6.87, 13 Dec 2026: Start on the helper screen started the helper, but the
+                // Space only opened after the phone was locked and unlocked): the surface was worked out once per resume, so
+                // a helper that started with this screen in front left it on the flat choice, and nothing opened the Space.
+                // The helper coming up clears the flat banner ([GlassesAutoOpen]), so the banner changing works it out again.
+                val surface = remember(resumes, connected?.display?.id, banner) { SpaceRouter.surfaceFor(SpaceRouting.choice(this)) }
 
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     resumes++
@@ -168,10 +172,16 @@ class MainActivity : ComponentActivity() {
                     } else if (SpaceActivity.runningOn(connected.display.id) != null) {
                         // 0.4.3: a Space already up stays (with Shizuku down it shows placeholders), never swapped for the flat home.
                         Log.i("FlipSpaces/Mode", "main screen plug-in step, display ${connected.display.id}: the Space is already up; kept")
-                    } else if (!GlassesAutoOpen.streamDisplayActive && !GlassesAutoOpen.autoStreamDisplayEnabled(this@MainActivity) && assessment?.mode != ContentMode.MIRROR && GlassesAutoOpen.claim(PlugIn.key(connected.display.id, surface))) {
-                        // Shared with GlassesAutoOpen, which opens the glasses from any other
-                        // Pocket XR screen or the background: each display and surface once.
-                        message = openHome(connected, "plug-in")
+                        SpaceActivity.runningOn(connected.display.id)?.onGlassesDisplay(connected.display.id, "the main screen kept it")
+                    } else if (!GlassesAutoOpen.streamDisplayActive && !GlassesAutoOpen.autoStreamDisplayEnabled(this@MainActivity)) {
+                        if (!com.hayeco.flipspaces.core.OpenOnPlugIn.mainScreenOpens(GlassesReadyService.openOnPlugIn(this@MainActivity))) {
+                            // Unreleased (the Beam Pro tester): the switch is off; the Open button still opens them.
+                            Log.i("FlipSpaces/Mode", "main screen plug-in step, display ${connected.display.id}: Open on the glasses when plugged in is off; not opened")
+                        } else if (assessment?.mode != ContentMode.MIRROR && GlassesAutoOpen.claim(PlugIn.key(connected.display.id, surface))) {
+                            // Shared with GlassesAutoOpen, which opens the glasses from any other
+                            // Pocket XR screen or the background: each display and surface once.
+                            message = openHome(connected, "plug-in")
+                        }
                     }
                 }
 
@@ -216,6 +226,8 @@ class MainActivity : ComponentActivity() {
                         // 1.6.66: always open the touchable controller on the phone screen; it outputs pure video to the glasses Presentation.
                         startActivity(Intent(this, com.hayeco.flipspaces.streamin.InDisplayActivity::class.java))
                     },
+                    // 1.6.75: the wallpaper picker, near the top of the settings list.
+                    onOpenWallpaper = { startActivity(Intent(this, WallpaperActivity::class.java)) },
                     onGlassesCheck = { startActivity(trackpadIntent().putExtra(TrackpadActivity.EXTRA_GLASSES_CHECK, true)) },
                 )
             }
@@ -269,6 +281,16 @@ class MainActivity : ComponentActivity() {
         if (byAttach) {
             val device = androidx.core.content.IntentCompat.getParcelableExtra(intent, android.hardware.usb.UsbManager.EXTRA_DEVICE, android.hardware.usb.UsbDevice::class.java)
             com.hayeco.flipspaces.hands.UsbPrompt.openedByAttach(device?.deviceName)
+            // XREAL Eye test build 3: the Eye's camera came on because hands turned it on; its OK (or "Always") gave
+            // Pocket XR the camera, so the phone screen goes away again and the trackpad stays in front.
+            if (device != null && com.hayeco.flipspaces.hands.GlassesCameraProvider.running &&
+                com.hayeco.flipspaces.core.uvc.XrealEyeCamera.isOneSeries(device.vendorId, device.productId) &&
+                com.hayeco.flipspaces.hands.GlassesUsbAccess.hasVideo(device)
+            ) {
+                Log.i("FlipSpacesHands", "Pocket XR opened by the XREAL Eye camera's USB prompt while hands run: closing the phone screen again")
+                finish()
+                return
+            }
         }
         val where = if (byAttach) "the glasses' USB prompt" else "the phone screen"
         com.hayeco.flipspaces.hands.HandInputManager.autoStart(this, where)

@@ -18,7 +18,10 @@ import com.hayeco.flipspaces.core.LaunchStep
 import com.hayeco.flipspaces.core.RouteDecision
 import com.hayeco.flipspaces.core.StopReason
 import com.hayeco.flipspaces.platform.AppLauncher
+import com.hayeco.flipspaces.core.ShizukuStatus
+import com.hayeco.flipspaces.platform.ShellAccess
 import com.hayeco.flipspaces.platform.ShizukuBridge
+import com.hayeco.flipspaces.platform.helper.HelperFix
 import com.hayeco.flipspaces.platform.WindowingProbe
 
 /**
@@ -114,11 +117,11 @@ object SpacesLauncher {
                         if (shellFailure == null) {
                             placed(shellSpec, LaunchStep.SHIZUKU)
                         } else {
-                            FlipSpacesApp.text(R.string.home_shizuku_failed_too, app.label, shellFailure.message)
+                            FlipSpacesApp.text(HelperFix.res(R.string.home_shizuku_failed_too, R.string.home_shizuku_failed_too_helper), app.label, shellFailure.message)
                         },
                     )
                 }.start()
-                phone.getString(R.string.home_refused_trying_shizuku, app.label, failure.message)
+                phone.getString(HelperFix.res(R.string.home_refused_trying_shizuku, R.string.home_refused_trying_shizuku_helper), app.label, failure.message)
             }
             else -> stopMessage(app, RouteDecision.Stop(StopReason.FAILED, failure.message))
         }
@@ -144,9 +147,9 @@ object SpacesLauncher {
         SpacesState.placed(spec.slot.index, spec.app)
         val shell = step == LaunchStep.SHIZUKU
         return if (spec.windowed) {
-            FlipSpacesApp.text(if (shell) R.string.home_opened_in_slot_shizuku else R.string.home_opened_in_slot, spec.app.label, spec.slot.label)
+            FlipSpacesApp.text(if (shell) HelperFix.res(R.string.home_opened_in_slot_shizuku, R.string.home_opened_in_slot_shizuku_helper) else R.string.home_opened_in_slot, spec.app.label, spec.slot.label)
         } else {
-            FlipSpacesApp.text(if (shell) R.string.home_opened_full_screen_shizuku else R.string.home_opened_full_screen, spec.app.label)
+            FlipSpacesApp.text(if (shell) HelperFix.res(R.string.home_opened_full_screen_shizuku, R.string.home_opened_full_screen_shizuku_helper) else R.string.home_opened_full_screen, spec.app.label)
         }
     }
 
@@ -165,8 +168,13 @@ object SpacesLauncher {
                 ShizukuBridge.requestPermission()
                 FlipSpacesApp.text(R.string.home_refused_allow_shizuku, app.label, error)
             }
-            StopReason.SHIZUKU_UNAVAILABLE ->
-                FlipSpacesApp.text(R.string.home_refused_start_shizuku, app.label, error)
+            StopReason.SHIZUKU_UNAVAILABLE -> when {
+                // Unreleased (built-in helper, stage 2): Pocket XR's own helper: start it, or set it up first.
+                !ShellAccess.builtIn() -> FlipSpacesApp.text(R.string.home_refused_start_shizuku, app.label, error)
+                ShizukuBridge.status(FlipSpacesApp.app) == ShizukuStatus.NOT_INSTALLED ->
+                    FlipSpacesApp.text(R.string.home_refused_setup_shizuku_helper, app.label, error)
+                else -> FlipSpacesApp.text(R.string.home_refused_start_shizuku_helper, app.label, error)
+            }
             StopReason.FAILED -> FlipSpacesApp.text(R.string.home_could_not_open, app.label, error)
         }
     }

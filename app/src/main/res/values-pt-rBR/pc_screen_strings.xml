@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">A configuração está rodando em %1$s: responda às perguntas lá. Depois toque no seu PC abaixo.</string>
     <string name="pc_screen_setup_refused">%1$s não disse sim. Toque em “Configurar meu PC” para perguntar de novo.</string>
     <string name="wake_relay_title">Relé para acordar o PC</string>
-    <string name="wake_relay_row_subtitle">Use este celular em casa para acordar seu PC quando estiver fora</string>
+    <string name="wake_relay_why">Acorda seu PC em suspensão quando você se conecta de fora. Deixe ativado em um celular reserva que fica em casa no seu Wi-Fi.</string>
     <string name="wake_relay_explain">Um PC em suspensão só pode ser acordado pela própria rede de casa. Deixe este celular em casa no Wi-Fi, carregando, com esta opção ativada e o Tailscale ativado (conectado à mesma conta do seu PC e do seu outro celular). Assim o Pocket XR no seu outro celular acorda o PC por meio dele, de qualquer lugar. Abra uma vez uma tela do PC no outro celular em casa para que ele encontre este celular.</string>
     <string name="wake_relay_turn_on">Ativar o relé para acordar</string>
     <string name="wake_relay_turn_off">Desativar o relé para acordar</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">O Apollo está bloqueando este celular. No PC, abra %1$s, vá em Clientes e ative Abrir apps, Mouse e Teclado para este celular. Depois toque em “Conectar”.</string>
     <string name="pc_screen_trouble_unpaired">O PC não conhece mais este celular. Toque no seu PC abaixo para parear de novo.</string>
     <string name="pc_screen_connect">Conectar</string>
+    <string name="pc_screen_stop_connecting">Parar e mostrar configurações</string>
     <string name="pc_screen_enter_pin">Digite o PIN %1$s no PC, na página web do Sunshine ou do Apollo (aba PIN). No Apollo, depois dê a este dispositivo as permissões de abrir apps, mouse e teclado lá.</string>
     <string name="pc_screen_paired_with">Pareado com %1$s. Conecte para transmitir a tela dele.</string>
     <string name="pc_screen_pair_failed">Falha no pareamento: %1$s</string>

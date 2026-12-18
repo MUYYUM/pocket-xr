@@ -13,7 +13,7 @@ import android.widget.TextView
 import com.hayeco.flipspaces.R
 
 /**
- * The wake relay's screen ([WakeRelayService]), from the trackpad Menu: what it is for, one switch, and the two things a
+ * The wake relay's screen ([WakeRelayService]), from the PC screens page and each PC screen's Set up: what it is for, one switch, and the two things a
  * relay phone needs (Tailscale on, and leave to run in the background).
  */
 class WakeRelayActivity : Activity() {

@@ -83,6 +83,9 @@
     <string name="space_delay_hint_save">Move the delay on the phone until the line stays put, then Save run</string>
     <string name="space_level_hint">Level: tilt your head until the green line lies on a level edge at eye height</string>
     <string name="space_level_hint_save">Hold still, then tap Save level on the phone</string>
+    <!-- 1.6.78: shown once while no gyro bias is saved for the glasses (RestHint) -->
+    <string name="space_rest_hint">Lay the glasses flat and still for 5 seconds to calibrate them. It\'s only needed once.</string>
+    <string name="space_rest_calibrated">Calibrated</string>
     <string name="space_app_no_window">That app has no window to open</string>
     <!-- %1$s: preset name, %2$s: its apps -->
     <string name="space_preset_saved">Saved %1$s: %2$s</string>
@@ -100,6 +103,7 @@
     <string name="space_task_bluetooth_access">Bluetooth access</string>
     <string name="space_fit_video_on">Fit video: 16:9, phone layout</string>
     <string name="space_fit_video_off">Fit video off</string>
+    <string name="space_fit_video_back_hint">Fit video keeps the player full. Press Fit video again to leave it.</string>
     <string name="space_lock_screens_on">Lock screens is on</string>
     <!-- %1$s: a window shape, such as 16:9 -->
     <string name="space_shape">Shape %1$s</string>
@@ -174,6 +178,8 @@
     <string name="panel_service_not_connected_shizuku">The panel service is not connected (Shizuku)</string>
     <!-- %1$s is Android's own error, in English. -->
     <string name="panel_create_display_failed">Creating the panel display failed: %1$s</string>
+    <!-- 1.6.78 (issue #273): Shizuku started as root; Android refuses root the windows' displays. -->
+    <string name="panel_shizuku_root">Shizuku runs as root here, and Android won\'t let root open app windows. Start Shizuku with wireless debugging instead.</string>
     <!-- %1$s is the app's name, %2$s is Android's own error, in English. -->
     <string name="panel_launch_refused">Android would not start %1$s on its panel: %2$s</string>
     <!-- %1$s is the technical error, in English. -->
@@ -236,6 +242,8 @@
     <!-- %1$s is an app's name -->
     <string name="pad_side_by_side_in">Side by side 3D in %1$s</string>
     <string name="pad_side_by_side_subtitle">For a video split into two halves. Each eye sees its half.</string>
+    <string name="pad_side_by_side_full">Full side by side</string>
+    <string name="pad_side_by_side_full_subtitle">For a full SBS video that looks stretched: each half keeps its shape</string>
     <string name="pad_swipe_scroll_in">Scroll by swiping in %1$s</string>
     <string name="pad_swipe_scroll_subtitle">Scrolling drags a finger across the app, for swipe gestures such as a video\'s mini player or sliding between tabs.</string>
     <string name="space_swipe_scroll_on">Scroll by swiping on</string>
@@ -336,6 +344,7 @@
     <string name="pad_dev_draw_smoothing">Draw smoothing</string>
     <string name="pad_dev_auto_glasses_view">Switch the glasses\' 3D / 2D</string>
     <string name="pad_dev_factory_calibration">Factory calibration</string>
+    <string name="pad_dev_mag_yaw">Magnetometer yaw hold</string>
     <string name="pad_dev_npu_hands">Hands on the NPU</string>
     <string name="pad_dev_device_windows">Windows stay awake when the phone sleeps (test)</string>
     <string name="pad_dev_native_buffer">Trackpad at the screen\'s own pixels</string>
@@ -498,6 +507,9 @@
     <string name="pad_auto_glasses_view_off">The glasses\' 3D / 2D is left to their own control.</string>
     <string name="pad_factory_calibration_on">Factory calibration on.</string>
     <string name="pad_factory_calibration_off">Factory calibration off.</string>
+    <string name="pad_mag_yaw_on">Magnetometer yaw hold on.</string>
+    <string name="pad_mag_yaw_off">Magnetometer yaw hold off.</string>
+    <string name="head_glasses_went_quiet">The glasses stopped sending head tracking. Unplug them and plug them back in.</string>
     <string name="pad_distance_correction_on">Each eye centred for the glasses\' 3D distance.</string>
     <string name="pad_distance_correction_off">Distance correction off.</string>
     <string name="pad_phone_not_locked">The phone is not locked.</string>
@@ -640,6 +652,8 @@
     <string name="hands_got_it">Got it</string>
     <string name="hands_allow_mic">Allow microphone</string>
     <string name="hands_with_glasses">Hands with the glasses</string>
+    <string name="hands_finger_touch">Touch with your finger</string>
+    <string name="hands_finger_touch_note">Point with your index finger and a dot shows where it aims. Push your hand forward a little to touch, move it to scroll or drag, and pull back to let go. Pinching still works with the other fingers open. New and not yet tried with glasses. The phone sees your hand with one camera and no depth, so the touch is a push, not contact with the window as on Android XR.</string>
     <string name="hands_start_with_glasses">Start hands with the glasses</string>
     <string name="hands_auto_note">Turned on the first time Start hands works. Hands then start when the Space opens on the glasses. Stop in the notification pauses them until the next plug-in.</string>
     <string name="hands_cursor_note">The cursor goes where the glasses camera sees your knuckles\' pinch point, just in front of the index knuckle, about 1:1 with where you see your hand. Closing the fingers does not move it.</string>
@@ -713,7 +727,16 @@
     <string name="hands_download_failed">Download failed: %1$s</string>
 
     <!-- Hand tracking status and notification -->
-    <string name="hands_no_camera">These glasses have no camera for hand tracking (the XREAL Aura has one). The trackpad and Spatial Mouse work as usual.</string>
+    <string name="hands_no_camera">These glasses have no camera for hand tracking (the XREAL Aura has one, and so do an XREAL One or One Pro with the XREAL Eye and the VITURE Luma Pro, Luma Ultra and Beast). The trackpad and Spatial Mouse work as usual.</string>
+    <string name="hands_eye_turning_on">Turning on the XREAL Eye camera. The glasses leave USB for a few seconds and come back with it.</string>
+    <string name="hands_eye_not_turned_on">The XREAL Eye camera could not be turned on (%1$s)</string>
+    <string name="hands_eye_settling">The XREAL Eye camera is on. Letting it settle for a few seconds before hand tracking starts.</string>
+    <string name="hands_eye_restarting">The XREAL Eye camera stopped sending pictures. If a USB camera app is open, close it. Turning the camera off and on again; the glasses leave USB for a few seconds.</string>
+    <string name="hands_glasses_eye_on">Hand tracking: turning on the XREAL Eye</string>
+    <string name="hands_glasses_starting">Hand tracking starts in %1$d s</string>
+    <string name="hands_glasses_ready">Hand tracking ready</string>
+    <string name="hands_eye_replug">The XREAL Eye camera stopped, and the glasses did not come back on USB after it was turned off. Unplug the glasses, plug them in again, then start hands.</string>
+    <string name="hands_eye_no_camera_came">The XREAL Eye camera did not appear within %1$d s after it was turned on</string>
     <string name="hands_needs_camera_permission">Camera permission (Android requires it before granting a USB camera)</string>
     <!-- %1$s: the USB camera's name and id -->
     <string name="hands_needs_usb_access">USB access to %1$s</string>
@@ -1081,6 +1104,8 @@
     <string name="core_settings_home">Open Settings</string>
     <string name="core_settings_home_hint">Go to Connected devices, Samsung DeX, turn it on, then come back.</string>
     <string name="core_mirror_message_other">The glasses are in mirror mode, so apps can\'t open on them. Your phone has to extend its screen to the glasses instead of copying it: the steps are below.</string>
+    <string name="mirror_only_title">Pocket XR can\'t open on these glasses</string>
+    <string name="core_mirror_only_no_dex">This phone only mirrors its screen to the glasses. Android won\'t let any app open on them, not even with the Pocket XR helper. Pocket XR needs Samsung DeX or a phone that can extend its screen to the glasses.</string>
     <string name="core_settings_developer">Open Developer options</string>
     <string name="core_settings_developer_hint">In Developer options, turn on \"Force desktop mode\", \"Enable freeform windows\" and \"Force activities to be resizable\", and \"Enable desktop experience features\" if you see it. Then restart the phone and plug in the glasses. Your phone may name them a little differently.</string>
     <string name="core_settings_home_other_hint">Look for the external display or desktop mode settings and switch the glasses from mirror to extend. If there are none, turn on Developer options and use the switches named there.</string>
@@ -1092,6 +1117,12 @@
     <string name="home_desktop_shizuku_not_running">Shizuku is not running. Open Shizuku, start it, then try again.</string>
     <string name="home_desktop_shizuku_permission">Allow Pocket XR in Shizuku\'s prompt, then try again.</string>
     <string name="home_desktop_shizuku_failed">The settings could not be changed: %1$s</string>
+    <string name="home_desktop_shizuku_casting">While they are on, your phone\'s own casting to the glasses stops, even after a restart. You can turn them off again here.</string>
+    <string name="home_desktop_mode_title">Glasses desktop mode is on</string>
+    <string name="home_desktop_mode_on">Apps can open on the glasses, but your phone\'s own casting to the glasses and its modes stay off until you turn this off. Needs Shizuku.</string>
+    <string name="home_desktop_mode_working">Turning off</string>
+    <string name="home_desktop_mode_off_button">Turn off with Shizuku</string>
+    <string name="home_desktop_mode_off_done">Turned off. Restart your phone, then plug in the glasses. They copy the phone again.</string>
     <string name="core_display_type_unknown">unknown type</string>
     <string name="core_display_type_internal">built-in</string>
     <string name="core_display_type_external">external wired (USB-C DisplayPort or HDMI)</string>
@@ -1108,18 +1139,21 @@
     <!-- %1$s display name, %2$d x %3$d pixels, %4$d refresh rate, %5$d Android display id -->
     <string name="core_display_summary">%1$s, %2$dx%3$d at %4$d Hz (display %5$d)</string>
     <string name="core_glasses_ready_notification">Pocket XR is ready for your glasses</string>
+    <string name="core_open_on_plug_in">Open on the glasses when plugged in</string>
+    <string name="core_open_on_plug_in_subtitle">Off: Pocket XR stays closed when you plug the glasses in, so they show the phone or its own glasses mode. Open it yourself when you want it.</string>
     <string name="core_shizuku_not_installed">Shizuku is not installed</string>
     <string name="core_shizuku_not_running">Shizuku is installed but not running</string>
     <string name="core_shizuku_no_permission">Shizuku is running but Pocket XR is not allowed yet</string>
     <string name="core_shizuku_ready">Shizuku is ready</string>
     <string name="core_send_logs">Send logs to Mike</string>
     <string name="core_send_logs_what">Emails Mike one zip of Pocket XR\'s logs and head tracking diagnostics, with your app version, phone, Android version and glasses. Emails, account, Wi-Fi and Bluetooth device names and IP addresses are taken out. Nothing goes until you tap send.</string>
-    <string name="core_testers_title">Help Pocket XR get on Google Play</string>
-    <string name="core_testers_body">Join the testers in two taps. You\'ll need to uninstall this copy before installing from Play: first save your settings (Help and more, Save settings to a file), then restore them in the Play version.</string>
-    <string name="core_testers_join">Join</string>
-    <string name="core_testers_open_play">Open Play invite</string>
-    <string name="core_testers_not_now">Not now</string>
-    <string name="core_testers_already_joined">I already joined</string>
+    <string name="core_play_move_title">Pocket XR is on Google Play</string>
+    <string name="core_play_move_body">Get updates through Play and leave a review there. Save your settings first (Help and more, Save settings to a file), uninstall this copy, then restore them in the Play version.</string>
+    <string name="core_play_move_open">Open Google Play</string>
+    <string name="core_play_move_not_now">Not now</string>
+    <string name="core_play_move_hide">Don\'t show again</string>
+    <string name="core_review_row">Rate Pocket XR on Google Play</string>
+    <string name="core_review_row_subtitle">A few words help other people find it</string>
     <string name="core_support_label">Buy me a beer</string>
     <string name="core_support_description">Buy me a beer on Ko-fi. Opens ko-fi.com in the browser.</string>
     <string name="core_support_description_play">Buy me a beer: a one-time tip through Google Play.</string>
@@ -1408,9 +1442,13 @@
     <!-- Notice on the glasses -->
     <string name="spatial_depth_glasses_menu">Turn on 3D in your glasses menu first</string>
     <string name="spatial_depth_glasses_button">Switch between 2D and 3D on the glasses themselves</string>
+    <string name="spatial_depth_glasses_button_bridge">Switch 3D on the glasses themselves, or install the Pocket XR Glasses Bridge to switch it here</string>
     <!-- Notice on the glasses -->
     <string name="spatial_steady_turn_on_6dof">Steady mode in 6DoF: turn on 6DoF in your glasses\' menu (Spatial Display) so the screen stays put as you move</string>
     <string name="spatial_steady_not_kept">Steady mode is off: these glasses restart when Ultrawide is turned on and come back without it</string>
+    <string name="spatial_3d_not_shown">The glasses\' 3D picture does not come up on this phone, so Pocket XR stays in 2D. The 3D button in the launcher tries again</string>
+    <string name="spatial_steady_not_shown">The glasses\' wide picture for Steady mode does not come up on this phone, so Steady mode is off. Its button tries again</string>
+    <string name="spatial_wide_samsung_hint">On a Samsung phone, turning on High resolutions for external display in Good Lock\'s MultiStar can fix this</string>
     <!-- Notice on the glasses -->
     <string name="spatial_steady_turn_off_6dof">Steady mode is off: turn 6DoF off again in your glasses\' menu, and use Follow mode with Stabilizer off</string>
     <!-- Setting that stops windows from being moved or resized -->
@@ -1529,6 +1567,8 @@
     <string name="spatial_sbs_mono_notice">Side by side 3D: switch the glasses to 3D to see depth</string>
     <string name="spatial_sbs_switching_notice">Side by side 3D: switching the glasses to 3D</string>
     <string name="spatial_sbs_off_notice">Side by side 3D off</string>
+    <string name="spatial_sbs_half_notice">Half side by side: each half drawn across the window</string>
+    <string name="spatial_sbs_full_notice">Full side by side: each half keeps its shape</string>
     <!-- %1$d is a display number -->
     <string name="spatial_panel_display_stopped">Android stopped the panel display %1$d</string>
     <!-- %1$s is an app name -->
@@ -1559,6 +1599,8 @@
     <string name="spatial_full_view_two_d" formatted="false">Full view: glasses 3D mode, Display size 100 %</string>
     <!-- Short hint on the glasses; %1$.0f is a percent -->
     <string name="spatial_full_view_size">Glasses screen %1$.0f %%: set Display size 100 %% on them</string>
+    <!-- Short hint on the glasses, at most about 50 characters; %1$.0f is a percent; Settings and Spatial windows are Pocket XR's own screens -->
+    <string name="spatial_screen_over_full">Pocket XR draws for %1$.0f %%: Settings, Spatial windows</string>
     <!-- Short hint on the glasses, at most about 50 characters -->
     <string name="spatial_full_view_unconfirmed" formatted="false">For the full view: Display size 100 % on the glasses</string>
     <!-- Window shape 16:9, a short word under the ratio -->
@@ -1651,9 +1693,11 @@
     <string name="tour_shizuku">Shizuku</string>
     <string name="tour_shizuku_what">A free app Pocket XR uses to give each app its own floating window. Without it, apps open as ordinary desktop windows.</string>
     <string name="tour_shizuku_not_installed">Not installed yet.</string>
-    <string name="tour_shizuku_not_running">Installed, but not running. Open Shizuku and start it; its own app shows how. After the phone restarts, start it again.</string>
+    <string name="tour_shizuku_not_running">Installed, but not running. The first time, start it with Wireless debugging like this.</string>
     <string name="tour_shizuku_no_permission">Running. Now allow Pocket XR to use it.</string>
     <string name="tour_shizuku_ready">Ready.</string>
+    <string name="tour_shizuku_root">Running as root. On this version of Android root can\'t open app windows, so start Shizuku with Wireless debugging instead.</string>
+    <string name="tour_shizuku_root_start">Open Shizuku and tap Start under Start via Wireless debugging, not the Start for rooted devices.</string>
     <string name="tour_shizuku_get">Get Shizuku</string>
     <string name="tour_shizuku_open">Open Shizuku</string>
     <string name="tour_shizuku_allow">Allow Pocket XR</string>
@@ -1712,6 +1756,7 @@
     <string name="tour_done_picture_ready">Picture: your windows around you, and a tick.</string>
     <string name="tour_done_picture_open">Picture: your windows around you.</string>
     <string name="head_taps">Taps on the glasses</string>
+    <string name="head_taps_need_bridge">These glasses don\'t send taps to Pocket XR. Shake your head left and right to recenter</string>
     <string name="head_taps_help">Tap the glasses\' frame twice to recentre, three times to open or close the launcher. Not yet tried with glasses.</string>
     <string name="protected_full_screen">%1$s plays full screen in your glasses because it protects its video. Close it to get back to your windows.</string>
     <string name="head_tap_sensitivity">Tap sensitivity %1$d %%</string>

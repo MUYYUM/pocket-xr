@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unreleased (Crr66): a window's text when the panel service has not started after about 15 s of tries. -->
+    <string name="space_service_not_answering">Shizuku 沒有啟動面板服務。請停止並重新啟動 Shizuku，或改用 Pocket XR 小幫手：Pocket XR、設定、Pocket XR 小幫手。</string>
+    <string name="space_service_not_answering_helper">Pocket XR 小幫手沒有啟動面板服務。請在手機上重新啟動它：Pocket XR、設定、Pocket XR 小幫手。</string>
+</resources>

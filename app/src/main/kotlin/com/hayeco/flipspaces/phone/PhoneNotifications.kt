@@ -51,7 +51,7 @@ object PhoneNotifications {
         if (AddonLink.openSetup(context, AddonLink.SETUP_NOTES)) return context.getString(R.string.sys_notes_finish_on_phone)
         val r = ShizukuBridge.shell(listOf("cmd", "notification", "allow_listener", AddonLink.NOTES.flattenToString()))
         Log.i(TAG, "notification access asked for through Shizuku: exit ${r.exitCode} ${r.output.take(200)}")
-        return if (r.exitCode == 0) null else r.output.ifBlank { context.getString(R.string.sys_shizuku_not_running) }
+        return if (r.exitCode == 0) null else r.output.ifBlank { context.getString(com.hayeco.flipspaces.platform.helper.HelperFix.res(R.string.sys_shizuku_not_running, R.string.sys_shizuku_not_running_helper)) }
     }
 
     fun packageOf(key: String): String? = rows.firstOrNull { it.key == key }?.packageName

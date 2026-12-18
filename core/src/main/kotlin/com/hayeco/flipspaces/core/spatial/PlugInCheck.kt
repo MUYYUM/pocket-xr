@@ -222,6 +222,16 @@ object SpaceUnplug {
     fun closeOnMove(openedOn: Int?, nowOn: Int?): Boolean = openedOffPhone(openedOn) && nowOn == PHONE_DISPLAY
 
     /**
+     * Unreleased (Mike's Flip 7 and Aura, 13 Dec 2026: Full SBS 3D was lost and never asked for again): the Space shows
+     * on the glasses' display [glassesId] but was opened on [openedOn], another display. A Space started on the phone
+     * and then moved to the glasses (a task brought to the front there) kept the phone as where it was opened, so it
+     * drew one 2D picture, never asked the glasses for 3D and was kept as it was after a replug. It now takes the
+     * glasses' display as where it was opened, as a Space opened there does.
+     */
+    fun adoptGlasses(openedOn: Int?, nowOn: Int?, glassesId: Int?): Boolean =
+        openedOffPhone(glassesId) && nowOn == glassesId && openedOn != glassesId
+
+    /**
      * Whether the Space just opened on [openedOn] is held in a root task of its own there
      * (0.4.7). The 0.4.5 retest still saw the Space on the phone for a moment on unplug: Android
      * moves a removed display's tasks to the phone before the app hears of the removal, so

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">Questo telefono</string>
+    <string name="phone_screen_on_phone">Questa finestra mostra lo schermo del tuo telefono negli occhiali. Aprila dallo Spazio negli occhiali.</string>
+    <string name="phone_screen_no_service">Lo schermo del tuo telefono non può ancora essere mostrato: il servizio pannelli non è connesso. Apri prima lo Spazio negli occhiali.</string>
+    <string name="phone_screen_refused">Android non ha voluto mostrare qui lo schermo del tuo telefono: %1$s</string>
+</resources>

@@ -1,0 +1,67 @@
+[
+ {
+  "scene": "night_sky",
+  "out": "app/src/main/assets/wallpaper/previews/night_sky.jpg",
+  "kind": "glasses",
+  "w": 800,
+  "h": 450,
+  "hfov": 90,
+  "vfov": 58.7,
+  "pitch": 10,
+  "yaw": 0,
+  "time": 300,
+  "lift": 0.75
+ },
+ {
+  "scene": "dusk",
+  "out": "app/src/main/assets/wallpaper/previews/dusk.jpg",
+  "kind": "glasses",
+  "w": 800,
+  "h": 450,
+  "hfov": 90,
+  "vfov": 58.7,
+  "pitch": 10,
+  "yaw": 0,
+  "time": 300,
+  "lift": 0.75
+ },
+ {
+  "scene": "aurora",
+  "out": "app/src/main/assets/wallpaper/previews/aurora.jpg",
+  "kind": "glasses",
+  "w": 800,
+  "h": 450,
+  "hfov": 90,
+  "vfov": 58.7,
+  "pitch": 10,
+  "yaw": 0,
+  "time": 300,
+  "lift": 0.75
+ },
+ {
+  "scene": "studio",
+  "out": "app/src/main/assets/wallpaper/previews/studio.jpg",
+  "kind": "glasses",
+  "w": 800,
+  "h": 450,
+  "hfov": 90,
+  "vfov": 58.7,
+  "pitch": 10,
+  "yaw": 0,
+  "time": 300,
+  "lift": 0.75
+ },
+ {
+  "scene": "ringed_planet",
+  "out": "app/src/main/assets/wallpaper/previews/ringed_planet.jpg",
+  "kind": "glasses",
+  "w": 800,
+  "h": 450,
+  "hfov": 90,
+  "vfov": 58.7,
+  "pitch": 10,
+  "yaw": 0,
+  "time": 300,
+  "lift": 0.75
+ }
+]

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">このスマホ</string>
+    <string name="phone_screen_on_phone">このウィンドウは、スマホの画面をグラスに表示します。グラスのスペースから開いてください。</string>
+    <string name="phone_screen_no_service">スマホの画面をまだ表示できません。パネルサービスが接続されていません。先にグラスでスペースを開いてください。</string>
+    <string name="phone_screen_refused">Android がここでスマホの画面を表示できませんでした: %1$s</string>
+</resources>

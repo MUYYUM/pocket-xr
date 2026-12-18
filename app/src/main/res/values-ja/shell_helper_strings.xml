@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="shell_helper_title">Pocket XR ヘルパー</string>
+    <string name="home_shell_helper">Pocket XR ヘルパー</string>
+    <string name="home_shell_helper_running">実行中</string>
+    <string name="home_shell_helper_starting">起動中…</string>
+    <string name="home_shell_helper_stopped">ペア設定済み、停止中</string>
+    <string name="home_shell_helper_not_set_up">未設定</string>
+    <string name="home_shell_helper_shizuku">Shizuku を使用中</string>
+    <string name="shell_helper_tried">Galaxy Z Flip 7 で動作確認済みです。うまくいかない場合は「ログを送信」をタップしてください。</string>
+    <string name="shell_helper_stop">停止</string>
+    <string name="shell_helper_forget">ペア設定を削除</string>
+    <string name="shell_helper_problem">最後の問題</string>
+    <string name="shell_helper_send_logs">ログを送信</string>
+    <string name="shell_helper_shizuku_hint">すでに Shizuku を使っていますか？</string>
+    <string name="shell_helper_use_shizuku">代わりに Shizuku を使う</string>
+    <string name="shell_helper_using_shizuku">Pocket XR は Shizuku を使用しています。独自のヘルパーは使われません。</string>
+    <string name="shell_helper_use_helper">代わりに Pocket XR のヘルパーを使う</string>
+    <string name="shell_helper_channel">Pocket XR ヘルパーのペア設定</string>
+    <string name="shell_helper_notif_searching_title">ペア設定コードを待っています</string>
+    <string name="shell_helper_notif_searching_text">ワイヤレスデバッグで「ペア設定コードによるデバイスのペア設定」をタップしてください。</string>
+    <string name="shell_helper_notif_found_title">ペア設定コードが見つかりました</string>
+    <string name="shell_helper_notif_found_text">「コードを入力」をタップし、ワイヤレスデバッグに表示された 6 桁のコードを入力してください。</string>
+    <string name="shell_helper_notif_reply">コードを入力</string>
+    <string name="shell_helper_notif_code_label">6 桁のコード</string>
+    <string name="shell_helper_notif_bad_code">6 桁のコードではありません。もう一度お試しください。</string>
+    <string name="shell_helper_notif_pairing">ペア設定中…</string>
+    <string name="shell_helper_notif_paired_title">Pocket XR のペア設定が完了しました</string>
+    <string name="shell_helper_notif_failed_title">ペア設定できませんでした</string>
+</resources>

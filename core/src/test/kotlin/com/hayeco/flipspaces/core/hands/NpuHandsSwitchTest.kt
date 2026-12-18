@@ -145,8 +145,24 @@ class NpuHandsSwitchTest {
     }
 
     @Test
+    fun aPhoneWithoutTheNpuKeepsMediaPipeOnTheGpu() {
+        // XREAL Eye test build (MrPopkorn's S23 Ultra): on, but the phone has no NPU the models run on.
+        assertEquals(Step.KEEP, NpuHandsSwitch.step(wanted = true, npuActive = false, built = false, building = false, failed = false, mediaPipeOnGpu = true, phoneHasNpu = false))
+        assertEquals(Step.KEEP, NpuHandsSwitch.step(wanted = true, npuActive = false, built = false, building = false, failed = false, mediaPipeOnGpu = false, phoneHasNpu = false))
+        // The Flip 7 as before.
+        assertEquals(Step.MEDIAPIPE_TO_CPU, NpuHandsSwitch.step(wanted = true, npuActive = false, built = false, building = false, failed = false, mediaPipeOnGpu = true, phoneHasNpu = true))
+    }
+
+    @Test
     fun theTrackingLineNamesTheNpu() {
         val npu = List(30) { FrameSample(20, 8, 6, true, 0.98f, ranOn = TrackingStats.NPU) }
         assertEquals("NPU", TrackingStats.delegateLabel(npu, TrackingStats.CPU))
+    }
+
+    // Eye test 6: on a phone without the NPU, the setting holds nothing back.
+    @Test fun theSettingIsInPlayOnlyOnAPhoneWithTheNpu() {
+        assertTrue(NpuHandsSwitch.inPlay(wanted = true, phoneHasNpu = true))
+        assertEquals(false, NpuHandsSwitch.inPlay(wanted = true, phoneHasNpu = false))
+        assertEquals(false, NpuHandsSwitch.inPlay(wanted = false, phoneHasNpu = true))
     }
 }

@@ -2,6 +2,7 @@ package com.hayeco.flipspaces.core.spatial
 
 import com.hayeco.flipspaces.core.ShizukuStatus
 import com.hayeco.flipspaces.core.UiText
+import com.hayeco.flipspaces.core.shell.ShellWording
 
 /**
  * 0.5.5: the ways the head tracker reaches the glasses' IMU port. Mike's 0.5.4 log on the Flip 7
@@ -12,8 +13,11 @@ enum class HeadRouteKind(val label: String) {
     /** The app's own socket, bound to the glasses' Android Network (Network.socketFactory). */
     DIRECT("app socket bound to the network"),
 
-    /** A helper run as the shell user through Shizuku binds to the network and pipes the stream to the app. */
-    SHELL("Shizuku shell helper bound to the network"),
+    /**
+     * A helper run as the shell user (through the Pocket XR helper or Shizuku) binds to the network and pipes the stream
+     * to the app. Unreleased (built-in helper, stage 2): shown on the head tracking screen, so it no longer names Shizuku.
+     */
+    SHELL("shell helper bound to the network"),
 
     /** The app's own socket from the link-local address of an interface Android made no Network for. */
     ADDRESS("app socket from the link-local address"),
@@ -49,7 +53,8 @@ object HeadRoutePlan {
      */
     fun explain(error: String, vpn: String?, shizuku: ShizukuStatus): String? {
         if (!BIND.containsMatchIn(error)) return null
-        val next = if (shizuku == ShizukuStatus.READY) UiText.get("spatial_route_shell_next", "the Shizuku shell helper is tried next") else UiText.format("spatial_route_start_shizuku", "%1\$s: start Shizuku so its shell helper can connect instead", shizuku.label)
+        // Unreleased (built-in helper, stage 2): names the helper while it is the backend.
+        val next = if (shizuku == ShizukuStatus.READY) ShellWording.get("spatial_route_shell_next", "the Shizuku shell helper is tried next", "the Pocket XR helper is tried next") else ShellWording.format("spatial_route_start_shizuku", "%1\$s: start Shizuku so its shell helper can connect instead", "%1\$s: start it so it can connect instead", shizuku.label)
         return when {
             error.contains("EPERM") ->
                 if (vpn != null) UiText.format("spatial_route_eperm_vpn", "Android refused to bind Pocket XR's socket to the glasses' network (EPERM): a VPN that cannot be bypassed covers the app (Android shows one: %1\$s); %2\$s", vpn, next)

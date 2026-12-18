@@ -6,7 +6,7 @@ import kotlin.math.sqrt
  * 0.5.65: the glasses' own factory calibration, the JSON they answer control request 10015 with (about 225 KB on the
  * Aura), as our own captures of the glasses' USB network traffic show it. It is asked for when the control link opens.
  *
- * Two parts of it are used:
+ * The parts of it that are used:
  * - [gyroMatrix]: `IMU.device_1.imu_intrinsics.gyro_calib_mat`, 3x3 row-major, applied to the raw gyro. On Mike's Aura
  *   one axis reads 0.39 % fast, about 0.35 deg over a 90 deg turn.
  * - [displayMount]: `display.target_q_left_display`, the displays' orientation in the IMU's frame, as the fusion's mount
@@ -14,6 +14,8 @@ import kotlin.math.sqrt
  *   fusion's (x right, y up, z back). Read as a Hamilton quaternion it gives pitch +8.0 deg, roll -0.5 deg, where Mike's
  *   hand level calibration found +10.65 and +0.74; read as JPL (transposed) the pitch sign flips. It also carries a 5.4 deg
  *   twist about the up axis that a level calibration cannot measure: without it a nod moves the picture about 9 % sideways.
+ * - 1.6.84 [gyroTempTable]: `IMU.device_1.gyro_bias_temp_data` and `bias_temperature`, the gyro bias against temperature.
+ * - 1.6.84 [mag]: `IMU.device_1.mag_bias`, `scale_mag` and `gyro_q_mag`, for the optional magnetometer yaw hold.
  */
 data class FactoryCalibration(
     val serial: String?,
@@ -26,6 +28,10 @@ data class FactoryCalibration(
      * why [displayMount] is null, the key missing or the mount refused with its angle; null when there is a mount.
      */
     val mountNote: String? = null,
+    /** 1.6.84: the gyro bias against temperature ([GyroTempTable]), null when the calibration has none. */
+    val gyroTempTable: GyroTempTable? = null,
+    /** 1.6.84: the magnetometer's calibration ([MagCalibration]), null when the calibration has none. */
+    val mag: MagCalibration? = null,
 ) {
     /** The mount's roll, pitch (as [LevelCalibration] reads them) and twist about up, degrees. */
     fun mountAngles(): Triple<Float, Float, Float>? {
@@ -41,17 +47,20 @@ data class FactoryCalibration(
     fun line(): String {
         val g = gyroMatrix?.let { "gyro scale %.4f %.4f %.4f".format(java.util.Locale.ROOT, it[0], it[4], it[8]) } ?: "no gyro matrix"
         val a = mountAngles()?.let { "display mount roll %.2f pitch %.2f twist %.2f deg".format(java.util.Locale.ROOT, it.first, it.second, it.third) } ?: ("no display mount" + (mountNote?.let { " ($it)" } ?: ""))
-        return "factory calibration of ${serial ?: "unknown glasses"} (version ${version ?: "?"}, ${modified ?: "no date"}): $g, $a"
+        val t = gyroTempTable?.line() ?: "no gyro temperature table"
+        val m = mag?.line() ?: "no magnetometer calibration"
+        return "factory calibration of ${serial ?: "unknown glasses"} (version ${version ?: "?"}, ${modified ?: "no date"}): $g, $a, $t, $m"
     }
 
     override fun equals(other: Any?): Boolean = other is FactoryCalibration && serial == other.serial &&
         version == other.version && modified == other.modified && displayMount == other.displayMount &&
+        gyroTempTable == other.gyroTempTable && mag == other.mag &&
         (gyroMatrix?.contentEquals(other.gyroMatrix ?: FloatArray(0)) ?: (other.gyroMatrix == null))
 
     override fun hashCode(): Int = (serial?.hashCode() ?: 0) * 31 + (modified?.hashCode() ?: 0)
 
     companion object {
-        /** The calibration in [json], or null when it has neither part. A wrong-sized matrix or a bad quaternion is left out. */
+        /** The calibration in [json], or null when it has none of its parts. A wrong-sized matrix or a bad quaternion is left out. */
         fun parse(json: String): FactoryCalibration? {
             val root = JsonLite.parse(json) as? Map<*, *> ?: return null
             val imu = ((root["IMU"] as? Map<*, *>)?.get("device_1") as? Map<*, *>)
@@ -60,7 +69,9 @@ data class FactoryCalibration(
             val q = ((root["display"] as? Map<*, *>)?.get("target_q_left_display") as? List<*>)
                 ?.mapNotNull { (it as? Number)?.toFloat() }?.takeIf { it.size == 4 }
             val mount = q?.let { mountFrom(it[3], it[0], it[1], it[2]) }
-            if (gyro == null && mount == null) return null
+            val table = GyroTempTable.parse(imu)
+            val magCal = MagCalibration.parse(imu)
+            if (gyro == null && mount == null && table == null && magCal == null) return null
             val note = when {
                 mount != null -> null
                 q == null -> "the calibration has no display.target_q_left_display"
@@ -73,6 +84,8 @@ data class FactoryCalibration(
                 gyroMatrix = gyro?.toFloatArray(),
                 displayMount = mount,
                 mountNote = note,
+                gyroTempTable = table,
+                mag = magCal,
             )
         }
 

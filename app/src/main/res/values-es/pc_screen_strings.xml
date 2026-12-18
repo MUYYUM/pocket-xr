@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">La configuración se está ejecutando en %1$s: responde allí a sus preguntas. Luego toca tu PC abajo.</string>
     <string name="pc_screen_setup_refused">%1$s no dijo que sí. Toca «Configurar mi PC» para volver a preguntar.</string>
     <string name="wake_relay_title">Relé para despertar el PC</string>
-    <string name="wake_relay_row_subtitle">Usa este teléfono en casa para despertar tu PC cuando estés fuera</string>
+    <string name="wake_relay_why">Despierta tu PC dormido cuando te conectas desde fuera. Déjalo activado en un teléfono de sobra que se quede en casa con tu wifi.</string>
     <string name="wake_relay_explain">Un PC en suspensión solo se puede despertar desde su propia red de casa. Deja este teléfono en casa en la Wi-Fi, enchufado, con este interruptor activado y Tailscale activado (con la misma cuenta que tu PC y tu otro teléfono). Así Pocket XR en tu otro teléfono despierta el PC a través de este desde cualquier lugar. Abre una vez una pantalla del PC en tu otro teléfono estando en casa para que encuentre este teléfono.</string>
     <string name="wake_relay_turn_on">Activar el relé para despertar</string>
     <string name="wake_relay_turn_off">Desactivar el relé para despertar</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">Apollo está bloqueando este teléfono. En el PC, abre %1$s, ve a Clientes y activa Abrir apps, Ratón y Teclado para este teléfono. Luego toca «Conectar».</string>
     <string name="pc_screen_trouble_unpaired">El PC ya no conoce este teléfono. Toca tu PC abajo para volver a vincularlo.</string>
     <string name="pc_screen_connect">Conectar</string>
+    <string name="pc_screen_stop_connecting">Detener y mostrar ajustes</string>
     <string name="pc_screen_enter_pin">Introduce el PIN %1$s en el PC, en la página web de Sunshine o de Apollo (pestaña PIN). En Apollo, luego da allí a este dispositivo los permisos de abrir apps, ratón y teclado.</string>
     <string name="pc_screen_paired_with">Vinculado con %1$s. Conéctate para transmitir su pantalla.</string>
     <string name="pc_screen_pair_failed">No se pudo vincular: %1$s</string>

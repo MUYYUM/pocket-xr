@@ -43,14 +43,16 @@ data class LaunchFailure(val kind: FailureKind, val message: String) {
     }
 }
 
-enum class ShizukuStatus(private val labelKey: String, private val labelEnglish: String) {
-    NOT_INSTALLED("core_shizuku_not_installed", "Shizuku is not installed"),
-    NOT_RUNNING("core_shizuku_not_running", "Shizuku is installed but not running"),
-    NO_PERMISSION("core_shizuku_no_permission", "Shizuku is running but Pocket XR is not allowed yet"),
-    READY("core_shizuku_ready", "Shizuku is ready"),
+enum class ShizukuStatus(private val labelKey: String, private val labelEnglish: String, private val helperEnglish: String) {
+    NOT_INSTALLED("core_shizuku_not_installed", "Shizuku is not installed", "The Pocket XR helper isn't set up"),
+    NOT_RUNNING("core_shizuku_not_running", "Shizuku is installed but not running", "The Pocket XR helper isn't running"),
+    // The built-in helper never asks for permission, so this one is never shown for it.
+    NO_PERMISSION("core_shizuku_no_permission", "Shizuku is running but Pocket XR is not allowed yet", "The Pocket XR helper isn't allowed yet"),
+    READY("core_shizuku_ready", "Shizuku is ready", "The Pocket XR helper is ready"),
     ;
 
-    val label: String get() = UiText.get(labelKey, labelEnglish)
+    /** Unreleased (built-in helper, stage 2): names the helper while it is the backend ([ShellWording]). */
+    val label: String get() = com.hayeco.flipspaces.core.shell.ShellWording.get(labelKey, labelEnglish, helperEnglish)
 }
 
 /** Ways to start an app on the glasses. */

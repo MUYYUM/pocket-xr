@@ -76,6 +76,13 @@ object VideoFit {
         return b
     }
 
+    /**
+     * Unreleased (Crr66, Galaxy S20 + VITURE Luma XR: YouTube's full player came back a split second after Back or its
+     * own exit button): Fit video lays the app out at a phone's width held sideways ([VIDEO_SMALLEST_DP]), and there
+     * YouTube keeps its player full. Back on a Fit video window says once per window how to leave it: Fit video again.
+     */
+    fun backHint(fitVideo: Boolean, hintedAlready: Boolean): Boolean = fitVideo && !hintedAlready
+
     /** The density that gives [smallestDp] on a [wp] by [hp] display, within [PanelDisplaySize]'s range. */
     fun densityFor(wp: Int, hp: Int, smallestDp: Float): Int =
         (minOf(wp, hp) * 160f / smallestDp.coerceIn(MIN_SMALLEST_DP, MAX_SMALLEST_DP)).roundToInt().coerceIn(PanelDisplaySize.LOWEST_DPI, PanelDisplaySize.HIGHEST_DPI)

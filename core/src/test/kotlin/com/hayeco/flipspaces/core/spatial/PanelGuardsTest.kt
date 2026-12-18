@@ -171,4 +171,18 @@ class PanelGuardsTest {
         assertEquals(PlugInOpener.NONE, PlugIn.opener(mainInFront = false, otherInFront = false, hostService = false, shizukuReady = false))
         assertEquals("8/SPACE", PlugIn.key(8, GlassesSurface.SPACE))
     }
+
+    @Test
+    fun aPressOnNothingGivesTheKeysBackToTheSpace() {
+        // Issue #313: a click on an empty part of the Space, with a window focused, then Ctrl+Alt+L.
+        org.junit.Assert.assertTrue(PanelFocus.spaceTakesKeys(zone = null, launcherOpen = false, appOver = false, spaceDisplayId = 172))
+        org.junit.Assert.assertFalse(PanelFocus.spaceTakesKeys(zone = PanelZone.BODY, launcherOpen = false, appOver = false, spaceDisplayId = 172))
+        org.junit.Assert.assertFalse(PanelFocus.spaceTakesKeys(zone = null, launcherOpen = true, appOver = false, spaceDisplayId = 172))
+        org.junit.Assert.assertFalse(PanelFocus.spaceTakesKeys(zone = null, launcherOpen = false, appOver = true, spaceDisplayId = 172))
+        org.junit.Assert.assertFalse(PanelFocus.spaceTakesKeys(zone = null, launcherOpen = false, appOver = false, spaceDisplayId = -1))
+        // The trackpad's touches then keep the keys with the Space, not the window's display.
+        org.junit.Assert.assertEquals(172, PanelFocus.target(false, 172, 174, spaceKeepsKeys = true))
+        org.junit.Assert.assertEquals(174, PanelFocus.target(false, 172, 174, spaceKeepsKeys = false))
+        org.junit.Assert.assertNull(PanelFocus.target(false, 172, 174, appOver = true, spaceKeepsKeys = true))
+    }
 }

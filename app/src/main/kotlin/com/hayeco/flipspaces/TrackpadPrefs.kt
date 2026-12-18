@@ -151,18 +151,16 @@ class TrackpadPrefs(context: Context) {
 
     fun update(change: (TrackpadSettings) -> TrackpadSettings): TrackpadSettings = change(settings).also { settings = it }
 
-    /** Unreleased: the Menu's Google Play testers card ([com.hayeco.flipspaces.core.PlayTesters]), under its own keys. */
-    var playTesters: com.hayeco.flipspaces.core.PlayTesters.State
-        get() = com.hayeco.flipspaces.core.PlayTesters.State(
-            groupOpened = prefs.getBoolean(KEY_PLAY_TESTERS_GROUP, false),
-            snoozedUntil = prefs.getLong(KEY_PLAY_TESTERS_SNOOZE, 0L),
-            done = prefs.getBoolean(KEY_PLAY_TESTERS_DONE, false),
+    /** Unreleased: the Menu's "Pocket XR is on Google Play" card ([com.hayeco.flipspaces.core.PlayMove]), under its own keys. */
+    var playMove: com.hayeco.flipspaces.core.PlayMove.State
+        get() = com.hayeco.flipspaces.core.PlayMove.State(
+            snoozedUntil = prefs.getLong(KEY_PLAY_MOVE_SNOOZE, 0L),
+            done = prefs.getBoolean(KEY_PLAY_MOVE_DONE, false),
         )
         set(value) {
             prefs.edit()
-                .putBoolean(KEY_PLAY_TESTERS_GROUP, value.groupOpened)
-                .putLong(KEY_PLAY_TESTERS_SNOOZE, value.snoozedUntil)
-                .putBoolean(KEY_PLAY_TESTERS_DONE, value.done)
+                .putLong(KEY_PLAY_MOVE_SNOOZE, value.snoozedUntil)
+                .putBoolean(KEY_PLAY_MOVE_DONE, value.done)
                 .apply()
         }
 
@@ -194,8 +192,8 @@ class TrackpadPrefs(context: Context) {
         private const val KEY_ONE_FINGER_SCROLL = "OneFingerScroll"
 
         /** Unreleased: the Google Play testers card. */
-        private const val KEY_PLAY_TESTERS_GROUP = "PlayTestersGroupOpened"
-        private const val KEY_PLAY_TESTERS_SNOOZE = "PlayTestersSnoozedUntil"
-        private const val KEY_PLAY_TESTERS_DONE = "PlayTestersDone"
+        // Unreleased: new keys, so a phone that answered 1.6.68's testers card ("PlayTesters...") sees the Play card once.
+        private const val KEY_PLAY_MOVE_SNOOZE = "PlayMoveSnoozedUntil"
+        private const val KEY_PLAY_MOVE_DONE = "PlayMoveDone"
     }
 }

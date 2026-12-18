@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">Este teléfono</string>
+    <string name="phone_screen_on_phone">Esta ventana muestra la pantalla de tu teléfono en las gafas. Ábrela desde el Espacio en tus gafas.</string>
+    <string name="phone_screen_no_service">Aún no se puede mostrar la pantalla de tu teléfono: el servicio de paneles no está conectado. Abre primero el Espacio en tus gafas.</string>
+    <string name="phone_screen_refused">Android no ha querido mostrar aquí la pantalla de tu teléfono: %1$s</string>
+</resources>

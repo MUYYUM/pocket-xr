@@ -603,6 +603,41 @@ data class FusionSettings(
      */
     val poolCap: Float = 0.0003f,
     val poolCapLiftS: Float = 0f,
+    /**
+     * 1.6.84 (Mike: use the glasses' temperature table): the gyro bias against temperature from the glasses' factory
+     * calibration ([GyroTempTable]). With it, the change of bias from the table's reference temperature to the IMU's
+     * temperature now (low passed over [tempTauS]) is taken off the raw gyro, so the drift while the glasses warm up
+     * goes. Used only while the reports' temperature is within [TEMP_MARGIN_C] of the table, so a source whose
+     * temperature is not Celsius is left alone.
+     */
+    val gyroTempTable: GyroTempTable? = null,
+    val tempTauS: Float = 2f,
+    /**
+     * 1.6.84 (Mike: stricter about when it learns the bias): with the temperature table in use and the bias measured
+     * at rest this session, the bias about the vertical is no longer learned while worn ([wornYawBias]): the table
+     * covers the warm-up drift that learning was for, and a slow turn of the head can no longer be taken for drift.
+     * Glasses without a table learn as before.
+     */
+    val tempHoldsWornYaw: Boolean = true,
+    /** 1.6.84: the magnetometer's factory calibration ([MagCalibration]); null, the magnetometer is only counted. */
+    val magCalibration: MagCalibration? = null,
+    /** 1.6.84: the magnetometer's slow yaw hold ([MagYaw]), a Developer switch, off by default. */
+    val magYaw: Boolean = false,
+    val magTauS: Float = 30f,
+    val magMaxRate: Float = 0.003f,
+    /** Unreleased (magtest4): 0.05 refused half the readings of Mike's chair-turn capture, whose size varied with the head's angle; 0.15 keeps 82 %. */
+    val magNormTol: Float = 0.15f,
+    /**
+     * Unreleased (magtest2): the dip may stray this far from the reference. 3 deg refused nearly every worn reading on
+     * Mike's Aura even the right way round; magtest4: 12, as the corrected field's dip varied 8 deg (sd) through nods and tilts.
+     */
+    val magDipTolDeg: Float = 12f,
+    /** Unreleased (magtest4): take the factory "mag_bias" away first. Off: the glasses' readings are already free of it. */
+    val magFactoryBias: Boolean = false,
+    /** Unreleased (magtest2): the hold uses the transposed factory turn from the magnetometer's axes ([updateMag]). */
+    val magTranspose: Boolean = true,
+    val magMaxGyro: Float = 0.5f,
+    val magRefS: Float = 3f,
 ) {
     companion object {
         /** 0.5.18's fusion (the yaw pool as a number along up, mixed orientations, 0.03 rest gate, no cap, any orientation), for the tests of 0.5.19. */
@@ -870,8 +905,8 @@ data class HeadPose(
  * 3DoF orientation from gyro and accelerometer: a Mahony complementary filter on a quaternion,
  * with gyro bias learned while the glasses are static (0.5.11: [StaticDetector]) and a recentre
  * that zeroes yaw. Yaw has no
- * absolute reference (the magnetometer is ignored: it is poor indoors), so it drifts slowly;
- * recentre fixes it. Not thread safe: feed it from the reader thread and publish [pose].
+ * absolute reference (the magnetometer is poor indoors; 1.6.84: an optional slow hold, [MagYaw]), so it drifts slowly;
+ * recentre fixes it. 1.6.84: the glasses' temperature table takes the warm-up drift off ([FusionSettings.gyroTempTable]). Not thread safe: feed it from the reader thread and publish [pose].
  */
 class HeadFusion(var settings: FusionSettings = FusionSettings()) {
     private var q = Quat.IDENTITY
@@ -894,12 +929,21 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
 
     val poseYawDriftDegPerMin: Float get() = poseDrift.driftDegPerMin
 
-    /** Feeds one IMU or pre-fused POSE report. Magnetometer reports are ignored. Returns the new pose or null. */
+    /**
+     * Feeds one report. An IMU or pre-fused POSE report turns the pose (and IMU temperature feeds the temperature table);
+     * 1.6.84: a magnetometer report feeds [updateMag]. Returns the new pose, or null for a magnetometer report.
+     */
     fun update(report: ImuReport): HeadPose? {
         if (report.type == ImuReportType.POSE && report.orientation != null) {
             return updatePose(report.orientation, report.gyro, report.timestampNs)
         }
+        if (report.type == ImuReportType.MAGNETOMETER) {
+            updateMag(report.mag, report.timestampNs)
+            return null
+        }
         if (report.type != ImuReportType.IMU) return null
+        noteTemperature(report.temperatureC, report.timestampNs)
+        noteImuMag(report.mag)
         return update(report.gyro, report.accel, report.timestampNs)
     }
 
@@ -923,10 +967,95 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         return pose(timestampNs)
     }
 
+    // ---- 1.6.84: the gyro bias against temperature ([FusionSettings.gyroTempTable]) ----
+
+    /** The IMU temperature of the last report, as it came (deg C on the One family). */
+    var lastTempC: Float = Float.NaN
+        private set
+    private var tempFiltered = Float.NaN
+    private var tempLastNs = Long.MIN_VALUE
+    private var tempDelta = Vec3.ZERO
+    private var tempOutside = 0L
+
+    /** Whether the temperature table corrects the gyro now. */
+    val tempActive: Boolean get() = settings.gyroTempTable != null && !tempFiltered.isNaN()
+
+    private fun noteTemperature(c: Float, ns: Long) {
+        lastTempC = c
+        val t = settings.gyroTempTable
+        if (t == null || !c.isFinite() || c < t.minC - TEMP_MARGIN_C || c > t.maxC + TEMP_MARGIN_C) {
+            if (t != null) tempOutside++
+            tempFiltered = Float.NaN
+            tempDelta = Vec3.ZERO
+            return
+        }
+        val dt = if (tempLastNs == Long.MIN_VALUE) -1f else (ns - tempLastNs) / 1e9f
+        tempLastNs = ns
+        tempFiltered = if (tempFiltered.isNaN() || !(dt > 0f && dt < 1f)) c else tempFiltered + (c - tempFiltered) * (dt / (settings.tempTauS + dt))
+        tempDelta = t.delta(tempFiltered)
+    }
+
+    /** The temperature table's state for the 10 s log line. */
+    fun tempLine(): String {
+        val t = settings.gyroTempTable ?: return String.format(java.util.Locale.ROOT, "head temperature: %.2f C, no gyro temperature table", lastTempC)
+        if (!tempActive) return String.format(java.util.Locale.ROOT, "head temperature: %.2f C, outside the table (%.1f to %.1f C), so not corrected (%d reports)", lastTempC, t.minC, t.maxC, tempOutside)
+        val d = tempDelta
+        return String.format(
+            java.util.Locale.ROOT, "head temperature: %.2f C (smoothed %.2f), gyro corrected by %.5f, %.5f, %.5f rad/s from the table's %.1f C; worn yaw learning %s",
+            lastTempC, tempFiltered, d.x, d.y, d.z, t.referenceC, if (tempHoldsYaw()) "held (bias measured at rest)" else "as before",
+        )
+    }
+
+    /** 1.6.84: whether [FusionSettings.tempHoldsWornYaw] stops the worn yaw learning now. */
+    private fun tempHoldsYaw(): Boolean = settings.tempHoldsWornYaw && tempActive && staticLearned
+
+    // ---- 1.6.84: the magnetometer ([MagYaw]) ----
+
+    private val magYaw = MagYaw()
+
+    /** Magnetometer readings fed to [updateMag]. */
+    var magReports = 0L
+        private set
+    private var imuMagNonZero = 0L
+    private var imuMagLast = Vec3.ZERO
+
+    private fun noteImuMag(m: Vec3) {
+        if (m.x != 0f || m.y != 0f || m.z != 0f) {
+            imuMagNonZero++
+            imuMagLast = m
+        }
+    }
+
+    /** One raw magnetometer reading (sensor axes) at [timestampNs]: counted, its dip measured, and with [FusionSettings.magYaw] it holds yaw. */
+    fun updateMag(raw: Vec3, timestampNs: Long) {
+        magReports++
+        val cal = settings.magCalibration ?: return
+        if (!(raw.x.isFinite() && raw.y.isFinite() && raw.z.isFinite()) || !initialised) return
+        // Unreleased (magtest4, Mike's chair-turn capture 13 December 2026): the glasses send the field already free of
+        // its fixed offset (about 29 in size, likely microtesla); the factory "mag_bias" (550, 657, -298 on his Aura) is
+        // in other units, and taking it away left a vector fixed to the head. Without it, and with the transposed turn,
+        // the room heading held to 6.9 deg over 793 deg of turning ([FusionSettings.magFactoryBias]).
+        val withBias = settings.magFactoryBias
+        val head = settings.axes.apply(cal.apply(raw, withBias = withBias))
+        val headT = settings.axes.apply(cal.apply(raw, transpose = true, withBias = withBias))
+        if (startAligned) magYaw.diagnose(q, head, headT, lastOmega, settings.magMaxGyro)
+        if (!settings.magYaw || !startAligned || settings.legacyBias) return
+        // Unreleased (magtest2, Mike's Aura 13 December 2026): the hold takes the transposed turn. Over a 3 minute
+        // worn run its dip spread stayed the smaller of the two the whole time (5.0 deg against 8.5), which is the
+        // sign of the right way ([MagYaw]); the other way's dip check refused 94 % of readings.
+        val turn = magYaw.step(q, if (settings.magTranspose) headT else head, lastOmega, timestampNs, settings) ?: return
+        q = (turn * q).normalized()
+    }
+
+    /** The magnetometer's state for the 10 s log line. */
+    fun magLine(): String = magYaw.line(magReports, settings.magCalibration != null, settings.magYaw) +
+        String.format(java.util.Locale.ROOT, "; IMU reports' own field non-zero in %d (last %.1f, %.1f, %.1f)", imuMagNonZero, imuMagLast.x, imuMagLast.y, imuMagLast.z)
     fun update(rawGyro: Vec3, rawAccel: Vec3, timestampNs: Long): HeadPose {
         lastRawAccel = rawAccel
         samples++
-        val gyro = settings.axes.apply(settings.gyroMatrix?.let { applyMatrix(it, rawGyro) } ?: rawGyro)
+        // 1.6.84: the table's change of bias with temperature off first, in the gyro's own axes as the table is.
+        val tempGyro = if (tempActive) rawGyro - tempDelta else rawGyro
+        val gyro = settings.axes.apply(settings.gyroMatrix?.let { applyMatrix(it, tempGyro) } ?: tempGyro)
         val accel = settings.axes.apply(rawAccel)
 
         if (!initialised) {
@@ -940,7 +1069,14 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         val dtRaw = (timestampNs - lastNs) / 1e9f
         lastNs = timestampNs
         // Device timestamps can jump on reconnect; ignore steps that are not plausible.
-        if (dtRaw <= 0f || dtRaw > 0.1f) return pose(timestampNs)
+        if (dtRaw <= 0f || dtRaw > 0.1f) {
+            // XREAL Eye (MrPopkorn's One, 1 December 2026): the camera-on set took the glasses off USB for 13 s, the
+            // head moved meanwhile, and the view came back tilted 54 degrees off gravity until head tracking restarted
+            // 3.5 minutes later. A real gap (or the clock going back) re-arms the start gate, so roll and pitch are
+            // aligned from gravity again as at a start; yaw is kept.
+            if (dtRaw < 0f || dtRaw > REARM_GAP_S) rearmStartGate(dtRaw)
+            return pose(timestampNs)
+        }
         val dt = dtRaw
 
         if (settings.legacyBias) {
@@ -965,7 +1101,7 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
                 fallbackSpread = w.accelSpread
             }
             val fb = fallbackWorld
-            if (!startGate.passed && settings.startStrict && fb != null && runS >= settings.startFallbackS) {
+            if (!startGate.passed && settings.startStrict && fb != null && runS - gateFromS >= settings.startFallbackS) {
                 val mean = q.conjugate().rotate(fb)
                 startGate.passFallback(mean, fallbackScore, fallbackSpread)
                 restGravity = GravityAxes.Rest(settings.axes.unapply(mean), "start", tableStill = fallbackScore < settings.staticPeakToPeak)
@@ -1007,6 +1143,33 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         settledS = 0f
         // 0.5.14: the gate's mean is gravity's size from now on (0.5.13: the first raw sample).
         if (settings.gravityRefFromGate) gravityNorm = mean.length
+    }
+
+    /** When the start gate was (re-)armed, in [runS]: its fallback waits [FusionSettings.startFallbackS] from here. */
+    private var gateFromS = 0f
+
+    /** The gap (s, negative when the clock went back) that last re-armed the start gate, or null; for the log. */
+    var lastGapS: Float? = null
+        private set
+
+    /** How often a gap in the sensor stream re-armed the start gate. */
+    var gapRearms = 0
+        private set
+
+    /**
+     * A gap in the sensor stream (a reconnect): the start gate runs again, as at a start, so the next still window
+     * (or the stillest one after [FusionSettings.startFallbackS]) aligns roll and pitch; yaw is kept. Only once the
+     * gate had passed, and only with the gate in use.
+     */
+    private fun rearmStartGate(gapS: Float) {
+        if (!settings.startGate || settings.legacyBias || !startGate.passed) return
+        startGate.reset()
+        fallbackWorld = null
+        fallbackScore = Float.MAX_VALUE
+        fallbackSpread = 0f
+        gateFromS = runS
+        lastGapS = gapS
+        gapRearms++
     }
 
     /** 0.5.15: the stillest start window within the fallback limits, in the room's axes. */
@@ -1186,7 +1349,7 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
             fullForS = 0f
             slideKp(0f, dt)
             // 1.6.33: no window to align from yet, so a gentle pull keeps the view near level meanwhile ([FusionSettings.preGateKp]).
-            if (s.preGateKp > 0f && runS >= s.startFallbackS) {
+            if (s.preGateKp > 0f && runS - gateFromS >= s.startFallbackS) {
                 val off = abs(gn - StartGate.GRAVITY) / StartGate.GRAVITY
                 val change = HeadMath.distance(shortW, gw) / StartGate.GRAVITY
                 if (off <= s.gravityWide && change <= s.gravityWide) {
@@ -1351,7 +1514,8 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         if (!s.wornYawBias) return
         // 0.5.15: a "static" verdict that learned nothing (its halves disagreed: a worn head's sway)
         // no longer stops the still windows; one that learned stops them for a while ([staticFresh]).
-        if ((detector.static && !s.wornYawStillOnly) || settlingNow() || staticFresh() || (s.gravityAfterGate && !startAligned)) {
+        // 1.6.84: and the temperature table with a bias measured at rest holds it ([FusionSettings.tempHoldsWornYaw]).
+        if ((detector.static && !s.wornYawStillOnly) || settlingNow() || staticFresh() || (s.gravityAfterGate && !startAligned) || tempHoldsYaw()) {
             wornSum = Vec3.ZERO
             wornUp = Vec3.ZERO
             wornS = 0f
@@ -2020,7 +2184,8 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
             java.util.Locale.ROOT,
             "start gate: passed at sample %d after %d windows%s; roll and pitch aligned from its mean (size %.3f m/s2, the gravity reference from now on; gyro peak to peak %.4f rad/s, accel spread %.2f %% of g)",
             startGate.passedAtSample, startGate.windowsTried,
-            if (startGate.passedByFallback) " by the fallback (no still window in %.0f s; the stillest one)".format(java.util.Locale.ROOT, settings.startFallbackS) else "",
+            (if (startGate.passedByFallback) " by the fallback (no still window in %.0f s; the stillest one)".format(java.util.Locale.ROOT, settings.startFallbackS) else "") +
+                (lastGapS?.let { gap -> if (gap < 0f) ", again after the sensor clock went back (a reconnect)" else ", again after a %.1f s gap in the sensor stream (a reconnect)".format(java.util.Locale.ROOT, gap) } ?: ""),
             startGate.passedMean.length, startGate.passedGyroPeakToPeak, startGate.passedAccelSpread * 100,
         )
     } else {
@@ -2132,6 +2297,8 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
      * ([FusionSettings.recentreFollowsTilt]). The gravity check's rest is in the sensor's axes, apart from this. Returns the log line.
      */
     fun recentre(): String {
+        // 1.6.84: the magnetometer's hold starts over from where the head is now ([MagYaw]).
+        magYaw.reset()
         val before = displayQ().yawPitchRoll()
         val gw = lastGravityWorld
         val steady = startAligned && accelMean.full && gw != null && lastGravityOff <= settings.gravityFull &&
@@ -2321,6 +2488,10 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
         q = Quat.IDENTITY
         integral = Vec3.ZERO
         bias = Vec3.ZERO
+        magYaw.reset()
+        tempFiltered = Float.NaN
+        tempLastNs = Long.MIN_VALUE
+        tempDelta = Vec3.ZERO
         appliedBias = Vec3.ZERO
         kpApplied = 0f
         rateMean = Vec3.ZERO
@@ -2409,6 +2580,12 @@ class HeadFusion(var settings: FusionSettings = FusionSettings()) {
     private companion object {
         /** 1.2.13: past this pitch a recentre takes its heading from the head's right side, not its forward. */
         const val NEAR_VERTICAL_DEG = 80f
+
+        /** A gap in the sensor stream at least this long (s) re-arms the start gate (a reconnect, not a late read). */
+        const val REARM_GAP_S = 0.5f
+
+        /** 1.6.84: how far outside the temperature table a report's temperature may be and still be corrected, deg C. */
+        const val TEMP_MARGIN_C = 15f
     }
 }
 

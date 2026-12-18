@@ -6,6 +6,7 @@ object UvcRequest {
     const val GET_CUR = 0x81
     const val GET_MIN = 0x82
     const val GET_MAX = 0x83
+    const val GET_RES = 0x84
     const val GET_DEF = 0x87
 
     /** bmRequestType: class request to an interface, host to device and device to host. */
@@ -14,6 +15,15 @@ object UvcRequest {
 
     const val VS_PROBE_CONTROL = 0x01
     const val VS_COMMIT_CONTROL = 0x02
+
+    /** Camera terminal and processing unit control selectors (UVC 1.5, A.9.4 and A.9.5). */
+    const val CT_AE_MODE_CONTROL = 0x02
+    const val CT_EXPOSURE_TIME_ABSOLUTE_CONTROL = 0x04
+    const val PU_BACKLIGHT_COMPENSATION_CONTROL = 0x01
+    const val PU_BRIGHTNESS_CONTROL = 0x02
+
+    /** wIndex for a unit's control: the unit id in the high byte, the video control interface in the low. */
+    fun unitIndex(unitId: Int, controlInterface: Int): Int = (unitId shl 8) or (controlInterface and 0xFF)
 
     /** wValue for a control selector. */
     fun value(selector: Int): Int = selector shl 8

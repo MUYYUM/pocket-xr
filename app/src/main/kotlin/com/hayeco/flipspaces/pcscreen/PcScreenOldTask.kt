@@ -17,9 +17,12 @@ object PcScreenOldTask {
     private const val TAG = "PcScreen"
     private const val WAIT_MS = 1500L
 
-    /** Removes this app's tasks whose activity is [activityName] (a PC screen's) and waits until they are gone. */
+    /**
+     * Removes this app's tasks whose activity is [activityName] (a PC screen's, or the "This phone" window's, which is
+     * singleTask the same way) and waits until they are gone.
+     */
     fun clear(context: Context, activityName: String): Int {
-        if (PcScreenSlots.slotOf(activityName) < 0) return 0
+        if (PcScreenSlots.slotOf(activityName) < 0 && !com.hayeco.flipspaces.phonescreen.PhoneScreenWindow.isWindow(activityName)) return 0
         val am = context.getSystemService(ActivityManager::class.java) ?: return 0
         fun mine() = runCatching { am.appTasks }.getOrDefault(emptyList()).filter { t ->
             runCatching { val i = t.taskInfo; i?.baseActivity?.className == activityName || i?.topActivity?.className == activityName }.getOrDefault(false)

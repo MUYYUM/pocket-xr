@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="tour_helper">Helper di Pocket XR</string>
+    <string name="tour_helper_what">Pocket XR avvia un proprio helper per dare a ogni app la sua finestra fluttuante. Configuralo qui una volta. Nient\'altro da installare.</string>
+    <string name="tour_helper_not_paired">Non ancora configurato</string>
+    <string name="tour_helper_stopped">Accoppiato, non in esecuzione</string>
+    <string name="tour_helper_starting">Avvio…</string>
+    <string name="tour_helper_running">In esecuzione</string>
+    <string name="tour_helper_use_shizuku">Usi già Shizuku?</string>
+    <string name="tour_helper_use_own">Usa invece l\'helper di Pocket XR</string>
+    <string name="tour_helper_done_remaining">Configura l\'helper di Pocket XR, per le finestre fluttuanti.</string>
+</resources>

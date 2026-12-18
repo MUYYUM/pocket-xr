@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.75 (a YouTube viewer could not find how to start the Space; Mike: wallpapers far easier to find): the
+     trackpad's Open the Space prompt and tile, and Wallpaper on the Menu and at the top of Pocket XR Settings. -->
+<resources>
+    <string name="find_space_ready">グラスが接続されています。</string>
+    <string name="find_plug_in">グラスを接続してスペースを始めましょう。</string>
+    <string name="find_open_space_description">グラスでスペースを開く</string>
+    <string name="find_wallpaper_description">壁紙：ウィンドウの背景を選ぶ</string>
+    <string name="find_wallpaper_detail">夜空、夕暮れ、オーロラ、スタジオ、または自分の画像をウィンドウの背景に</string>
+    <string name="find_wallpaper_intro">スペースでウィンドウの後ろに見えるものを選びます。</string>
+    <string name="find_own_picture">自分の画像</string>
+    <string name="find_own_panorama">自分の360°パノラマ</string>
+    <string name="find_choose_photo">タップして写真を選ぶ</string>
+</resources>

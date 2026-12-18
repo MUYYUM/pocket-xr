@@ -117,13 +117,17 @@ class FoldHandover(private val settleMs: Long = SETTLE_MS) {
     private var pending: PostureReading? = null
     private var pendingSince = 0L
 
-    fun spaceStarted(r: PostureReading, pad: TrackpadPlace?, nowMs: Long): Handover {
+    /**
+     * [phoneDisplayIds]: every one of the phone's own screens ([PhoneScreenFilter]), on or off, and the glasses; null where the caller
+     * does not know them (then any display counts, as before 1.6.81).
+     */
+    fun spaceStarted(r: PostureReading, pad: TrackpadPlace?, nowMs: Long, phoneDisplayIds: Set<Int>? = null): Handover {
         sessionActive = true
         wanted = pad != null
         settled = r
         pending = null
         pendingSince = nowMs
-        return decide(r, pad, "the Space started")
+        return decide(r, pad, "the Space started", phoneDisplayIds)
     }
 
     fun spaceEnded() {
@@ -154,21 +158,27 @@ class FoldHandover(private val settleMs: Long = SETTLE_MS) {
     }
 
     /** The step for a posture that has now held [settleMs], once; null meanwhile. */
-    fun step(pad: TrackpadPlace?, nowMs: Long): Handover? {
+    fun step(pad: TrackpadPlace?, nowMs: Long, phoneDisplayIds: Set<Int>? = null): Handover? {
         val p = pending ?: return null
         if (nowMs - pendingSince < settleMs) return null
         pending = null
         settled = p
-        return decide(p, pad, if (p.posture == Posture.FOLDED) "folded" else if (p.posture == Posture.OPEN) "unfolded" else "screens off")
+        return decide(p, pad, if (p.posture == Posture.FOLDED) "folded" else if (p.posture == Posture.OPEN) "unfolded" else "screens off", phoneDisplayIds)
     }
 
-    private fun decide(r: PostureReading, pad: TrackpadPlace?, why: String): Handover {
+    private fun decide(r: PostureReading, pad: TrackpadPlace?, why: String, phoneDisplayIds: Set<Int>? = null): Handover {
         if (!sessionActive) return Handover.Keep("$why: no Space session")
         val inUse = r.inUseDisplayId
         if (r.posture == Posture.UNKNOWN || inUse == null) return Handover.Keep("$why: every phone screen is off; the Space and the trackpad stay as they are")
         val cover = r.posture == Posture.FOLDED
         if (cover) wanted = true
         if (!wanted) return Handover.Keep("$why: the trackpad was not open, so it is not opened on the main screen")
+        // 1.6.81 (a tester on a VITURE neckband, issue #273): opened from SpaceWalker the trackpad sits on the launcher's
+        // own virtual display (3, 7, 11 ...). Moving it to display 0 emptied that window and the neckband stopped Pocket
+        // XR within a second, every time. A trackpad on a display that is none of the phone's screens stays there.
+        if (pad != null && phoneDisplayIds != null && pad.displayId != inUse && pad.displayId !in phoneDisplayIds) {
+            return Handover.Keep("$why: the trackpad stays on display ${pad.displayId}, a window of another app's (not one of the phone's screens)")
+        }
         return when {
             pad == null -> Handover.Show(inUse, cover, null, "$why: the trackpad opens on the ${if (cover) "cover" else "main"} screen (display $inUse)")
             pad.displayId == inUse && pad.inFront -> Handover.Relayout(cover, "$why: the trackpad stays on display $inUse with the ${if (cover) "cover" else "main"} layout")

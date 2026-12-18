@@ -5,6 +5,7 @@
     <string name="pointer_service_description">Permite controlar seus óculos XR com as mãos ou com a tela do celular no Pocket XR. Ele desenha um cursor nos óculos, lê onde estão as janelas dos apps na tela dos óculos (posição, tamanho e título da janela) e os rótulos dos botões nas barras de título das janelas do DeX ali, e faz toques e arrastes ali para você clicar, mover e redimensionar janelas. Ele não faz nada na tela do próprio celular, não lê o que você digita nem o que há dentro das janelas dos apps e não envia nada para fora do celular.</string>
     <string name="addon_link_permission_label">Link do complemento do Pocket XR</string>
     <string name="addon_setup_intro">Dois serviços opcionais para o Pocket XR. Cada um fica desligado até você concordar abaixo e ativá-lo nas configurações do Android.</string>
+    <string name="addon_back">Voltar</string>
     <string name="addon_setup_it_reads">Ele lê:</string>
     <string name="addon_setup_on">Ligado. Você pode desativar nas configurações do Android quando quiser.</string>
     <string name="addon_setup_open_settings">Abrir configurações</string>

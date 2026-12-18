@@ -8,9 +8,12 @@
     <string name="wallpaper_dusk">Dusk</string>
     <string name="wallpaper_aurora">Aurora</string>
     <string name="wallpaper_studio">Studio</string>
+    <string name="wallpaper_ringed_planet">Ringed planet</string>
     <string name="wallpaper_picture">Your picture</string>
     <string name="wallpaper_brightness">Brightness: %1$d %%</string>
     <string name="wallpaper_picture_width">Picture width: %1$d°</string>
+    <!-- Turns the wallpaper around you, from -180 to 180 degrees; Crr66 wanted a panorama's cinema screen in front -->
+    <string name="wallpaper_turn">Turn: %1$d°</string>
     <string name="wallpaper_picture_help">A 360° panorama (twice as wide as it is tall) goes all around you. Any other picture is a big screen ahead, lit by its own colours.</string>
     <string name="wallpaper_choose">Choose a picture</string>
     <string name="wallpaper_change">Choose another picture</string>
@@ -18,4 +21,9 @@
     <string name="wallpaper_saved_panorama">Panorama ready: %1$d × %2$d, all around you</string>
     <string name="wallpaper_not_saved">That picture could not be opened</string>
     <string name="wallpaper_chosen">%1$s, chosen</string>
+    <!-- Unreleased: the lenses' dimming film darkened behind a wallpaper (XREAL Aura and others with one) -->
+    <string name="wallpaper_darken">Darken the lenses</string>
+    <string name="wallpaper_darken_help">On glasses that can, the lenses go dark so the scene covers the room. Off, you see the room through it.</string>
+    <string name="wallpaper_motion">Motion</string>
+    <string name="wallpaper_motion_help">The aurora, stars, clouds and dust move slowly. Off, the scene holds still.</string>
 </resources>

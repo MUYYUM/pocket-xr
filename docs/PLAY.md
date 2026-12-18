@@ -91,7 +91,8 @@ Pocket XR release (merged manifest of the bundle):
 | SYSTEM_ALERT_WINDOW | Not in release |
 | REQUEST_INSTALL_PACKAGES | Not declared |
 | Shizuku `moe.shizuku.manager.permission.API_V23` | Declared by the Shizuku library. Not a Play restricted permission and needs no form; Shizuku is a separate app the user installs and starts. Reviewers may ask: Pocket XR uses it to create a virtual display per app window, start apps there, and run the Control Center's Wi-Fi and Bluetooth switches |
-| `INTERACT_ACROSS_USERS_FULL` | Not requested. Used only as the guarding permission on SpaceActivity and the Shizuku provider, so only the shell and the system can start them |
+| `INTERACT_ACROSS_USERS_FULL` | Not requested. Used only as the guarding permission on SpaceActivity, the Shizuku provider and the built-in helper's provider, so only the shell and the system can reach them |
+| Built-in shell helper (unreleased, stage 2) | No new permission. Reviewer note: Pocket XR starts its own shell helper after the user pairs it in Wireless debugging (Developer options), the same way Shizuku is started; it runs as the shell user, does what Shizuku did for Pocket XR (a virtual display per app window, starting apps there, the Control Center's switches), and stops when the phone restarts. Shizuku stays an option for people who already use it |
 | RECORD_AUDIO | Declared, never used to record (see LISTING.md). No Play form; covered by the privacy policy |
 | Foreground service types | `camera` (HandTrackingService) and `connectedDevice` (GlassesReadyService): each needs the foreground service declaration below |
 | Accessibility, notification listener | 1.6.3: the Play build declares the add-on's `PointerAccess` and `NotesListener` itself (from `addon-play`), with `SetupActivity` and an unexported `LinkService`. The GitHub build declares neither (they are the add-on's) |

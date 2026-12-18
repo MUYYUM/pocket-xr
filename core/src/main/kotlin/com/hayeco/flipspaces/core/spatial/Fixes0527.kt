@@ -253,6 +253,9 @@ object FullViewHint {
     fun hint(sbs: Boolean, screen: GlassesScreen, confirmed: Boolean): String? = when {
         !sbs -> TWO_D
         screen.sizeFactor < GlassesScreen.FULL - 1e-3f -> UiText.format("spatial_full_view_size", "Glasses screen %1\$.0f %%: set Display size 100 %% on them", screen.sizeFactor * 100)
+        // 1.6.59 (MrPopkorn, eyetest8: "like in a cinema, a big flat screen far away"): Pocket XR's own size was 130 %, set on
+        // the phone, so everything was drawn for a bigger view than the glasses showed. Over 100 % is said too.
+        screen.sizeFactor > GlassesScreen.FULL + 1e-3f -> UiText.format("spatial_screen_over_full", "Pocket XR draws for %1\$.0f %%: Settings, Spatial windows", screen.sizeFactor * 100)
         !confirmed -> UiText.get("spatial_full_view_unconfirmed", "For the full view: Display size 100 % on the glasses")
         else -> null
     }

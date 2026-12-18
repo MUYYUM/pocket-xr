@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="tour_helper">Auxiliar do Pocket XR</string>
+    <string name="tour_helper_what">O Pocket XR inicia o próprio auxiliar para dar a cada app sua própria janela flutuante. Configure-o aqui uma vez. Não há mais nada para instalar.</string>
+    <string name="tour_helper_not_paired">Ainda não configurado</string>
+    <string name="tour_helper_stopped">Pareado, não está em execução</string>
+    <string name="tour_helper_starting">Iniciando…</string>
+    <string name="tour_helper_running">Em execução</string>
+    <string name="tour_helper_use_shizuku">Já usa o Shizuku?</string>
+    <string name="tour_helper_use_own">Usar o auxiliar próprio do Pocket XR em vez disso</string>
+    <string name="tour_helper_done_remaining">Configure o auxiliar do Pocket XR para as janelas flutuantes.</string>
+</resources>

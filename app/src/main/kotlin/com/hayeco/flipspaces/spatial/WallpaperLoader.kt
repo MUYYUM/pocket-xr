@@ -9,15 +9,12 @@ import android.os.SystemClock
 import com.hayeco.flipspaces.Log
 import com.hayeco.flipspaces.core.spatial.Wallpaper
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.ShortBuffer
 import java.util.concurrent.Executors
 
 /**
- * 1.6.37: makes the wallpaper ([Wallpaper]) off the render thread, for [WallpaperGl] to upload. A scene of Pocket XR's own
- * is painted once on all but one of the phone's cores and kept in the app's cache (painted again only when its look
- * changes, [Wallpaper.Painter.VERSION]); your picture is the copy [savePicture] made when you chose it.
+ * 1.6.37: makes the wallpaper ([Wallpaper]) off the render thread, for [WallpaperGl] to upload. Unreleased: a scene of
+ * Pocket XR's own is its shader's source, read from the app's assets ([Wallpaper.Live]); the GPU draws it. Your picture
+ * is the copy [savePicture] made when you chose it.
  */
 object WallpaperLoader {
     private const val TAG = "FlipSpaces/Space"
@@ -26,7 +23,11 @@ object WallpaperLoader {
     sealed class Loaded(val line: String, val gain: Float) {
         class None(line: String) : Loaded(line, 0f)
 
-        class Painted(val scene: Wallpaper.Scene, val width: Int, val height: Int, val pixels: ShortBuffer, val stars: FloatArray, line: String, gain: Float) : Loaded(line, gain)
+        /**
+         * A scene of Pocket XR's own: the fragment shaders of its three passes (each complete, from #version on) and the
+         * two vertex shaders. [motion] as set ([Wallpaper.Settings.motion]).
+         */
+        class Painted(val scene: Wallpaper.Scene, val sources: Sources, val motion: Boolean, line: String, gain: Float) : Loaded(line, gain)
 
         class Picture(val bitmap: Bitmap, val panorama: Boolean, val frame: Wallpaper.Frame, val ambient: FloatArray, line: String, gain: Float) : Loaded(line, gain)
     }
@@ -38,8 +39,11 @@ object WallpaperLoader {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "PocketXR-wallpaper").also { it.priority = Thread.MIN_PRIORITY + 1 } }
     @Volatile private var wanted: Wallpaper.Settings? = null
 
-    /** The painted scenes kept in memory while used, so the brightness can change without painting again. */
-    private var painted: Loaded.Painted? = null
+    /** A scene's shader sources: the same text the PC preview tool (tools/wallpaper-preview) puts together. */
+    class Sources(val liveVertex: String, val bakeVertex: String, val live: String, val bakeSky: String, val bakeRidges: String)
+
+    /** The last scene's sources, kept so the brightness or Motion can change without reading them again. */
+    private var sources: Pair<Wallpaper.Scene, Sources>? = null
     private var picture: Pair<Long, Bitmap>? = null
 
     /** Makes [settings]' wallpaper, unless it is what is shown already; the newest request wins. */
@@ -59,54 +63,33 @@ object WallpaperLoader {
         }
     }
 
+    /** The 2048 x 1024 pictures 1.6.37 to 1.6.84 painted into the cache, deleted once (up to 16 MB). */
+    private var oldCacheCleared = false
+
     private fun make(context: Context, s: Wallpaper.Settings): Loaded {
+        if (!oldCacheCleared) {
+            oldCacheCleared = true
+            runCatching { File(context.cacheDir, "wallpaper").listFiles()?.filter { it.name.endsWith(".rgba16f") }?.forEach { it.delete() } }
+        }
         val gain = Wallpaper.brightness(s.brightness) / 100f
         return when {
             s.scene == Wallpaper.Scene.NONE -> Loaded.None(Wallpaper.line(s))
             s.scene == Wallpaper.Scene.PICTURE -> pictureOf(context, s, gain)
             else -> {
-                val p = painted?.takeIf { it.scene == s.scene } ?: paint(context, s.scene)
-                painted = p
-                Loaded.Painted(p.scene, p.width, p.height, p.pixels, p.stars, Wallpaper.line(s) + "; ${p.line}", gain)
+                val start = SystemClock.uptimeMillis()
+                val src = sources?.takeIf { it.first == s.scene }?.second ?: sourcesOf(context, s.scene)
+                sources = s.scene to src
+                Loaded.Painted(s.scene, src, s.motion, Wallpaper.line(s) + "; its shader read in ${SystemClock.uptimeMillis() - start} ms", gain)
             }
         }
     }
 
-    /** The scene's half float picture, from the cache when it was painted before at this [Wallpaper.Painter.VERSION]. */
-    private fun paint(context: Context, scene: Wallpaper.Scene): Loaded.Painted {
-        val w = Wallpaper.Painter.WIDTH
-        val h = Wallpaper.Painter.HEIGHT
-        val bytes = w * h * 4 * 2
-        val file = File(File(context.cacheDir, "wallpaper"), "${scene.key}-v${Wallpaper.Painter.VERSION}.rgba16f")
-        val start = SystemClock.uptimeMillis()
-        val buf = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
-        val how: String
-        if (file.length() == bytes.toLong()) {
-            file.inputStream().channel.use { ch -> while (buf.hasRemaining() && ch.read(buf) >= 0) Unit }
-            buf.flip()
-            how = "from the cache"
-        } else {
-            val shorts = ShortArray(w * h * 4)
-            val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 6)
-            val pool = Executors.newFixedThreadPool(threads)
-            val band = (h + threads - 1) / threads
-            (0 until threads).map { t ->
-                pool.submit { Wallpaper.Painter.rgba16f(scene, w, h, t * band until minOf(h, (t + 1) * band), shorts) }
-            }.forEach { it.get() }
-            pool.shutdown()
-            buf.asShortBuffer().put(shorts)
-            buf.position(0)
-            runCatching {
-                file.parentFile?.mkdirs()
-                // Only one scene is kept: the others are painted again if chosen.
-                file.parentFile?.listFiles()?.filter { it.name.endsWith(".rgba16f") }?.forEach { it.delete() }
-                file.outputStream().channel.use { ch -> ch.write(buf.duplicate()) }
-            }
-            how = "painted on $threads threads"
-        }
-        val stars = Wallpaper.Painter.stars(scene).points
-        val ms = SystemClock.uptimeMillis() - start
-        return Loaded.Painted(scene, w, h, buf.asShortBuffer(), stars, "${w}x$h half float, ${stars.size / 4} stars, $how in $ms ms", 1f)
+    /** [scene]'s three fragment shaders: common.glsl, the scene's own file, and each pass's main, after #version. */
+    fun sourcesOf(context: Context, scene: Wallpaper.Scene): Sources {
+        fun read(name: String) = context.assets.open("wallpaper/$name").bufferedReader().use { it.readText() }
+        val body = read("common.glsl") + "\n" + read("${scene.shader}.glsl") + "\n"
+        fun program(main: String) = "#version 300 es\n" + body + read(main)
+        return Sources(read("live.vert"), read("bake.vert"), program("main_live.glsl"), program("main_bake_sky.glsl"), program("main_bake_ridges.glsl"))
     }
 
     private fun pictureOf(context: Context, s: Wallpaper.Settings, gain: Float): Loaded {
@@ -137,7 +120,7 @@ object WallpaperLoader {
         if (small !== bmp) small.recycle()
         val k = AMBIENT / 256f
         // Never black: the room would show through around the picture.
-        val floor = Wallpaper.Painter.FLOOR
+        val floor = Wallpaper.Live.FLOOR
         return floatArrayOf(maxOf(r * k, floor), maxOf(g * k, floor), maxOf(b * k, floor))
     }
 
@@ -145,6 +128,21 @@ object WallpaperLoader {
     private const val AMBIENT = 0.3f
 
     fun pictureFile(context: Context): File = File(File(context.filesDir, "wallpaper"), "picture.jpg")
+
+    /**
+     * The saved picture, small (about 512 pixels wide), for its tile on the phone, and whether it is a panorama; null
+     * while none is saved. Off the main thread. 1.6.75: moved here from Spatial windows for the Wallpaper screen.
+     */
+    fun pictureThumb(context: Context): Pair<Bitmap, Boolean>? {
+        val f = pictureFile(context)
+        if (!f.exists()) return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.path, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 512) sample *= 2
+        val bmp = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        return bmp to Wallpaper.isPanorama(bounds.outWidth, bounds.outHeight)
+    }
 
     /**
      * Copies the picture at [uri] (the photo picker's) into the app's own files, at most [MAX_SIDE] pixels on its longer
@@ -174,6 +172,12 @@ object WallpaperLoader {
         return size
     }
 
-    /** Your picture's longest side, pixels: a panorama of 4096 by 2048 is 11 pixels a degree, a screen ahead about 37. */
-    const val MAX_SIDE = 4096
+    /**
+     * Your picture's longest side, pixels. Unreleased (Crr66, test 12: "I supplied an 8K panorama but you take over only
+     * 4K"): 8192, was 4096. A panorama of 8192 by 4096 is 23 pixels a degree (4096 wide was 11; the glasses show about 43
+     * at 1920 across 44 degrees). Its texture is 128 MB instead of 32, plus a third for mipmaps; a phone whose largest
+     * texture is smaller still gets it scaled to that ([WallpaperGl]). A picture saved before is not made bigger: choose it
+     * again.
+     */
+    const val MAX_SIDE = 8192
 }

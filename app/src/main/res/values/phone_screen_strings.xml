@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This phone's own screen as a window of the Space (phonescreen.PhoneScreenActivity). -->
+<resources>
+    <string name="phone_screen_tile">This phone</string>
+    <string name="phone_screen_on_phone">This window shows your phone\'s screen in your glasses. Open it from the Space on your glasses.</string>
+    <string name="phone_screen_no_service">Your phone\'s screen can\'t be shown yet: the panel service is not connected. Open the Space on your glasses first.</string>
+    <string name="phone_screen_refused">Android would not show your phone\'s screen here: %1$s</string>
+</resources>

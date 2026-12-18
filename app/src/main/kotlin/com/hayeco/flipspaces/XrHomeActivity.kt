@@ -79,6 +79,9 @@ class XrHomeActivity : ComponentActivity() {
                 var slots by remember { mutableStateOf(readSlots()) }
                 // Back from a PC screen (paired there, or forgotten): read again.
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { slots = readSlots() }
+                // Back from the wake relay's screen: read whether it is on again.
+                var relayOn by remember { mutableStateOf(com.hayeco.flipspaces.pcscreen.WakeRelayService.isOn(this)) }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { relayOn = com.hayeco.flipspaces.pcscreen.WakeRelayService.isOn(this) }
                 // Mike, 29 Nov 2026 (the puck): the computers found nearby, here on the home, each one tap away.
                 var found by remember { mutableStateOf(emptyList<Pair<String, List<PcScreenFinder.Host>>>()) }
                 val finder = remember { PcScreenFinder(this) { found = PcScreenPick.byPc(it) } }
@@ -94,6 +97,8 @@ class XrHomeActivity : ComponentActivity() {
                     onComputer = { tapComputer(it, slots) },
                     onOpen = { openPcScreen(it) },
                     onOpenAll = { XrHost.openAll(slots).forEach { openPcScreen(it) } },
+                    relayOn = relayOn,
+                    onWakeRelay = { startActivity(Intent(this, com.hayeco.flipspaces.pcscreen.WakeRelayActivity::class.java)) },
                     onPcVr = { openPcVr() },
                     onGetMac = { openUrl(com.hayeco.flipspaces.core.XrTour.Computer.MAC.url) },
                     onGetWindows = { openUrl(com.hayeco.flipspaces.core.XrTour.Computer.WINDOWS.url) },
@@ -172,7 +177,7 @@ class XrHomeActivity : ComponentActivity() {
         Log.i(TAG, "XR home: opens PC screen ${slot + 1}")
         try {
             val i = Intent().setClassName(packageName, PcScreenSlots.activity(slot)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (choose != null) i.putExtra(PcScreenSlots.EXTRA_CHOOSE, choose)
+            if (choose != null) com.hayeco.flipspaces.pcscreen.PcScreenChooseKey.put(this, i, choose)
             startActivity(i)
         } catch (e: RuntimeException) {
             Log.w(TAG, "XR home: PC screen ${slot + 1} did not open: ${e.message}")
@@ -243,6 +248,8 @@ private fun XrHomeScreen(
     onComputer: (Computer) -> Unit,
     onOpen: (Int) -> Unit,
     onOpenAll: () -> Unit,
+    relayOn: Boolean,
+    onWakeRelay: () -> Unit,
     onPcVr: () -> Unit,
     onGetMac: () -> Unit,
     onGetWindows: () -> Unit,
@@ -321,6 +328,19 @@ private fun XrHomeScreen(
                         if (i > 0) HorizontalDivider(color = Color(Look.RIM), modifier = Modifier.padding(horizontal = 16.dp))
                         SlotRow(i, slot) { onOpen(i) }
                     }
+                }
+            }
+            // Unreleased (Mike, 13 Dec 2026: the PC wake relay was hard to find in the trackpad Menu's Help and more): here
+            // with the PC screens it serves, where a phone left at home reaches it without glasses too. Whether it is on,
+            // what it does and why to keep it on.
+            item {
+                XrCard {
+                    XrNavRow(
+                        stringResource(R.string.wake_relay_title),
+                        stringResource(if (relayOn) R.string.wake_relay_status_on else R.string.wake_relay_status_off) + " " +
+                            stringResource(R.string.wake_relay_why),
+                        onWakeRelay,
+                    )
                 }
             }
             item { XrSection(stringResource(R.string.xr_home_computer_title)) }

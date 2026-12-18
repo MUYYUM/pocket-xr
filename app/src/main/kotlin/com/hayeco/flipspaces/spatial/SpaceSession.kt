@@ -77,6 +77,9 @@ sealed interface SpaceCommand {
     /** 1.2.3 (issue 58): Side by side 3D on or off for the focused window's app. */
     data class SideBySide(val on: Boolean) : SpaceCommand
 
+    /** Unreleased (discussion 303): full ([full]) or half side by side for the focused window's app. */
+    data class SideBySideFormat(val full: Boolean) : SpaceCommand
+
     /** 1.2.3 (issue 58): 2D while moving for side by side windows, on or off. */
     data class SideBySideFlat(val on: Boolean) : SpaceCommand
 
@@ -103,6 +106,9 @@ sealed interface SpaceCommand {
      * [on] or off from the trackpad's Menu ([from]); the Space shows a short confirmation on the glasses.
      */
     data class GlassesWarpChanged(val on: Boolean, val from: String) : SpaceCommand
+
+    /** Unreleased (a tester: desktop-like keyboard shortcuts): Ctrl+Alt and a letter on a hardware keyboard ([com.hayeco.flipspaces.core.spatial.KeyShortcut]). */
+    data class Shortcut(val shortcut: com.hayeco.flipspaces.core.spatial.KeyShortcut) : SpaceCommand
 }
 
 data class PanelInfo(val id: Int, val label: String, val status: String, val displayId: Int?)
@@ -203,6 +209,9 @@ object SpaceSession {
     /** 1.2.3 (issue 58): the focused window's label and whether its app shows Side by side 3D, for the trackpad's Menu. */
     @Volatile var focusedSideBySide: Pair<String, Boolean>? = null
 
+    /** Unreleased (discussion 303): the focused window's app shows full side by side. */
+    @Volatile var focusedSideBySideFull: Boolean = false
+
     /** 1.6.0 (issue 119): the focused window's label and whether its app has Scroll by swiping on, for the Menu. */
     @Volatile var focusedSwipeScroll: Pair<String, Boolean>? = null
 
@@ -241,6 +250,13 @@ object SpaceSession {
 
     /** 0.5.32: how many windows the Space has open, for the Menu's Arrange layouts ([com.hayeco.flipspaces.core.spatial.ArrangeLayouts.forCount]). */
     @Volatile var windowCount: Int = 0
+        set(value) {
+            field = value
+            if (value > mostWindows) mostWindows = value
+        }
+
+    /** Unreleased: the most windows open at once since [ReviewMoment] last reset it, for the Play review's good session. */
+    @Volatile var mostWindows: Int = 0
 
     /** 1.2.3 (issue 57): the focused window's label and its app's text size in percent, for the trackpad's Menu; null with none. */
     @Volatile var focusedTextSize: Pair<String, Int>? = null
@@ -265,6 +281,16 @@ object SpaceSession {
      */
     @Volatile var spaceFrameMs: Long = 0L
     @Volatile var launcherOpenAtEnd: Boolean = false
+
+    /**
+     * Bridge test 5 (Crr66, 2 Dec 2026: "Home/Launcher button doesn't open launcher when you are in netflix, it just returns
+     * to empty space"): when Home closed a protected app (elapsedRealtime), or 0. The Space opens its launcher once it is
+     * back and settled ([SpaceRenderer]), in the same Space or the one a 2D / 3D re-plug brings.
+     */
+    @Volatile var launcherAfterHomeMs: Long = 0L
+
+    /** How long a Home press over a protected app may wait for the Space to come back and open the launcher. */
+    const val LAUNCHER_AFTER_HOME_MS = 20_000L
 
     /** 0.5.19: packages that crashed on a panel, and when (uptime), across Space starts. */
     val crashedApps = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -321,6 +347,18 @@ object SpaceSession {
     data class FlatFor(val app: AppEntry, val why: String, val sinceMs: Long, val launchedMs: Long? = null)
 
     @Volatile var flatFor: FlatFor? = null
+
+    /**
+     * Bridge test 11 (Crr66: "Pressing launcher brought back the Space, but YouTube was closed. Reopening restarted the
+     * movie"): the apps full screen over the Space that came out of a Pocket XR window (its Full screen button), by
+     * package. Home over one puts it back in a window instead of closing it ([windowAfterHome]).
+     */
+    val fullScreenFromWindow: MutableMap<String, AppEntry> = java.util.concurrent.ConcurrentHashMap()
+
+    /** Bridge test 11: an app Home sent back to a window ([fullScreenFromWindow]) and when (elapsedRealtime), or null. */
+    data class WindowAfterHome(val app: AppEntry, val sinceMs: Long)
+
+    @Volatile var windowAfterHome: WindowAfterHome? = null
 
     /**
      * 1.6.45: the tasks each protected app was seen in on the glasses ([com.hayeco.flipspaces.core.spatial.ProtectedTasks]),

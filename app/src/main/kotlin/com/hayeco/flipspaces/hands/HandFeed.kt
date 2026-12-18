@@ -54,6 +54,10 @@ object HandFeed {
     @Volatile
     var forceImageMode: Boolean = false
 
+    /** 12 December 2026: finger touch ([HandsPrefs.fingerTouch]); read from the settings when the recognizer is made. */
+    @Volatile
+    var fingerTouch: Boolean = false
+
     /** The last head tracking state logged for the hand rays, so a change is logged once. */
     @Volatile
     private var headLogged: String? = null
@@ -77,6 +81,7 @@ object HandFeed {
             display?.heightPx ?: 1080,
         )
         val prefs = HandsPrefs(context)
+        fingerTouch = prefs.fingerTouch
         val rayMode = !forceImageMode
         // 0.5.9: the glasses' real field of view (GlassesOptics), the same projection the Space draws with.
         // 0.5.26: the glasses' screen in the mode in use, as the Space's projection.
@@ -84,7 +89,13 @@ object HandFeed {
         val camera = CameraModel()
         // 0.5.1: the camera ray by default (0.5.2: through the stable pinch point); 0.5.0's shoulder ray is an option.
         val settings = if (prefs.shoulderRay) HandRaySettings.SHOULDER else HandRaySettings()
-        fun make(side: HandSide) = HandGestureRecognizer(w, h, GlassesCameraProvider.airBox).also { r ->
+        val eye = eyeCamera
+        // 8 December 2026: the XREAL Eye looks straight ahead, so a relaxed hand sits lower in its picture than in the
+        // Aura's: the low band and the low hint start further down.
+        val lock = if (eye) com.hayeco.flipspaces.core.hands.PinchLockSettings(lowBandShare = com.hayeco.flipspaces.core.uvc.XrealEyeCamera.LOW_BAND_SHARE)
+        else com.hayeco.flipspaces.core.hands.PinchLockSettings()
+        fun make(side: HandSide) = HandGestureRecognizer(w, h, GlassesCameraProvider.airBox, lock = lock).also { r ->
+            if (eye) r.lowHintFrom = com.hayeco.flipspaces.core.uvc.XrealEyeCamera.LOW_HINT_FROM
             r.frustum = frustum
             if (rayMode) r.ray = HandRayBuilder(side, camera, settings)
             r.headAt = { t -> HeadTracker.poseAt(t) }
@@ -101,10 +112,32 @@ object HandFeed {
             Log.i(
                 TAG,
                 "Hand recognizer for ${w}x$h${display?.let { d -> " (display ${d.id})" } ?: " (no glasses display yet)"}, two hands, " +
+                    (if (eye) "XREAL Eye (low band ${com.hayeco.flipspaces.core.uvc.XrealEyeCamera.LOW_BAND_SHARE}, low hint from ${com.hayeco.flipspaces.core.uvc.XrealEyeCamera.LOW_HINT_FROM}, a followed hand kept to ${screenHands.followedMaxM} m), " else "") +
                     if (rayMode) "${settings.line()}, ${camera.line()}, display %.1f by %.1f degrees".format(java.util.Locale.ROOT, frustum.horizontalFovDeg, frustum.verticalFovDeg) else "air box in the picture (image mode)",
             )
         }
     }
+
+    /** 5 Dec 2026: drops hands too far away to be the wearer's ([com.hayeco.flipspaces.core.hands.ScreenHands]). */
+    private val glassesScreenHands = com.hayeco.flipspaces.core.hands.ScreenHands()
+
+    /** 8 December 2026: the XREAL Eye's, which lets a followed hand read further ([com.hayeco.flipspaces.core.uvc.XrealEyeCamera.FOLLOWED_MAX_M]). */
+    private val eyeScreenHands = com.hayeco.flipspaces.core.hands.ScreenHands(followedMaxM = com.hayeco.flipspaces.core.uvc.XrealEyeCamera.FOLLOWED_MAX_M)
+
+    private val screenHands get() = if (eyeCamera) eyeScreenHands else glassesScreenHands
+
+    /**
+     * 8 December 2026: the hand camera is an XREAL Eye, set by [GlassesCameraProvider] when it streams one. A change
+     * makes the next frame build a new recognizer with the Eye's limits.
+     */
+    @Volatile
+    var eyeCamera: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                resize()
+            }
+        }
 
     /** How many duplicate hands were logged ([HandsRecognizer.duplicatesDropped]). */
     @Volatile
@@ -121,7 +154,12 @@ object HandFeed {
      * One frame's hands (empty for none), captured at [capturedAtMs] on the uptime clock, with
      * [latencyMs] from capture to the cursor showing (null for the default prediction).
      */
-    fun deliver(context: Context, frame: List<HandFrame>, capturedAtMs: Long, latencyMs: Float?): HandUpdate {
+    fun deliver(context: Context, seen: List<HandFrame>, capturedAtMs: Long, latencyMs: Float?): HandUpdate {
+        // 5 Dec 2026: hands too far away to be the wearer's (people's hands in a video on a monitor in front of the
+        // glasses) never reach the pointer, PC VR or the Space. Replays are scripted, so they pass as they are.
+        val frame = if (forceImageMode) seen else screenHands.keep(seen)
+        screenHands.line(capturedAtMs)?.let { Log.i(TAG, it) }
+        screenHands.sampleLines().forEach { Log.i(TAG, it) }
         val r = recognizer(context)
         val update = synchronized(this) {
             val box = GlassesCameraProvider.airBox
@@ -136,6 +174,8 @@ object HandFeed {
             val dragGain = if (SpaceSession.active) com.hayeco.flipspaces.core.hands.AimGain.DRAG_GAIN else 1f
             r.primary.dragGain = dragGain
             r.second?.dragGain = dragGain
+            if (r.fingerTouch != fingerTouch) Log.i(TAG, "Finger touch ${if (fingerTouch) "on" else "off"}: ${com.hayeco.flipspaces.core.hands.PokeSettings().line()}")
+            r.fingerTouch = fingerTouch
             r.update(frame, capturedAtMs, latencyMs)
         }
         if (frame.isNotEmpty()) logHeadTracking()

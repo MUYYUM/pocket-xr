@@ -111,15 +111,18 @@ internal class LauncherGl(private val context: Context) {
             if (a <= 0.002f) continue
             when (val item = p.item) {
                 is LauncherItem.App -> {
-                    // Keyboard focus, a 16 dp rounded near-black cell.
-                    if (item.key == focus) color(mvp(p.rect), LauncherGrid.FOCUS_COLOR, a, LauncherGrid.FOCUS_RADIUS * p.scale, p.rect, rowFix)
+                    // Keyboard focus, a 16 dp rounded cell: 1.6.78, a light tile with a bright rim (it was near-black, which
+                    // the glasses show as clear).
+                    val keyed = item.key == focus
+                    if (keyed) color(mvp(p.rect), LauncherGrid.FOCUS_COLOR, a, LauncherGrid.FOCUS_RADIUS * p.scale, p.rect, rowFix, rim = LauncherGrid.FOCUS_RIM)
                     // Hover scales the icon alone to 1.1.
                     val iconScale = l.iconScale(item.key, nowMs)
                     val icon = p.icon.scaled(iconScale)
                     // 0.5.72 (Mike: "more amazing depth effects", and the same look for the menu the palm and pinch open): the
                     // hovered icon also rises toward the eyes, real depth in side by side 3D, with a soft bloom of light behind it;
                     // its label rises half as far. The layout and the transparent background stay as in 0.5.25.
-                    val hov = ((iconScale - 1f) / ICON_HOVER_GROWTH).coerceIn(0f, 1f)
+                    // 1.6.78: the keyboard's focus rises and glows as a hover does.
+                    val hov = if (keyed) 1f else ((iconScale - 1f) / ICON_HOVER_GROWTH).coerceIn(0f, 1f)
                     if (hov > 0.01f) glow(lifted(viewProj, at.model(icon.scaled(ICON_GLOW), s), Look.DEPTH_CONTROLS * hov), Look.INK, a * ICON_GLOW_ALPHA * hov, rowFix)
                     iconTexture(item.app)?.let { texture(lifted(viewProj, at.model(icon, s), Look.DEPTH_CONTROLS * hov), it, a, rowFix) }
                     val label = XrLauncher.labelOf(item.app)

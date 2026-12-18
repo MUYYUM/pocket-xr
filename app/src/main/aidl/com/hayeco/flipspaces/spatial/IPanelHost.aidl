@@ -216,4 +216,11 @@ interface IPanelHost {
      * Android may have renamed for another app's screen (its sign-in picker) since.
      */
     String removeTasks(int displayId, in int[] taskIds) = 46;
+
+    /**
+     * Bridge test 11: [packageName]/[activityName] started full screen on [displayId] from its first frame (am start
+     * --windowingMode 1, as the shell), so DeX gives it no title bar; its task in a Pocket XR window, if any, moves there.
+     * Null when started, else why not.
+     */
+    String launchFullScreen(int displayId, String packageName, String activityName) = 47;
 }

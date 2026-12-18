@@ -734,6 +734,10 @@ interface PadHost {
     /** 1.2.3 (issue 58): 2D while moving for side by side windows (off by default). */
     fun sideBySideFlatOn(): Boolean
 
+    /** Unreleased (discussion 303): the focused window's app shows full side by side, and the Menu's switch for it. */
+    fun focusedSideBySideFull(): Boolean
+    fun sideBySideFormatChosen(full: Boolean)
+
     fun sideBySideFlatChosen(on: Boolean)
 
     /** 0.5.101: the Menu's settings back to Pocket XR's defaults (the pad type, presets and windows stay). */
@@ -798,6 +802,18 @@ interface PadHost {
     /** 1.6.68: quick AI 3D depth preset from the trackpad drawer (0 = off, 3/5/7 = soft/standard/strong). */
     fun depth3dLevel(): Int
     fun depth3dPresetChosen(strength: Int)
+
+    /**
+     * 1.6.75 (a YouTube viewer could not find how to start the Space): what the trackpad's top says while no Space runs
+     * ([com.hayeco.flipspaces.core.pointer.SpacePrompt]), whether the glasses are plugged in, and the Space opened on them
+     * the way Spatial windows' Open the Space does.
+     */
+    fun spacePrompt(): com.hayeco.flipspaces.core.pointer.SpacePrompt = com.hayeco.flipspaces.core.pointer.SpacePrompt.NONE
+    fun glassesConnected(): Boolean = false
+    fun openSpace() {}
+
+    /** 1.6.75 (Mike: wallpapers far easier to find): the wallpaper picker, one tap from the Menu. */
+    fun openWallpaper() {}
 
     /** 0.5.99: whether the Space is recording, and start ([on]) or stop it. */
     fun recordingGlasses(): Boolean
@@ -931,6 +947,8 @@ interface PadHost {
     fun autoGlassesViewChosen(on: Boolean)
     fun factoryCalibrationOn(): Boolean
     fun factoryCalibrationChosen(on: Boolean)
+    fun magYawOn(): Boolean
+    fun magYawChosen(on: Boolean)
 
     /** 0.5.32: the glasses warp without LSR, and its way back in after a drop (Developer). Applied at the next switch on. */
     fun warpNoLsrOn(): Boolean
@@ -970,6 +988,10 @@ interface PadHost {
     /** 0.5.51: the trackpad keeps the phone's screen awake (and wakes it), or lets it sleep. */
     fun keepsScreenOnOn(): Boolean
     fun keepsScreenOnChosen(on: Boolean)
+
+    /** Unreleased (the Beam Pro tester): "Open on the glasses when plugged in" ([com.hayeco.flipspaces.core.OpenOnPlugIn]). */
+    fun openOnPlugInOn(): Boolean
+    fun openOnPlugInChosen(on: Boolean)
 
     /** 0.5.54: the glasses as SurfaceFlinger's pacesetter (a test, off by default); [frameClockUnavailable] says why it cannot run. */
     fun frameClockOn(): Boolean
@@ -1331,6 +1353,71 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         requestLayout()
     }
 
+    /**
+     * 1.6.75 (a YouTube viewer: "home button says please launch a space, but went thru all the menu, option just can't
+     * find it"): while no Space runs, the open phone's trackpad says so across its top, under any update banner. With the
+     * glasses in: a line and an accent Open the Space button, the same open as Spatial windows' button. Without them: a
+     * plain line to plug them in. A toast was all there was before, and only after a touch. Not on the cover screen.
+     */
+    private var shownPrompt = com.hayeco.flipspaces.core.pointer.SpacePrompt.NONE
+    private val spaceIcon = context.icon(R.drawable.ic_open_space, 22f)
+    private val spaceText = context.padText("", 14f, WHITE, bold = true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+    private val spaceOpen = context.padText(context.getString(R.string.home_open_space), 14f, WHITE, bold = true).apply {
+        gravity = Gravity.CENTER
+        maxLines = 1
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = context.dpf(20f)
+            setColor(com.hayeco.flipspaces.core.Look.ACCENT_DEEP)
+        }
+        setPadding(context.dp(16f), 0, context.dp(16f), 0)
+        tag = SPACE_PROMPT_OPEN
+        setOnClickListener { host.openSpace() }
+    }
+    private val spaceBanner = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(14f), context.dp(8f), context.dp(8f), context.dp(8f))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = context.dpf(16f)
+            setColor(com.hayeco.flipspaces.core.Look.GLASS_RAISED or 0xFF000000.toInt())
+            setStroke(context.dp(1f), com.hayeco.flipspaces.core.Look.RIM)
+        }
+        addView(spaceIcon, LinearLayout.LayoutParams(context.dp(22f), context.dp(22f)))
+        addView(spaceText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(10f) })
+        addView(spaceOpen, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { marginStart = context.dp(8f) })
+        visibility = View.GONE
+        isClickable = true
+    }
+
+    /** 1.6.75: the prompt for the host's state now; the trackpad asks as the Space or the glasses come and go. */
+    fun refreshSpacePrompt() {
+        val p = if (cover) com.hayeco.flipspaces.core.pointer.SpacePrompt.NONE else host.spacePrompt()
+        if (p == shownPrompt && (spaceBanner.visibility == View.VISIBLE) == (p != com.hayeco.flipspaces.core.pointer.SpacePrompt.NONE)) return
+        shownPrompt = p
+        val open = p == com.hayeco.flipspaces.core.pointer.SpacePrompt.OPEN
+        spaceText.text = when (p) {
+            com.hayeco.flipspaces.core.pointer.SpacePrompt.OPEN -> context.getString(R.string.find_space_ready)
+            com.hayeco.flipspaces.core.pointer.SpacePrompt.PLUG_IN -> context.getString(R.string.find_plug_in)
+            com.hayeco.flipspaces.core.pointer.SpacePrompt.NONE -> ""
+        }
+        spaceOpen.visibility = if (open) View.VISIBLE else View.GONE
+        // The accent rim only when there is something to tap, so the button is what the eye lands on.
+        (spaceBanner.background as? android.graphics.drawable.GradientDrawable)?.setStroke(context.dp(1f), if (open) com.hayeco.flipspaces.core.Look.ACCENT else com.hayeco.flipspaces.core.Look.RIM)
+        spaceIcon.alpha = if (open) 1f else 0.7f
+        spaceBanner.visibility = if (p != com.hayeco.flipspaces.core.pointer.SpacePrompt.NONE) View.VISIBLE else View.GONE
+        if (drawer.visibility == View.VISIBLE) buildDrawer()
+        requestLayout()
+    }
+
+    /** 1.6.75: the prompt on screen now (the tests). */
+    val spacePromptShown: com.hayeco.flipspaces.core.pointer.SpacePrompt
+        get() = if (spaceBanner.visibility == View.VISIBLE) shownPrompt else com.hayeco.flipspaces.core.pointer.SpacePrompt.NONE
+
+    /** 1.6.75: the prompt's Open the Space, as a tap would press it (the tests). */
+    fun pressOpenSpace() {
+        spaceOpen.performClick()
+    }
+
     /** 1.1.15: whether the banner is on screen (the tests, and the notification permission's ask). */
     val updateShown: Boolean get() = updateBanner.visibility == View.VISIBLE
 
@@ -1611,7 +1698,7 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
 
     init {
         setBackgroundColor(BACKGROUND)
-        listOf(pad, drawerButton, selector, hint, laserTip, bar, sideBack, sideHome, curveKey, coverMouseChip, updateBanner).forEach { addView(it) }
+        listOf(pad, drawerButton, selector, hint, laserTip, bar, sideBack, sideHome, curveKey, coverMouseChip, updateBanner, spaceBanner).forEach { addView(it) }
         mainKeys.values.forEach { addView(it) }
         coverKeys.values.forEach { addView(it) }
         addView(lockKey)
@@ -1696,6 +1783,8 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         curveKey.visibility = if (cover) View.GONE else View.VISIBLE
         // 1.1.15: the update banner on the open phone only.
         updateBanner.visibility = if (!cover && updateVersion != null) View.VISIBLE else View.GONE
+        // 1.6.75: the Space prompt on the open phone only, as the cover has no room (its Menu has the tile).
+        refreshSpacePrompt()
         // 0.5.106: the open phone's keys; landscape has room for Keyboard and Recentre only.
         for ((b, k) in mainKeys) {
             val shown = !cover && if (b == CoverButton.STEADY) landscape && host.steadyOffered() else !landscape || b == CoverButton.KEYBOARD || b == CoverButton.RECENTRE
@@ -1862,8 +1951,21 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         if (guide.visibility == View.VISIBLE) guideTargets().let { t -> guide.post { guide.show(t) } }
     }
 
+    /** 1.6.92: the left edge of the part of the screen the phone's own buttons leave free (see [place]). */
+    private var ox = 0
+
+    /** 1.6.92: the phone's own navigation buttons over this screen, in pixels (none on the cover screen or with gesture
+     *  navigation, whose handle takes no taps). */
+    private fun navButtons(): android.graphics.Insets =
+        if (cover) android.graphics.Insets.NONE
+        else rootWindowInsets?.getInsets(android.view.WindowInsets.Type.tappableElement()) ?: android.graphics.Insets.NONE
+
+    /** 1.6.92: the last [navButtons], so the page is placed again when they change. */
+    var placedNavButtons: android.graphics.Insets = android.graphics.Insets.NONE
+        private set
+
     private fun put(v: View, x: Int, y: Int, w: Int, h: Int) {
-        rects[v] = intArrayOf(x, y, w, h)
+        rects[v] = intArrayOf(x + ox, y, w, h)
         v.measure(MeasureSpec.makeMeasureSpec(w.coerceAtLeast(0), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h.coerceAtLeast(0), MeasureSpec.EXACTLY))
     }
 
@@ -1874,7 +1976,16 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
 
     private fun dp(v: Float) = context.dp(v)
 
-    private fun place(w: Int, h: Int) {
+    private fun place(fullW: Int, fullH: Int) {
+        // 1.6.92 (dann1551's report, then the emulator with three-button navigation, 14 Dec 2026): the app is drawn behind
+        // the phone's navigation bar (targetSdk 36), and its Back, Home and Recents buttons covered the lower part of the
+        // Back, Recenter and Home bar, so taps there went to the phone. Everything is placed in the part those buttons leave
+        // free: above them in portrait, beside them in landscape. Gesture navigation and the cover screen are unchanged.
+        val nav = navButtons()
+        placedNavButtons = nav
+        ox = nav.left
+        val w = (fullW - nav.left - nav.right).coerceAtLeast(0)
+        val h = (fullH - nav.bottom).coerceAtLeast(0)
         val landscape = landscapeLayout
         val (sw, sh) = wrap(selector, w)
         var selectorBottom: Int
@@ -1924,11 +2035,16 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
             put(selector, w - pl - dp(24f) - sw, cy - sh / 2, sw, sh)
             selectorBottom = cy + sh / 2
             // 1.1.15: the update banner between the drawer button and the selector, over the top of the pad.
+            val left = pl + dp(12f) + dp(50f) + dp(16f)
+            val bw = minOf(dp(440f), w - pl - dp(24f) - sw - dp(16f) - left)
+            val bx = left + ((w - pl - dp(24f) - sw - dp(16f) - left) - bw) / 2
+            var by = cy - dp(26f)
             if (updateBanner.visibility == View.VISIBLE) {
-                val left = pl + dp(12f) + dp(50f) + dp(16f)
-                val bw = minOf(dp(440f), w - pl - dp(24f) - sw - dp(16f) - left)
-                put(updateBanner, left + ((w - pl - dp(24f) - sw - dp(16f) - left) - bw) / 2, cy - dp(26f), bw, dp(52f))
+                put(updateBanner, bx, by, bw, dp(52f))
+                by += dp(52f) + dp(8f)
             }
+            // 1.6.75: the Space prompt in the same place, or under the update banner when both show.
+            if (spaceBanner.visibility == View.VISIBLE) put(spaceBanner, bx, by, bw, dp(56f))
             put(sideBack, pl + dp(6f), h - pt - dp(6f) - dp(54f), dp(70f), dp(54f))
             put(sideHome, w - pl - dp(6f) - dp(70f), h - pt - dp(6f) - dp(54f), dp(70f), dp(54f))
             // 0.5.19: Curve between Back and Home, the same size, so a thumb finds it from either. 0.5.106: Keyboard on its left
@@ -1948,11 +2064,15 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
             // Portrait: the drawer button 7 / 48, the selector centred on it, the pad from 34 below
             // the selector to 10 above the bar, the 80 tall bar 20 from the bottom and the sides.
             // 1.1.15: the update banner at the very top; the drawer button, the selector and Keyboard move down under it.
-            val down = if (updateBanner.visibility == View.VISIBLE) {
+            var down = 0
+            if (updateBanner.visibility == View.VISIBLE) {
                 put(updateBanner, dp(12f), dp(44f), w - dp(24f), dp(56f))
-                dp(56f) + dp(8f)
-            } else {
-                0
+                down += dp(56f) + dp(8f)
+            }
+            // 1.6.75: the Space prompt under it, a little taller for its two lines; the rest moves down the same way.
+            if (spaceBanner.visibility == View.VISIBLE) {
+                put(spaceBanner, dp(12f), dp(44f) + down, w - dp(24f), dp(64f))
+                down += dp(64f) + dp(8f)
             }
             put(drawerButton, dp(7f), dp(48f) + down, dp(50f), dp(50f))
             // 0.5.19: Curve at the top right, across from the drawer button. 0.5.106: Keyboard there; Curve joins the row of
@@ -1986,15 +2106,17 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
             val kb = keyboardCover()
             placedKeyboardCover = kb
             // The shortcut row just above the keyboard, the field above it.
-            val rowTop = if (kb > 0) (h - kb - dp(8f) - dp(44f)).coerceAtLeast(dp(72f)) else dp(72f)
+            // The keyboard's cover is measured from the bottom of the whole screen, the navigation bar included.
+            val rowTop = if (kb > 0) (fullH - kb - dp(8f) - dp(44f)).coerceAtLeast(dp(72f)) else dp(72f)
             val top = if (kb > 0) rowTop - dp(8f) - dp(52f) else dp(12f)
             put(textBar, dp(20f), top, w - dp(40f), dp(52f))
             put(shortcutRow, dp(20f), rowTop, w - dp(40f), dp(44f))
         }
         if (landscape) put(hint, w - dp(23f) - dp(20f) - hw, selectorBottom + dp(35f), hw, hh) else put(hint, (w - hw) / 2, selectorBottom + dp(35f), hw, hh)
-        put(mask, 0, 0, w, h)
-        put(drawerScrim, 0, 0, w, h)
-        put(guide, 0, 0, w, h)
+        // The mask, the scrim and the guide still cover the whole screen.
+        put(mask, -ox, 0, fullW, fullH)
+        put(drawerScrim, -ox, 0, fullW, fullH)
+        put(guide, -ox, 0, fullW, fullH)
         val dw = minOf(w, if (landscape) dp(316f) else dp(290f))
         put(drawer, 0, 0, dw, h)
         if (drawer.visibility != View.VISIBLE) drawer.translationX = -dw.toFloat()
@@ -2003,7 +2125,7 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         val ph = if (host.gestureState() > 0) dp(240f) else dp(156f)
         val pw = dp(230f)
         val selectorRect = rects[selector] ?: intArrayOf(0, 0, 0, 0)
-        val popX = if (landscape) (selectorRect[0] + selectorRect[2] - pw).coerceAtLeast(0) else (w - pw) / 2
+        val popX = if (landscape) (selectorRect[0] - ox + selectorRect[2] - pw).coerceAtLeast(0) else (w - pw) / 2
         put(popup, popX, (selectorBottom + dp(30f)).coerceAtMost((h - ph).coerceAtLeast(0)), pw, ph)
         // Dialog: 30 side margins, as tall as its content, centred.
         val dlgW = w - 2 * dp(30f)
@@ -2018,7 +2140,8 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         put(toast, (w - tw) / 2, h - dp(120f) - th, tw, th)
         if (gameKeysShown || controllerShown) placeGameKeys(w, h, landscape)
         placeLock(landscape)
-        put(lock, 0, 0, w, h)
+        put(lock, -ox, 0, fullW, fullH)
+        ox = 0
     }
 
     /** 1.2.3 (issue 59): lets go of every held game key and controller control (the trackpad paused). */
@@ -2052,7 +2175,7 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
             put(padLeft, m, top, cw, ch)
             put(padRight, m + cw + dp(8f), top, cw, ch)
             val padRect = rects[pad] ?: return
-            put(pad, padRect[0], padRect[1], padRect[2], (top - dp(10f) - padRect[1]).coerceAtLeast(dp(100f)))
+            put(pad, padRect[0] - ox, padRect[1], padRect[2], (top - dp(10f) - padRect[1]).coerceAtLeast(dp(100f)))
         }
     }
 
@@ -2270,11 +2393,10 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         val koFi = com.hayeco.flipspaces.core.Support.MenuTop.KO_FI in top
         if (koFi) drawerBody.addView(supportPill(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, c.dp(48f)).apply { topMargin = c.dp(20f) })
         var gap = if (koFi) 12f else 25f
-        // Unreleased (Mike: sideload users into the Play closed test): the testers card, under the Ko-fi pill and over the
-        // update row. Never in the Play build.
-        val testers = com.hayeco.flipspaces.core.PlayTesters.card(BuildConfig.PLAY_BUILD, padPrefs.playTesters, System.currentTimeMillis())
-        if (testers != com.hayeco.flipspaces.core.PlayTesters.Card.HIDDEN) {
-            drawerBody.addView(playTestersCard(testers), cardParams(gap))
+        // Unreleased (Mike, 12 Dec 2026): a copy from GitHub is told Pocket XR is on Google Play, under the Ko-fi pill and
+        // over the update row. Never in the Play build. It replaces 1.6.68's closed-test card.
+        if (com.hayeco.flipspaces.core.PlayMove.shows(BuildConfig.PLAY_BUILD, padPrefs.playMove, System.currentTimeMillis())) {
+            drawerBody.addView(playMoveCard(), cardParams(gap))
             gap = 12f
         }
         // 1.1.15: a newer Pocket XR, in a card of its own until Later.
@@ -2388,6 +2510,8 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
             airOn = air && host.airDisplayOn(),
             directionApplies = com.hayeco.flipspaces.core.pointer.TrackpadSettings.directionApplies(settings.mode),
             developerShown = developerShown,
+            glassesConnected = host.glassesConnected(),
+            playBuild = BuildConfig.PLAY_BUILD,
         )
     }
 
@@ -2482,7 +2606,7 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
     private fun itemViews(item: TrackpadMenu.Item, state: TrackpadMenu.State): List<View> {
         val c = context
         return when (item) {
-            MenuItem.STEADY, MenuItem.POCKET_MODE, MenuItem.GAME_KEYS, MenuItem.CONTROL_CENTER, MenuItem.RECORD, MenuItem.UNLOCK, MenuItem.PHONE_HOME, MenuItem.SETTINGS, MenuItem.EXIT -> emptyList()
+            MenuItem.OPEN_SPACE, MenuItem.STEADY, MenuItem.POCKET_MODE, MenuItem.GAME_KEYS, MenuItem.CONTROL_CENTER, MenuItem.RECORD, MenuItem.UNLOCK, MenuItem.WALLPAPER, MenuItem.PHONE_HOME, MenuItem.SETTINGS, MenuItem.EXIT -> emptyList()
             // 1.2.3 (issue 57): the focused window's text size, remembered for its app.
             MenuItem.SHAPE -> host.focusedShape()?.let { (label, aspect) ->
                 val presets = com.hayeco.flipspaces.core.spatial.WindowShape.Preset.entries
@@ -2500,6 +2624,14 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                     host.sideBySideChosen(!on)
                 }.apply { tag = MENU_SIDE_BY_SIDE })
             }.orEmpty()
+            // Unreleased (discussion 303): half or full side by side, while the window shows Side by side 3D.
+            MenuItem.SIDE_BY_SIDE_FORMAT -> {
+                val full = host.focusedSideBySideFull()
+                listOf(row(R.drawable.ic_cover_view, onOff(c.getString(R.string.pad_side_by_side_full), full), tick = full, subtitle = c.getString(R.string.pad_side_by_side_full_subtitle)) {
+                    host.sideBySideFormatChosen(!full)
+                    postDelayed({ buildDrawer() }, SHAPE_REFRESH_MS)
+                })
+            }
             // 1.6.0 (issue 119): Scroll by swiping for the focused window's app.
             MenuItem.SWIPE_SCROLL -> host.focusedSwipeScroll()?.let { (label, on) ->
                 listOf(row(R.drawable.ic_scroll_right, onOff(c.getString(R.string.pad_swipe_scroll_in, label), on), tick = on, subtitle = c.getString(R.string.pad_swipe_scroll_subtitle)) {
@@ -2700,6 +2832,15 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                 closeDrawer()
                 host.openGlassesCheck()
             }.apply { tag = MENU_GLASSES_CHECK })
+            // Unreleased (the Beam Pro tester: the Beam Pro's own Air Casting stopped while Pocket XR was installed): off,
+            // Pocket XR stays closed when the glasses are plugged in and its ready notification goes.
+            MenuItem.OPEN_ON_PLUG_IN -> {
+                val on = host.openOnPlugInOn()
+                listOf(row(R.drawable.ic_cover_view, onOff(com.hayeco.flipspaces.core.OpenOnPlugIn.LABEL, on), tick = on, subtitle = com.hayeco.flipspaces.core.OpenOnPlugIn.SUBTITLE) {
+                    host.openOnPlugInChosen(!on)
+                    buildDrawer()
+                })
+            }
             // 1.2.3 (issue 54): an Air's display mode, behind a switch that is off by default (untested on Air glasses).
             MenuItem.AIR_DISPLAY -> {
                 val on = host.airDisplayOn()
@@ -2716,14 +2857,16 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                 closeDrawer()
                 host.openTour()
             }.apply { tag = MENU_TOUR })
-            MenuItem.WAKE_RELAY -> listOf(row(R.drawable.ic_pcvr_tile, c.getString(R.string.wake_relay_title), subtitle = c.getString(R.string.wake_relay_row_subtitle)) {
-                closeDrawer()
-                c.startActivity(android.content.Intent(c, com.hayeco.flipspaces.pcscreen.WakeRelayActivity::class.java))
-            })
             MenuItem.HOW_TO -> listOf(row(R.drawable.ic_usage_intro, c.getString(R.string.pad_how_to_use)) {
                 closeDrawer()
                 showIntro(host.introPages())
             })
+            // Unreleased (Mike, 12 Dec 2026): the Play build's Rate row opens Pocket XR's Play page, never Play's in-app sheet,
+            // which Play's quota may leave unshown ([com.hayeco.flipspaces.core.ReviewAsk]).
+            MenuItem.RATE -> listOf(row(R.drawable.ic_star, com.hayeco.flipspaces.core.ReviewAsk.RATE_ROW, subtitle = com.hayeco.flipspaces.core.ReviewAsk.RATE_SUBTITLE) {
+                closeDrawer()
+                ReviewMoment.openPlayPage(c)
+            }.apply { tag = MENU_RATE })
             // 1.6.38 (Mike, 28 Nov 2026): the button guide again, as it showed the first time; not while Game keys or the
             // Game controller take the place of the buttons it explains.
             MenuItem.BUTTON_GUIDE -> if (gameKeysShown || controllerShown) emptyList() else listOf(row(R.drawable.ic_usage_intro, c.getString(R.string.pad_button_guide)) {
@@ -2780,6 +2923,8 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         switch(c.getString(R.string.pad_dev_auto_glasses_view), host.autoGlassesViewOn()) { host.autoGlassesViewChosen(it) }
         // 0.5.65: the glasses' factory calibration in the head tracking, on by default; off for an A/B.
         switch(c.getString(R.string.pad_dev_factory_calibration), host.factoryCalibrationOn()) { host.factoryCalibrationChosen(it) }
+        // 1.6.84: the magnetometer's slow yaw hold, off by default until testers judge it.
+        switch(c.getString(R.string.pad_dev_mag_yaw), host.magYawOn()) { host.magYawChosen(it) }
         // 0.5.43: the hand models on the Exynos 2500's NPU, MediaPipe behind them.
         switch(c.getString(R.string.pad_dev_npu_hands), host.npuHandsOn()) { host.npuHandsChosen(it) }
         // 0.5.52: window displays on a virtual device, in a display group of their own (applies to windows opened after).
@@ -2884,6 +3029,12 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         val grid = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         val tiles = items.map { item ->
             when (item) {
+                // 1.6.75 (a YouTube viewer could not find how to start the Space): first, in the accent, while the glasses
+                // wait for it.
+                MenuItem.OPEN_SPACE -> tile(item, R.drawable.ic_open_space, c.getString(R.string.home_open_space), null, c.getString(R.string.find_open_space_description), highlight = true) {
+                    closeDrawer()
+                    host.openSpace()
+                }
                 MenuItem.STEADY -> {
                     val on = host.steadyOn()
                     tile(item, R.drawable.ic_cover_steady, c.getString(R.string.pad_steady_mode), on, c.getString(R.string.pad_steady_mode)) {
@@ -2922,6 +3073,11 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                     closeDrawer()
                     host.unlockPhone()
                 }
+                // 1.6.75 (Mike: wallpapers far easier to find): the picker straight away.
+                MenuItem.WALLPAPER -> tile(item, R.drawable.ic_wallpaper, c.getString(R.string.wallpaper_title), null, c.getString(R.string.find_wallpaper_description)) {
+                    closeDrawer()
+                    host.openWallpaper()
+                }
                 MenuItem.PHONE_HOME -> tile(item, R.drawable.ic_back_home, c.getString(R.string.pad_phone_home), null, c.getString(R.string.pad_phone_home_description)) { host.returnHome() }
                 // 0.5.87, 0.5.103: the app's settings home.
                 MenuItem.SETTINGS -> tile(item, R.drawable.ic_settings_sliders, c.getString(R.string.pad_settings), null, c.getString(R.string.pad_settings)) { host.openSettings() }
@@ -2944,9 +3100,10 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
      * 1.2.6: one quick tile: a 22 icon over an 11 sp label of two lines at most, the cards' fill and rim, or the accent's
      * faint fill and rim while [on]. TalkBack reads [description] as one button, or a switch with its state.
      */
-    private fun tile(item: TrackpadMenu.Item, iconRes: Int, label: String, on: Boolean?, description: String, onClick: () -> Unit): View {
+    private fun tile(item: TrackpadMenu.Item, iconRes: Int, label: String, on: Boolean?, description: String, highlight: Boolean = false, onClick: () -> Unit): View {
         val c = context
-        val lit = on == true
+        // 1.6.75: [highlight] lights a button tile the same way, for the one thing to do next (Open the Space).
+        val lit = on == true || highlight
         return LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -2961,6 +3118,9 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                 gravity = Gravity.CENTER
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
+                hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+                fitWords(this)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = c.dp(6f) })
             contentDescription = description
             for (i in 0 until childCount) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -2983,6 +3143,42 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                 tick(this)
                 onClick()
             }
+        }
+    }
+
+    /**
+     * Unreleased (Mike's Flip 7 with a large font: "Wallpap / er", "Pocket XR Se..."): a tile's label made smaller, down to
+     * [MIN_TILE_LABEL_SP], until its longest word fits on one line and the whole label in its two, so no word is broken
+     * in the middle. Worked out again whenever the tile's width changes (a language with longer words, the cover screen).
+     */
+    private fun fitWords(t: android.widget.TextView) {
+        val full = t.textSize
+        var fittedWidth = -1
+        t.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
+            if (r - l == fittedWidth) return@addOnLayoutChangeListener
+            fittedWidth = r - l
+            val avail = (r - l - t.paddingLeft - t.paddingRight).toFloat()
+            if (avail <= 0f) return@addOnLayoutChangeListener
+            val min = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, MIN_TILE_LABEL_SP, context.resources.displayMetrics)
+            val paint = android.text.TextPaint(t.paint)
+            var size = full
+            fun fits(px: Float): Boolean {
+                paint.textSize = px
+                val words = t.text.split(' ').filter { it.isNotEmpty() }
+                if (words.any { paint.measureText(it) > avail }) return false
+                var lines = 1
+                var used = 0f
+                val space = paint.measureText(" ")
+                for (w in words) {
+                    val wpx = paint.measureText(w)
+                    if (used == 0f) used = wpx
+                    else if (used + space + wpx <= avail) used += space + wpx
+                    else { lines++; used = wpx }
+                }
+                return lines <= 2
+            }
+            while (size > min && !fits(size)) size = maxOf(min, size * 0.92f)
+            if (size != t.textSize) v.post { t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size) }
         }
     }
 
@@ -3182,19 +3378,20 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         }
     }
 
-    /** Unreleased: where the Play testers card's state is kept ([TrackpadPrefs.playTesters]). */
+    /** Unreleased: where the Play card's state is kept ([TrackpadPrefs.playMove]). */
     private val padPrefs by lazy { TrackpadPrefs(context) }
 
     /**
-     * Unreleased (Mike: get the sideload users into the Play closed test): a soft blue card with the Ko-fi pill's round
-     * corners, fill and rim ([com.hayeco.flipspaces.core.Support.FILL], [com.hayeco.flipspaces.core.Support.RIM]). Join opens the Google Group, and the card then also offers Open Play invite; opening that finishes it. Not
-     * now hides it for 7 days, I already joined for good ([com.hayeco.flipspaces.core.PlayTesters]).
+     * Unreleased (Mike, 12 Dec 2026): "Pocket XR is on Google Play", a soft blue card with the Ko-fi pill's round corners,
+     * fill and rim ([com.hayeco.flipspaces.core.Support.FILL], [com.hayeco.flipspaces.core.Support.RIM]). Open Google Play
+     * opens Pocket XR's Play page and ends the card; Not now hides it for 7 days, Don't show again for good
+     * ([com.hayeco.flipspaces.core.PlayMove]).
      */
-    private fun playTestersCard(card: com.hayeco.flipspaces.core.PlayTesters.Card): View {
+    private fun playMoveCard(): View {
         val c = context
-        val t = com.hayeco.flipspaces.core.PlayTesters
-        fun save(change: (com.hayeco.flipspaces.core.PlayTesters.State) -> com.hayeco.flipspaces.core.PlayTesters.State) {
-            padPrefs.playTesters = change(padPrefs.playTesters)
+        val t = com.hayeco.flipspaces.core.PlayMove
+        fun save(change: (com.hayeco.flipspaces.core.PlayMove.State) -> com.hayeco.flipspaces.core.PlayMove.State) {
+            padPrefs.playMove = change(padPrefs.playMove)
             buildDrawer()
         }
         fun pill(label: String, primary: Boolean, tagged: String, onClick: () -> Unit) = c.padText(label, 14f, if (primary) DARK_TEXT else WHITE, bold = primary).apply {
@@ -3213,28 +3410,22 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
                 setColor(com.hayeco.flipspaces.core.Support.FILL)
                 setStroke(c.dp(1f), com.hayeco.flipspaces.core.Support.RIM)
             }
-            tag = MENU_PLAY_TESTERS
+            tag = MENU_PLAY_MOVE
             addView(c.padText(t.TITLE, 14f, WHITE, bold = true))
             addView(c.padText(t.BODY, 12f, TEXT_B3), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = c.dp(4f); marginEnd = c.dp(6f) })
             addView(LinearLayout(c).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(pill(t.JOIN, primary = card == com.hayeco.flipspaces.core.PlayTesters.Card.JOIN, tagged = MENU_PLAY_TESTERS_JOIN) {
-                    SupportLink.openUrl(c, t.GROUP_URL)
-                    save { t.joined(it) }
+                addView(pill(t.OPEN_PLAY, primary = true, tagged = MENU_PLAY_MOVE_OPEN) {
+                    SupportLink.openUrl(c, t.PLAY_URL)
+                    save { t.opened(it) }
                 })
-                if (card == com.hayeco.flipspaces.core.PlayTesters.Card.PLAY_INVITE) {
-                    addView(pill(t.OPEN_PLAY, primary = true, tagged = MENU_PLAY_TESTERS_PLAY) {
-                        SupportLink.openUrl(c, t.PLAY_URL)
-                        save { t.playOpened(it) }
-                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = c.dp(8f) })
-                }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = c.dp(12f) })
             addView(LinearLayout(c).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(pill(t.NOT_NOW, primary = false, tagged = MENU_PLAY_TESTERS_NOT_NOW) { save { t.notNow(it, System.currentTimeMillis()) } })
-                addView(pill(t.ALREADY_JOINED, primary = false, tagged = MENU_PLAY_TESTERS_ALREADY) { save { t.alreadyJoined(it) } })
+                addView(pill(t.NOT_NOW, primary = false, tagged = MENU_PLAY_MOVE_NOT_NOW) { save { t.notNow(it, System.currentTimeMillis()) } })
+                addView(pill(t.HIDE, primary = false, tagged = MENU_PLAY_MOVE_HIDE) { save { t.hide(it) } })
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = c.dp(4f) })
         }
     }
@@ -3724,17 +3915,23 @@ internal class PadScreen(context: Context, private val host: PadHost) : ViewGrou
         /** 1.2.6: a quick tile's tag is this and its item's name ("menu:tile:pocket_mode"). */
         const val MENU_TILE = "menu:tile:"
 
+        /** 1.6.75: the trackpad prompt's Open the Space button. */
+        const val SPACE_PROMPT_OPEN = "pad:space-prompt:open"
+
         /** 1.2.6: the room above a section's heading, a quick tile's height, and the wait before a Steady tile shows its state. */
         private const val SECTION_GAP = 24f
         private const val QUICK_TILE_DP = 76f
+
+        /** The smallest a quick tile's label goes to keep its words whole ([fitWords]). */
+        private const val MIN_TILE_LABEL_SP = 8f
         private const val QUICK_REFRESH_MS = 200L
 
-        /** Unreleased: the Google Play testers card and its buttons. */
-        const val MENU_PLAY_TESTERS = "menu:play-testers"
-        const val MENU_PLAY_TESTERS_JOIN = "menu:play-testers:join"
-        const val MENU_PLAY_TESTERS_PLAY = "menu:play-testers:play"
-        const val MENU_PLAY_TESTERS_NOT_NOW = "menu:play-testers:not-now"
-        const val MENU_PLAY_TESTERS_ALREADY = "menu:play-testers:already"
+        /** Unreleased: the "Pocket XR is on Google Play" card and its buttons, and the Play build's Rate row. */
+        const val MENU_PLAY_MOVE = "menu:play-move"
+        const val MENU_PLAY_MOVE_OPEN = "menu:play-move:open"
+        const val MENU_PLAY_MOVE_NOT_NOW = "menu:play-move:not-now"
+        const val MENU_PLAY_MOVE_HIDE = "menu:play-move:hide"
+        const val MENU_RATE = "menu:rate"
 
         /** Unreleased (John Davis): This window's Text size and Side by side 3D rows. */
         const val MENU_TEXT_SIZE = "menu:text-size"

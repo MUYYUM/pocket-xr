@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="core_shizuku_not_installed_helper">L\'assistant Pocket XR n\'est pas configuré</string>
+    <string name="core_shizuku_not_running_helper">L\'assistant Pocket XR n\'est pas lancé</string>
+    <string name="core_shizuku_no_permission_helper">L\'assistant Pocket XR n\'est pas encore autorisé</string>
+    <string name="core_shizuku_ready_helper">L\'assistant Pocket XR est prêt</string>
+    <string name="spatial_fix_open_shizuku_helper">Démarrer l\'assistant</string>
+    <string name="spatial_fix_allow_shizuku_helper">Configurer l\'assistant</string>
+    <string name="spatial_fix_get_shizuku_helper">Configurer l\'assistant</string>
+    <string name="spatial_flat_not_running_helper">Mode plat : l\'assistant Pocket XR n\'est pas lancé</string>
+    <string name="spatial_flat_not_running_reason_helper">Les panneaux d\'apps ont besoin de l\'assistant Pocket XR. Il s\'arrête au redémarrage du téléphone : touchez donc Démarrer l\'assistant. Le Wi-Fi et le débogage sans fil doivent être activés.</string>
+    <string name="spatial_flat_not_installed_helper">Mode plat : l\'assistant Pocket XR n\'est pas configuré</string>
+    <string name="spatial_flat_not_installed_reason_helper">Les panneaux d\'apps ont besoin de l\'assistant Pocket XR. Configurez-le une fois avec le débogage sans fil.</string>
+    <string name="helper_fix_starting">Démarrage de l\'assistant Pocket XR…</string>
+    <string name="helper_fix_started">L\'assistant Pocket XR est lancé.</string>
+    <string name="spatial_mode_needs_shizuku_helper">%1$s. Les panneaux d\'apps en ont besoin pour créer leurs écrans virtuels.</string>
+    <string name="spatial_route_shell_next_helper">l\'assistant Pocket XR est essayé ensuite</string>
+    <string name="spatial_route_start_shizuku_helper">%1$s : démarrez-le pour qu\'il puisse se connecter à la place</string>
+    <string name="spatial_wifi_needs_shizuku_helper">Pour lire et modifier le Wi-Fi depuis l\'Espace, l\'assistant Pocket XR doit être lancé.</string>
+    <string name="core_game_controller_gamepad_subtitle_helper">Une manette que les jeux voient comme réelle (nécessite l\'assistant Pocket XR)</string>
+    <string name="home_shizuku_failed_too_helper">L\'assistant Pocket XR n\'a pas pu ouvrir %1$s non plus : %2$s</string>
+    <string name="home_refused_trying_shizuku_helper">Android a refusé %1$s sur les lunettes (%2$s). Nouvel essai via l\'assistant Pocket XR.</string>
+    <string name="home_opened_in_slot_shizuku_helper">%1$s ouvert dans l\'emplacement %2$s sur les lunettes via l\'assistant Pocket XR.</string>
+    <string name="home_opened_full_screen_shizuku_helper">%1$s ouvert en plein écran sur les lunettes via l\'assistant Pocket XR, car le fenêtrage libre est désactivé.</string>
+    <string name="home_refused_start_shizuku_helper">Android a refusé %1$s sur les lunettes.%2$s Démarrez l\'assistant Pocket XR et Pocket XR pourra l\'ouvrir avec les droits shell. L\'assistant s\'arrête au redémarrage du téléphone. Redémarrez-le dans Pocket XR, Paramètres, Assistant Pocket XR, avec le Wi-Fi et le débogage sans fil activés.</string>
+    <string name="home_refused_setup_shizuku_helper">Android a refusé %1$s sur les lunettes.%2$s Configurez l\'assistant Pocket XR et Pocket XR pourra l\'ouvrir avec les droits shell. Il se trouve dans Pocket XR, Paramètres, Assistant Pocket XR.</string>
+    <string name="sys_shizuku_not_running_helper">L\'assistant Pocket XR n\'est pas lancé</string>
+    <string name="panel_shizuku_would_not_start_helper">L\'assistant Pocket XR n\'a pas pu démarrer le service des panneaux : %1$s</string>
+    <string name="panel_service_not_connected_shizuku_helper">Le service des panneaux n\'est pas connecté (assistant Pocket XR)</string>
+    <string name="space_waiting_shizuku_helper">En attente de l\'assistant Pocket XR</string>
+    <string name="space_shizuku_setup_helper">%1$s. Sur le téléphone, ouvrez Pocket XR, Paramètres, Assistant Pocket XR.</string>
+    <string name="pad_shizuku_start_helper">L\'assistant Pocket XR n\'est pas lancé. Démarrez-le pour les fenêtres d\'apps. Le Wi-Fi et le débogage sans fil doivent être activés.</string>
+    <string name="pad_shizuku_start_action_helper">Touchez ici pour le démarrer</string>
+    <string name="head_usb_ethernet_helper">Ethernet USB (eth0, eth1) via l\'assistant Pocket XR :</string>
+    <string name="head_routes_order_helper">Chemins, dans l\'ordre essayé (le socket propre à l\'app, puis l\'assistant Pocket XR) :</string>
+    <string name="home_shizuku_setup_title_helper">Configuration unique : assistant Pocket XR</string>
+    <string name="home_shizuku_why_helper">Les panneaux d\'apps ont besoin de l\'assistant Pocket XR. Il permet à Pocket XR de créer les écrans virtuels où tournent les apps, d\'y lancer les apps et de leur transmettre vos clics. En attendant, les apps s\'ouvrent dans des fenêtres DeX plates. Rien à installer. Vous l\'associez une fois avec le débogage sans fil.</string>
+    <string name="home_shizuku_after_reboot_helper">L\'assistant s\'arrête au redémarrage du téléphone. Touchez Démarrer l\'assistant ici, ou dans Paramètres, Assistant Pocket XR. Le Wi-Fi et le débogage sans fil doivent être activés.</string>
+    <string name="home_secure_note_helper">Les vidéos protégées apparaissent en noir sur les panneaux. Les apps qui marquent leurs fenêtres comme sécurisées (FLAG_SECURE, vidéo avec DRM comme Netflix, certaines apps bancaires) ne peuvent pas être capturées dans un panneau, même avec l\'assistant Pocket XR. Ouvrez-les en mode DeX plat.</string>
+    <string name="home_plain_display_help_helper">Quand l\'assistant Pocket XR est lancé, DeX est désactivé pour la session de l\'Espace au branchement, afin que l\'Espace remplisse les lunettes. Chaque paramètre modifié est consigné et rétabli à la fermeture de l\'Espace ou au débranchement des lunettes. Si cela ne marche pas en quelques secondes, DeX revient et l\'Espace s\'ouvre comme avant.</string>
+    <string name="home_spatial_windows_detail_helper">Taille de l\'écran, 3D, écart des yeux, halo et couleur des fenêtres, pointeur de la main ; assistant Pocket XR</string>
+    <string name="home_desktop_shizuku_note_helper">Vous ne les trouvez pas ? Pocket XR peut activer ces mêmes paramètres pour vous via l\'assistant Pocket XR.</string>
+    <string name="home_desktop_shizuku_button_helper">Activer avec l\'assistant Pocket XR</string>
+    <string name="home_desktop_shizuku_not_running_helper">L\'assistant Pocket XR n\'est pas lancé. Démarrez-le dans Paramètres, Assistant Pocket XR.</string>
+    <string name="home_desktop_shizuku_permission_helper">L\'assistant Pocket XR n\'est pas encore prêt. Ouvrez Paramètres, Assistant Pocket XR, puis réessayez.</string>
+    <string name="home_desktop_mode_on_helper">Les apps peuvent s\'ouvrir sur les lunettes, mais la diffusion propre du téléphone vers les lunettes et ses modes restent désactivés jusqu\'à ce que vous désactiviez ceci. Nécessite l\'assistant Pocket XR.</string>
+    <string name="home_desktop_mode_off_button_helper">Désactiver avec l\'assistant Pocket XR</string>
+
+    <!-- The setup screen and the tour: one button that does the next missing step itself (stage 2). -->
+    <string name="helper_setup_intro">Pocket XR démarre son propre assistant pour le Space et ses fenêtres d\'apps. Rien à installer. Touchez le bouton et Pocket XR vous amène à chaque réglage nécessaire.</string>
+    <string name="helper_setup_status_not_paired">Pas encore configuré.</string>
+    <string name="helper_setup_status_stopped">Associé. L\'assistant n\'est pas lancé.</string>
+    <string name="helper_setup_status_starting">Démarrage de l\'assistant…</string>
+    <string name="helper_setup_ready">Prêt. L\'assistant Pocket XR est lancé.</string>
+    <string name="helper_setup_after_restart">Après un redémarrage du téléphone, touchez une fois Démarrer l\'assistant. Le Wi-Fi doit être activé. Inutile d\'associer à nouveau.</string>
+    <string name="helper_setup_check_developer">Options de développement activées</string>
+    <string name="helper_setup_check_wireless">Débogage sans fil activé</string>
+    <string name="helper_setup_check_paired">Associé à Pocket XR</string>
+    <string name="helper_setup_next_developer">Paramètres s\'ouvre sur À propos du téléphone. Touchez sept fois Numéro de version. Sur Samsung, il se trouve dans Informations sur le logiciel. Pocket XR continue tout seul.</string>
+    <string name="helper_setup_next_pair_wireless_off">Paramètres s\'ouvre sur Débogage sans fil. Activez-le, touchez les mots Débogage sans fil, puis « Associer l\'appareil avec un code d\'association ». Saisissez le code dans la notification de Pocket XR.</string>
+    <string name="helper_setup_next_pair">Paramètres s\'ouvre sur Débogage sans fil. Touchez les mots Débogage sans fil, puis « Associer l\'appareil avec un code d\'association ». Saisissez le code dans la notification de Pocket XR.</string>
+    <string name="helper_setup_next_wireless">Paramètres s\'ouvre sur Débogage sans fil. Activez-le et l\'assistant démarre tout seul.</string>
+    <string name="helper_setup_next_start">L\'assistant démarre dans quelques secondes. Le Wi-Fi doit être activé.</string>
+    <string name="helper_setup_wireless_off">L\'assistant n\'a pas pu joindre Débogage sans fil. Activez-le, avec le téléphone en Wi-Fi, et l\'assistant démarre tout seul.</string>
+    <string name="helper_setup_notif_paired_text">Démarrage de l\'assistant. Pocket XR revient dès qu\'il est prêt.</string>
+    <string name="helper_setup_notif_timeout">Aucun code d\'association en 3 minutes. Touchez Configurer l\'assistant dans Pocket XR pour réessayer.</string>
+    <string name="helper_setup_button_pair">Associer avec un code</string>
+    <string name="helper_setup_button_notifications">Autoriser les notifications</string>
+    <string name="helper_setup_pair_again">Associer à nouveau</string>
+    <string name="helper_setup_next_notifications">Les notifications de Pocket XR sont désactivées. Le code d\'association se saisit dans une notification. Activez-les, puis revenez ici.</string>
+</resources>

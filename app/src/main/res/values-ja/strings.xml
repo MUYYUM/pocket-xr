@@ -64,6 +64,7 @@
     <string name="space_task_bluetooth_access">Bluetooth へのアクセス</string>
     <string name="space_fit_video_on">動画に合わせる: 16:9、スマホのレイアウト</string>
     <string name="space_fit_video_off">動画に合わせる: オフ</string>
+    <string name="space_fit_video_back_hint">「動画に合わせる」ではプレーヤーが全面表示のままです。もう一度「動画に合わせる」を押すと解除されます。</string>
     <string name="space_lock_screens_on">画面のロックがオンです</string>
     <string name="space_shape">形 %1$s</string>
     <string name="space_pick_app_for">%1$s 用のアプリを選択</string>
@@ -159,6 +160,8 @@
     <string name="pad_shape_of">%1$s の形</string>
     <string name="pad_side_by_side_in">%1$s で 3D サイドバイサイド</string>
     <string name="pad_side_by_side_subtitle">左右 2 つに分かれた動画向け。それぞれの目に片方が見えます。</string>
+    <string name="pad_side_by_side_full">フル サイドバイサイド</string>
+    <string name="pad_side_by_side_full_subtitle">引き伸ばされて見えるフル SBS 動画向け。それぞれの半分が元の形を保ちます</string>
     <string name="pad_swipe_scroll_in">%1$s でスワイプしてスクロール</string>
     <string name="pad_swipe_scroll_subtitle">スクロールでアプリ上を指でなぞります。動画のミニプレーヤーやタブの切り替えなどのスワイプ操作向けです。</string>
     <string name="space_swipe_scroll_on">スワイプしてスクロール オン</string>
@@ -243,6 +246,7 @@
     <string name="pad_dev_draw_smoothing">描画スムージング</string>
     <string name="pad_dev_auto_glasses_view">グラスの 3D / 2D を切り替え</string>
     <string name="pad_dev_factory_calibration">工場キャリブレーション</string>
+    <string name="pad_dev_mag_yaw">磁気センサーによる向き保持</string>
     <string name="pad_dev_npu_hands">NPU でハンド処理</string>
     <string name="pad_dev_device_windows">スマホのスリープ中もウィンドウを動かし続ける（テスト）</string>
     <string name="pad_dev_native_buffer">トラックパッドを画面本来の解像度で表示</string>
@@ -377,6 +381,9 @@
     <string name="pad_auto_glasses_view_off">グラスの 3D / 2D はグラス側の操作に任せます。</string>
     <string name="pad_factory_calibration_on">工場キャリブレーション: オン。</string>
     <string name="pad_factory_calibration_off">工場キャリブレーション: オフ。</string>
+    <string name="pad_mag_yaw_on">磁気センサーによる向き保持: オン。</string>
+    <string name="pad_mag_yaw_off">磁気センサーによる向き保持: オフ。</string>
+    <string name="head_glasses_went_quiet">グラスからヘッドトラッキングが届かなくなりました。いったん抜いて、もう一度接続してください。</string>
     <string name="pad_distance_correction_on">グラスの 3D 距離に合わせて両目を中央に揃えました。</string>
     <string name="pad_distance_correction_off">距離補正: オフ。</string>
     <string name="pad_phone_not_locked">スマホはロックされていません。</string>
@@ -555,7 +562,7 @@
     </plurals>
     <string name="hands_could_not_save">モデルを保存できませんでした</string>
     <string name="hands_download_failed">ダウンロードに失敗しました: %1$s</string>
-    <string name="hands_no_camera">このグラスにはハンドトラッキング用のカメラがありません（XREAL Aura にはあります）。トラックパッドと空間マウスは通常どおり使えます。</string>
+    <string name="hands_no_camera">このグラスにはハンドトラッキング用のカメラがありません（XREAL Aura、XREAL Eye を付けた XREAL One、VITURE Luma Pro・Luma Ultra・Beast にはあります）。トラックパッドと空間マウスは通常どおり使えます。</string>
     <string name="hands_needs_camera_permission">カメラの権限（USB カメラを許可する前に Android が必要とします）</string>
     <string name="hands_needs_usb_access">%1$s への USB アクセス</string>
     <string name="hands_needs_model">MediaPipe のハンドモデルをダウンロード（約 7.5 MB、初回のみ）</string>
@@ -839,6 +846,8 @@
     <string name="core_settings_home">設定を開く</string>
     <string name="core_settings_home_hint">「接続済みデバイス」、「Samsung DeX」に進んでオンにしてから、戻ってきてください。</string>
     <string name="core_mirror_message_other">グラスがミラーモードのため、アプリをグラスで開けません。スマホの画面をコピーするのではなく、グラスに拡張する必要があります。手順は下にあります。</string>
+    <string name="mirror_only_title">Pocket XR はこのグラスでは開けません</string>
+    <string name="core_mirror_only_no_dex">このスマホは画面をグラスにミラーリングすることしかできません。Pocket XR ヘルパーを使っても、Android はグラス上でアプリを開くことを許可しません。Pocket XR には Samsung DeX か、画面をグラスに拡張できるスマホが必要です。</string>
     <string name="core_settings_developer">開発者向けオプションを開く</string>
     <string name="core_settings_developer_hint">開発者向けオプションで \"Force desktop mode\", \"Enable freeform windows\", \"Force activities to be resizable\" をオンにし、\"Enable desktop experience features\" があればそれもオンにします。スマホを再起動してからグラスをつないでください。スマホによって名前が少し違うことがあります。</string>
     <string name="core_settings_home_other_hint">外部ディスプレイまたはデスクトップモードの設定を探し、グラスをミラーから拡張に切り替えてください。見つからない場合は、開発者向けオプションをオンにして、そこにあるスイッチを使ってください。</string>
@@ -850,6 +859,12 @@
     <string name="home_desktop_shizuku_not_running">Shizuku が動いていません。Shizuku を開いて起動してから、もう一度お試しください。</string>
     <string name="home_desktop_shizuku_permission">Shizuku の確認画面で Pocket XR を許可してから、もう一度お試しください。</string>
     <string name="home_desktop_shizuku_failed">設定を変更できませんでした: %1$s</string>
+    <string name="home_desktop_shizuku_casting">オンの間は、再起動してもスマホ自体のグラスへのキャストが動きません。ここでオフに戻せます。</string>
+    <string name="home_desktop_mode_title">グラスのデスクトップモードがオンです</string>
+    <string name="home_desktop_mode_on">アプリをグラスで開けますが、オフにするまでスマホ自体のグラスへのキャストとそのモードは使えません。Shizuku が必要です。</string>
+    <string name="home_desktop_mode_working">オフにしています</string>
+    <string name="home_desktop_mode_off_button">Shizuku でオフにする</string>
+    <string name="home_desktop_mode_off_done">オフにしました。スマホを再起動してからグラスをつなぐと、またスマホの画面を映します。</string>
     <string name="core_display_type_unknown">不明な種類</string>
     <string name="core_display_type_internal">内蔵</string>
     <string name="core_display_type_external">外部有線（USB-C DisplayPort または HDMI）</string>
@@ -863,18 +878,21 @@
     <string name="core_display_kind_type">%1$s、%2$s（%3$s）</string>
     <string name="core_display_summary">%1$s、%2$dx%3$d、%4$d Hz（ディスプレイ %5$d）</string>
     <string name="core_glasses_ready_notification">Pocket XR はグラスの準備ができています</string>
+    <string name="core_open_on_plug_in">グラスを接続したらグラスで開く</string>
+    <string name="core_open_on_plug_in_subtitle">オフ：グラスを接続しても Pocket XR は開かず、グラスにはスマートフォンの画面か本体のグラスモードが表示されます。使いたいときに自分で開いてください。</string>
     <string name="core_shizuku_not_installed">Shizuku がインストールされていません</string>
     <string name="core_shizuku_not_running">Shizuku はインストール済みですが、実行されていません</string>
     <string name="core_shizuku_no_permission">Shizuku は実行中ですが、Pocket XR がまだ許可されていません</string>
     <string name="core_shizuku_ready">Shizuku の準備ができています</string>
     <string name="core_send_logs">Mike にログを送信</string>
     <string name="core_send_logs_what">Pocket XR のログとヘッドトラッキングの診断情報を 1 つの zip にして、アプリのバージョン、スマホ、Android のバージョン、グラスの情報とともに Mike にメールで送ります。メールアドレス、アカウント、Wi-Fi と Bluetooth のデバイス名、IP アドレスは取り除かれます。送信をタップするまで何も送られません。</string>
-    <string name="core_testers_title">Pocket XR の Google Play 公開にご協力ください</string>
-    <string name="core_testers_body">2 回のタップでテスターに参加できます。Play からインストールする前に、このアプリをアンインストールする必要があります: まず設定を保存し（「ヘルプなど」、「設定をファイルに保存」）、Play 版で復元してください。</string>
-    <string name="core_testers_join">参加</string>
-    <string name="core_testers_open_play">Play の招待を開く</string>
-    <string name="core_testers_not_now">今はしない</string>
-    <string name="core_testers_already_joined">参加済み</string>
+    <string name="core_play_move_title">Pocket XR は Google Play で入手できます</string>
+    <string name="core_play_move_body">Play からアップデートを受け取り、レビューも書けます。まず設定を保存し（「ヘルプなど」、「設定をファイルに保存」）、このアプリをアンインストールしてから Play 版で復元してください。</string>
+    <string name="core_play_move_open">Google Play を開く</string>
+    <string name="core_play_move_not_now">今はしない</string>
+    <string name="core_play_move_hide">今後表示しない</string>
+    <string name="core_review_row">Google Play で Pocket XR を評価</string>
+    <string name="core_review_row_subtitle">ひと言のレビューがほかの人の参考になります</string>
     <string name="core_support_label">ビールをおごる</string>
     <string name="core_support_description">Ko-fi でビールをおごる。ブラウザで ko-fi.com を開きます。</string>
     <string name="core_support_description_play">ビールをおごる: Google Play での1回限りのチップです。</string>
@@ -1178,6 +1196,8 @@
     <string name="spatial_sbs_mono_notice">3D サイドバイサイド: 奥行きを見るにはグラスを 3D に切り替えてください</string>
     <string name="spatial_sbs_switching_notice">3D サイドバイサイド: グラスを 3D に切り替えています</string>
     <string name="spatial_sbs_off_notice">3D サイドバイサイド オフ</string>
+    <string name="spatial_sbs_half_notice">ハーフ サイドバイサイド: それぞれの半分をウィンドウ全体に表示</string>
+    <string name="spatial_sbs_full_notice">フル サイドバイサイド: それぞれの半分が元の形を保ちます</string>
     <string name="spatial_panel_display_stopped">Android がパネルのディスプレイ %1$d を停止しました</string>
     <string name="spatial_panel_opening">%1$s を開いています</string>
     <string name="spatial_panel_opening_try">%1$s を開いています（%2$d/%3$d 回目）</string>
@@ -1263,9 +1283,11 @@
     <string name="tour_shizuku">Shizuku</string>
     <string name="tour_shizuku_what">Pocket XR が、アプリごとに浮かぶウィンドウを用意するために使う無料アプリです。これがないと、アプリは通常のデスクトップウィンドウとして開きます。</string>
     <string name="tour_shizuku_not_installed">まだインストールされていません。</string>
-    <string name="tour_shizuku_not_running">インストール済みですが、実行されていません。Shizuku を開いて起動してください。方法は Shizuku アプリに表示されます。スマホを再起動したら、もう一度起動してください。</string>
+    <string name="tour_shizuku_not_running">インストール済みですが、実行されていません。初回は次の手順でワイヤレスデバッグを使って起動してください。</string>
     <string name="tour_shizuku_no_permission">実行中です。次に、Pocket XR に使用を許可してください。</string>
     <string name="tour_shizuku_ready">準備完了です。</string>
+    <string name="tour_shizuku_root">root で実行されています。このバージョンの Android では root でアプリのウィンドウを開けないため、代わりにワイヤレスデバッグで Shizuku を起動してください。</string>
+    <string name="tour_shizuku_root_start">Shizuku を開き、root 化した端末用の「開始」ではなく、「ワイヤレスデバッグ経由で起動」の「開始」をタップします。</string>
     <string name="tour_shizuku_get">Shizuku を入手</string>
     <string name="tour_shizuku_open">Shizuku を開く</string>
     <string name="tour_shizuku_allow">Pocket XR を許可</string>

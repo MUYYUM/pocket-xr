@@ -54,6 +54,18 @@ class HandsPrefs(context: Context) {
             GlassesCameraProvider.twoHands = value
         }
 
+    /**
+     * 12 December 2026 (Mike: touch the windows like a tablet, as Android XR does on the Aura's puck): point with the index
+     * finger and push the hand forward to touch, drag to scroll ([com.hayeco.flipspaces.core.hands.PokeRecognizer]). Off
+     * by default while it is untried on glasses; pinching works as before either way.
+     */
+    var fingerTouch: Boolean
+        get() = prefs.getBoolean(KEY_FINGER_TOUCH, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_FINGER_TOUCH, value).apply()
+            HandFeed.fingerTouch = value
+        }
+
     /** The "tick Always open Pocket XR" hint was shown once. */
     var usbHintShown: Boolean
         get() = prefs.getBoolean(KEY_USB_HINT, false)
@@ -72,5 +84,6 @@ class HandsPrefs(context: Context) {
         const val KEY_MIC_ASKED = "mic_asked"
         const val KEY_TWO_HANDS = "two_hands"
         const val KEY_NPU_HANDS = "npu_hands"
+        const val KEY_FINGER_TOUCH = "finger_touch"
     }
 }

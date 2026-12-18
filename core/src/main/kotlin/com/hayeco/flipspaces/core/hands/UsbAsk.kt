@@ -70,10 +70,21 @@ object UsbAsk {
     /**
      * The setup screen's hint. With RECORD_AUDIO Android shows the "Always" box on the single
      * plug-in prompt; without it the box is hidden, so the hint asks for that first.
+     *
+     * [glassesName] is the USB product name of the plugged-in glasses, which is the name Android's prompt shows.
+     * 1.6.93 (a VITURE Luma Ultra tester, 15 Dec 2026): the hint always said "XREAL Aura", even with other glasses.
+     * Null keeps the text as written.
      */
-    fun hint(recordAudioGranted: Boolean): String = if (recordAudioGranted) {
-        UiText.get("core_usb_hint_always", "When you plug the glasses in, Android shows one prompt, \"Open Pocket XR to handle XREAL Aura?\". Tick \"Always open Pocket XR when XREAL Aura is connected\" and tap OK. After that Pocket XR opens with the glasses and no prompt shows again.")
+    fun hint(recordAudioGranted: Boolean, glassesName: String? = null): String = if (recordAudioGranted) {
+        withName(UiText.get("core_usb_hint_always", "When you plug the glasses in, Android shows one prompt, \"Open Pocket XR to handle XREAL Aura?\". Tick \"Always open Pocket XR when XREAL Aura is connected\" and tap OK. After that Pocket XR opens with the glasses and no prompt shows again."), glassesName)
     } else {
         UiText.get("core_usb_hint_microphone", "Android only offers \"Always\" on the plug-in prompt once Pocket XR has the microphone permission, because the glasses have a microphone. Allow it here, then tick Always on the next plug-in.")
+    }
+
+    private const val AURA = "XREAL Aura"
+
+    private fun withName(text: String, glassesName: String?): String {
+        val name = glassesName?.trim()?.takeIf { it.isNotEmpty() } ?: return text
+        return text.replace(AURA, name)
     }
 }

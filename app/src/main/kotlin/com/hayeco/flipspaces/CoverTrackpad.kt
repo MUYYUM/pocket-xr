@@ -53,7 +53,7 @@ object CoverTrackpad {
     private val spaceListener: (Boolean) -> Unit = { active ->
         main.post {
             if (active) {
-                apply(handover.spaceStarted(reading(), place(), SystemClock.uptimeMillis()))
+                apply(handover.spaceStarted(reading(), place(), SystemClock.uptimeMillis(), phoneDisplayIds()))
             } else {
                 handover.spaceEnded()
                 Log.i(TAG, "the Space ended; the trackpad is left where it is")
@@ -62,9 +62,27 @@ object CoverTrackpad {
     }
 
     private val displays = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) = changed()
-        override fun onDisplayRemoved(displayId: Int) = changed()
+        override fun onDisplayAdded(displayId: Int) {
+            logOtherDisplay(displayId, "added")
+            changed()
+        }
+        override fun onDisplayRemoved(displayId: Int) {
+            logOtherDisplay(displayId, "removed")
+            changed()
+        }
         override fun onDisplayChanged(displayId: Int) = changed()
+    }
+
+    /**
+     * 1.6.84 (a tester on a VITURE neckband, issue #273): displays not of Pocket XR's came and went as its windows went
+     * empty, and the log named none of them. A display that is not a Pocket XR panel is named here, with its flags and owner.
+     */
+    private fun logOtherDisplay(displayId: Int, what: String) {
+        if (displayId in PanelHost.reportedDisplayIds) return
+        val d = appContext?.getSystemService(DisplayManager::class.java)?.getDisplay(displayId)
+        if (d != null && PanelDisplayFilter.isOwnPanel(displayId, d.name, PanelHost.reportedDisplayIds)) return
+        val about = if (d == null) "gone" else "\"${d.name}\", ${d.mode.physicalWidth}x${d.mode.physicalHeight}, flags 0x${Integer.toHexString(d.flags)}, owner ${runCatching { Display::class.java.getMethod("getOwnerPackageName").invoke(d) }.getOrNull() ?: "not known"}"
+        Log.i(TAG, "display $displayId $what (not Pocket XR's): $about")
     }
 
     fun start(context: Context) {
@@ -114,7 +132,7 @@ object CoverTrackpad {
     }
 
     private fun step() {
-        val s = handover.step(place(), SystemClock.uptimeMillis()) ?: return
+        val s = handover.step(place(), SystemClock.uptimeMillis(), phoneDisplayIds()) ?: return
         apply(s)
     }
 
@@ -181,10 +199,23 @@ object CoverTrackpad {
      * 0.5.18: a built in presentation display is kept, as the Flip7's cover
      * (display 1, INTERNAL, FLAG_PRESENTATION) is one ([PhoneScreenFilter]).
      */
-    fun reading(): PostureReading {
-        val dm = appContext?.getSystemService(DisplayManager::class.java) ?: return FoldPosture.read(emptyList())
+    fun reading(): PostureReading = FoldPosture.read(phoneScreens())
+
+    /**
+     * 1.6.81 (issue #273): the ids of the phone's own screens, on or off, and the glasses, so the trackpad is not moved
+     * off a display that is none of them (SpaceWalker's window on a VITURE neckband). A trackpad on the glasses still
+     * moves to the phone as before. Null when the phone's screens cannot be read: any display counts then.
+     */
+    private fun phoneDisplayIds(): Set<Int>? {
+        val phone = phoneScreens().map { it.displayId }.toSet().takeIf { it.isNotEmpty() } ?: return null
         val glasses = GlassesAutoOpen.glassesDisplayId()
-        val screens = dm.displays.filter { d ->
+        return if (glasses != null && glasses >= 0) phone + glasses else phone
+    }
+
+    private fun phoneScreens(): List<PhoneScreen> {
+        val dm = appContext?.getSystemService(DisplayManager::class.java) ?: return emptyList()
+        val glasses = GlassesAutoOpen.glassesDisplayId()
+        return dm.displays.filter { d ->
             PhoneScreenFilter.keep(
                 PhoneScreenFilter.Listed(
                     d.displayId, d.flags, displayType(d),
@@ -199,7 +230,6 @@ object CoverTrackpad {
             d.getRealMetrics(m)
             PhoneScreen(d.displayId, m.widthPixels, m.heightPixels, m.densityDpi, d.state == Display.STATE_ON || d.state == Display.STATE_VR || d.state == Display.STATE_ON_SUSPEND)
         }
-        return FoldPosture.read(screens)
     }
 
     /** Android's hidden display type (1 internal, 2 external, 5 virtual), or null where it cannot be read. */

@@ -5,6 +5,7 @@
     <string name="pointer_service_description">让你在 Pocket XR 中用手或手机屏幕控制 XR 眼镜。它会在眼镜上绘制光标，读取应用窗口在眼镜显示屏上的位置（位置、大小和窗口标题）以及那里 DeX 窗口标题栏中按钮的标签，并在那里执行点按和拖动，让你可以点击、移动窗口和调整窗口大小。它不会在手机自身的屏幕上做任何操作，不会读取你输入的内容或应用窗口内的内容，也不会把任何数据发出手机。</string>
     <string name="addon_link_permission_label">Pocket XR 附加组件连接</string>
     <string name="addon_setup_intro">Pocket XR 的两项可选服务。每项服务都会保持关闭，直到你在下方同意并在 Android 设置中将其开启。</string>
+    <string name="addon_back">返回</string>
     <string name="addon_setup_it_reads">它会读取：</string>
     <string name="addon_setup_on">已开启。你可以随时在 Android 设置中将其关闭。</string>
     <string name="addon_setup_open_settings">打开设置</string>

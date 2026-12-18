@@ -75,8 +75,8 @@ data class SpaceSettings(
     val windowGlowColor: Int = com.hayeco.flipspaces.core.spatial.WindowGlow.DEFAULT_COLOR,
     /** Readability: every window's text 4/3 the size ([com.hayeco.flipspaces.core.spatial.Readability]), off by default. */
     val readability: Boolean = false,
-    /** 1.6.37: what is behind the windows ([com.hayeco.flipspaces.core.spatial.Wallpaper]), none until chosen. */
-    val wallpaper: com.hayeco.flipspaces.core.spatial.Wallpaper.Settings = com.hayeco.flipspaces.core.spatial.Wallpaper.Settings(),
+    // 1.6.75: the wallpaper left these settings for a screen of its own (WallpaperActivity), so a change there is never
+    // written back over by this screen's older copy.
 )
 
 @Composable
@@ -98,10 +98,6 @@ fun SpatialScreen(
     onReset: () -> Unit,
     onAllowShizuku: () -> Unit,
     onGetShizuku: () -> Unit,
-    /** 1.6.37: your wallpaper picture's preview (null while none is saved), whether it is a panorama, and a new one. */
-    wallpaperPicture: android.graphics.Bitmap? = null,
-    wallpaperPanorama: Boolean = false,
-    onWallpaperPicture: (android.net.Uri) -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(message) {
@@ -144,7 +140,8 @@ fun SpatialScreen(
                 }
             }
             item { SettingsCard(settings, onSettings) }
-            item { WallpaperCard(settings.wallpaper, wallpaperPicture, wallpaperPanorama, { onSettings(settings.copy(wallpaper = it)) }, onWallpaperPicture) }
+            // 1.6.75 (Mike: wallpapers far easier to find): the Wallpaper card moved to a screen of its own, near the top of
+            // Pocket XR Settings and on the trackpad Menu, rather than fifth down here.
             // 0.5.101 (Mike's settings audit): the app list is gone from here (the launcher on the glasses and Advanced on
             // the main screen open apps); the plain display test is under Developer; and a reset to the defaults.
             item { DeveloperCard(settings, onSettings) }
@@ -170,7 +167,8 @@ private fun ModeCard(
                 glassesName?.let { stringResource(R.string.home_glasses_name, it) } ?: stringResource(R.string.home_glasses_not_connected),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text(stringResource(R.string.home_secure_note), style = MaterialTheme.typography.bodySmall)
+            // Unreleased (built-in helper, stage 2): names the helper, not Shizuku, while it is the backend.
+            Text(stringResource(if (com.hayeco.flipspaces.platform.ShellAccess.builtIn()) R.string.home_secure_note_helper else R.string.home_secure_note), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onOpenSpace, enabled = glassesName != null && choice.mode != SpatialMode.FLAT) {
                     Text(if (space.running) stringResource(R.string.home_show_space) else stringResource(R.string.home_open_space))
@@ -186,6 +184,12 @@ private fun ModeCard(
 
 @Composable
 private fun ShizukuCard(status: ShizukuStatus, onAllow: () -> Unit, onGet: () -> Unit) {
+    // Unreleased (built-in helper, stage 2): with Pocket XR's own helper there is nothing to install, so a short helper
+    // card with one button replaces the six Shizuku steps. [status] is the helper's, read as a ShizukuStatus.
+    if (com.hayeco.flipspaces.platform.ShellAccess.builtIn()) {
+        HelperCard(status)
+        return
+    }
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -209,6 +213,35 @@ private fun ShizukuCard(status: ShizukuStatus, onAllow: () -> Unit, onGet: () ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (status == ShizukuStatus.NOT_INSTALLED) OutlinedButton(onClick = onGet) { Text(stringResource(R.string.home_get_shizuku)) }
                 if (status == ShizukuStatus.NO_PERMISSION) Button(onClick = onAllow) { Text(stringResource(R.string.home_allow_pocket_xr)) }
+            }
+        }
+    }
+}
+
+/**
+ * Unreleased (built-in helper, stage 2): the helper's state and one button. Not set up opens its setup screen; set up
+ * but stopped (after a restart) starts it ([HelperFix.start], which opens the setup screen itself if that fails).
+ */
+@Composable
+private fun HelperCard(status: ShizukuStatus) {
+    val context = LocalContext.current
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.home_shizuku_setup_title_helper), style = MaterialTheme.typography.titleMedium)
+            Text(status.label + ".", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.home_shizuku_why_helper), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.home_shizuku_after_reboot_helper), style = MaterialTheme.typography.bodySmall)
+            if (status == ShizukuStatus.NOT_RUNNING) {
+                Button(onClick = { com.hayeco.flipspaces.platform.helper.HelperFix.start(context) }) {
+                    Text(stringResource(R.string.spatial_fix_open_shizuku_helper))
+                }
+            } else {
+                Button(onClick = { com.hayeco.flipspaces.platform.helper.HelperFix.openSetup(context) }) {
+                    Text(stringResource(R.string.spatial_fix_get_shizuku_helper))
+                }
             }
         }
     }
@@ -381,9 +414,11 @@ private fun DeveloperCard(settings: SpaceSettings, onChange: (SpaceSettings) -> 
             if (open) {
                 Toggle(stringResource(R.string.home_plain_display), settings.plainDisplay) { onChange(settings.copy(plainDisplay = it)) }
                 Text(
-                    stringResource(R.string.home_plain_display_help),
+                    // Unreleased (built-in helper, stage 2): names the helper, not Shizuku, while it is the backend.
+                    stringResource(if (com.hayeco.flipspaces.platform.ShellAccess.builtIn()) R.string.home_plain_display_help_helper else R.string.home_plain_display_help),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                // Unreleased (built-in helper, stage 2): the helper's setup moved to a row of the main Settings list.
             }
         }
     }

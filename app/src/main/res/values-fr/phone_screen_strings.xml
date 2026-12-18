@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">Ce téléphone</string>
+    <string name="phone_screen_on_phone">Cette fenêtre affiche l\'écran de votre téléphone dans vos lunettes. Ouvrez-la depuis l\'Espace dans vos lunettes.</string>
+    <string name="phone_screen_no_service">L\'écran de votre téléphone ne peut pas encore être affiché : le service des panneaux n\'est pas connecté. Ouvrez d\'abord l\'Espace dans vos lunettes.</string>
+    <string name="phone_screen_refused">Android n\'a pas voulu afficher l\'écran de votre téléphone ici : %1$s</string>
+</resources>

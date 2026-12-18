@@ -8,9 +8,11 @@
     <string name="wallpaper_dusk">Atardecer</string>
     <string name="wallpaper_aurora">Aurora</string>
     <string name="wallpaper_studio">Estudio</string>
+    <string name="wallpaper_ringed_planet">Planeta con anillos</string>
     <string name="wallpaper_picture">Tu imagen</string>
     <string name="wallpaper_brightness">Brillo: %1$d %%</string>
     <string name="wallpaper_picture_width">Ancho de la imagen: %1$d°</string>
+    <string name="wallpaper_turn">Giro: %1$d°</string>
     <string name="wallpaper_picture_help">Un panorama de 360° (el doble de ancho que de alto) te rodea por completo. Cualquier otra imagen es una gran pantalla delante, iluminada por sus propios colores.</string>
     <string name="wallpaper_choose">Elegir una imagen</string>
     <string name="wallpaper_change">Elegir otra imagen</string>
@@ -18,4 +20,9 @@
     <string name="wallpaper_saved_panorama">Panorama listo: %1$d × %2$d, a tu alrededor</string>
     <string name="wallpaper_not_saved">No se pudo abrir esa imagen</string>
     <string name="wallpaper_chosen">%1$s, elegido</string>
+    <!-- Unreleased: the lenses' dimming film darkened behind a wallpaper (XREAL Aura and others with one) -->
+    <string name="wallpaper_darken">Oscurecer las lentes</string>
+    <string name="wallpaper_darken_help">En las gafas que lo permiten, las lentes se oscurecen para que la escena tape la habitación. Desactivado, ves la habitación a través de ella.</string>
+    <string name="wallpaper_motion">Movimiento</string>
+    <string name="wallpaper_motion_help">La aurora, las estrellas, las nubes y el polvo se mueven despacio. Desactivado, la escena se queda quieta.</string>
 </resources>

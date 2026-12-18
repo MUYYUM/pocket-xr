@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="shell_helper_title">Помощник Pocket XR</string>
+    <string name="home_shell_helper">Помощник Pocket XR</string>
+    <string name="home_shell_helper_running">Запущен</string>
+    <string name="home_shell_helper_starting">Запускается…</string>
+    <string name="home_shell_helper_stopped">Подключён, не запущен</string>
+    <string name="home_shell_helper_not_set_up">Не настроен</string>
+    <string name="home_shell_helper_shizuku">Используется Shizuku</string>
+    <string name="shell_helper_tried">Проверено на Galaxy Z Flip 7. Если что-то не работает, нажмите «Отправить журналы».</string>
+    <string name="shell_helper_stop">Остановить</string>
+    <string name="shell_helper_forget">Забыть подключение</string>
+    <string name="shell_helper_problem">Последняя проблема</string>
+    <string name="shell_helper_send_logs">Отправить журналы</string>
+    <string name="shell_helper_shizuku_hint">Уже пользуетесь Shizuku?</string>
+    <string name="shell_helper_use_shizuku">Использовать Shizuku вместо помощника</string>
+    <string name="shell_helper_using_shizuku">Pocket XR использует Shizuku. Собственный помощник не используется.</string>
+    <string name="shell_helper_use_helper">Использовать помощника Pocket XR вместо Shizuku</string>
+    <string name="shell_helper_channel">Подключение помощника Pocket XR</string>
+    <string name="shell_helper_notif_searching_title">Ожидание кода подключения</string>
+    <string name="shell_helper_notif_searching_text">В «Отладке по Wi-Fi» нажмите «Подключить устройство с помощью кода подключения».</string>
+    <string name="shell_helper_notif_found_title">Код подключения найден</string>
+    <string name="shell_helper_notif_found_text">Нажмите «Ввести код» и введите 6-значный код, который показывает «Отладка по Wi-Fi».</string>
+    <string name="shell_helper_notif_reply">Ввести код</string>
+    <string name="shell_helper_notif_code_label">6-значный код</string>
+    <string name="shell_helper_notif_bad_code">Это не 6-значный код. Попробуйте ещё раз.</string>
+    <string name="shell_helper_notif_pairing">Подключение…</string>
+    <string name="shell_helper_notif_paired_title">Pocket XR подключён</string>
+    <string name="shell_helper_notif_failed_title">Подключиться не удалось</string>
+</resources>

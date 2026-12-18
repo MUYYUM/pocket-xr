@@ -21,7 +21,7 @@ object GlassesDisplayControl {
     private val outbox = LinkedBlockingQueue<ByteArray>()
 
     private val commands = GlassesDisplayCommands(object : GlassesDisplayCommands.Io {
-        override fun send(bytes: ByteArray): Boolean = link != null && outbox.offer(bytes)
+        override fun send(bytes: ByteArray): Boolean = (link != null && outbox.offer(bytes)).also { if (it) lastAskMs = SystemClock.elapsedRealtime() }
         override fun log(line: String) {
             Log.i(TAG, line)
         }
@@ -100,7 +100,13 @@ object GlassesDisplayControl {
         // A display came up: a wait left from glasses that refused before must not hold this plug-in back (30 s, 6 November 2026).
         openBackoffMs = 0L
         nextOpenMs = 0L
+        ethernetTried = false
         if (stereoWant == sbs || stereoRefused == sbs) return
+        // 1.6.64 (Josh's S23+): 3D did not come up on this phone, so it is not asked for again until the user asks.
+        if (sbs && stereoGivenUp) {
+            Log.i(TAG, "3D not asked for: it did not come up on this phone earlier in this run; the launcher's 3D button tries again")
+            return
+        }
         // 1.4.2: nor while Steady mode is held, through a re-plug too: the new Space asked for 3D before the link was open,
         // which took the glasses out of Ultrawide, and that looked like their button pressed twice (10 November 2026).
         if (sbs && (steadyWant == true || steadyHeld || (link != null && commands.ultrawide == 1))) {
@@ -139,6 +145,7 @@ object GlassesDisplayControl {
      */
     fun usbUnplugged(name: String) {
         usbUnpluggedMs = SystemClock.elapsedRealtime()
+        ethernetTried = false
         stereoAsked = false
         stereoRefused = null
         stereoWant = null
@@ -159,12 +166,118 @@ object GlassesDisplayControl {
         stereoAsked = false
         stereoRefused = null
         stereoWant = null
+        stereoGivenUp = false
+        synchronized(lock) { notShown.userAsked() }
         Log.i(TAG, "the glasses' 2D / 3D is asked for again: $why")
+    }
+
+    /**
+     * 1.6.64 (Josh, Galaxy S23+ with an XREAL Aura): each 3D ask is watched until the glasses keep a 3D display
+     * ([com.hayeco.flipspaces.core.spatial.StereoNotShown]). Not kept: 2D goes back, the view is set to 2D (remembered) and
+     * 3D is not asked for again in this run, not even after a pulled cable, until the user asks for it.
+     */
+    private val notShown = com.hayeco.flipspaces.core.spatial.StereoNotShown()
+    @Volatile private var stereoGivenUp = false
+
+    /** 1.6.64: the glasses display the Space is on came up, 3D side by side ([sbs]) or 2D. UI thread, before the view's plan. */
+    fun displayShown(sbs: Boolean) {
+        val verdict = synchronized(lock) { notShown.displayUp(SystemClock.elapsedRealtime(), sbs) }
+        stereoVerdict(verdict, sendFlat = false)
+    }
+
+    /** 1.6.64: the glasses display the Space was on went away. */
+    fun displayGone() {
+        val verdict = synchronized(lock) { notShown.displayGone(SystemClock.elapsedRealtime()) }
+        stereoVerdict(verdict, sendFlat = false)
+    }
+
+    private fun stereoVerdict(verdict: com.hayeco.flipspaces.core.spatial.StereoNotShown.Verdict, sendFlat: Boolean) {
+        val wide = notShown.ask == com.hayeco.flipspaces.core.spatial.StereoNotShown.Ask.ULTRAWIDE
+        val what = if (wide) "Ultrawide (Steady mode)" else "3D side by side"
+        when (verdict) {
+            com.hayeco.flipspaces.core.spatial.StereoNotShown.Verdict.KEPT -> Log.i(TAG, "$what kept: the glasses show it")
+            com.hayeco.flipspaces.core.spatial.StereoNotShown.Verdict.DROPPED ->
+                Log.i(TAG, "$what not kept: the glasses came back in 2D (${notShown.drops} of ${com.hayeco.flipspaces.core.spatial.StereoNotShown.DROPS} in a row)")
+            com.hayeco.flipspaces.core.spatial.StereoNotShown.Verdict.GIVE_UP -> if (wide) steadyNotShown(sendFlat) else {
+                stereoGivenUp = true
+                // 1.6.65: Ultrawide is the same 3840x1080 picture, so a remembered Steady mode would only take the
+                // glasses away again at the next plug-in, as it did on Josh's S23+.
+                app?.let { c ->
+                    val store = SpaceStore(c)
+                    if (store.steadyRemembered) {
+                        store.steadyRemembered = false
+                        Log.i(TAG, "Steady mode is no longer turned on at plug-in: its Ultrawide is the same wide picture that did not come up")
+                    }
+                }
+                stereoAsked = true
+                stereoRefused = null
+                app?.let { SpaceStore(it).view = com.hayeco.flipspaces.core.spatial.GlassesView.FLAT_2D }
+                GlassesNotice.post(com.hayeco.flipspaces.core.spatial.StereoNotShown.notShownText(samsung), noticeMs)
+                if (sendFlat) {
+                    // The glasses sit in 3D with nothing on them: 2D back over the link that is still open.
+                    stereoWant = false
+                    stereoAskedMs = SystemClock.elapsedRealtime()
+                    stereoLinkSeen = true
+                    stereoTries = 0
+                    stereoFresh = false
+                    Log.i(TAG, "3D side by side did not come up: no glasses display ${com.hayeco.flipspaces.core.spatial.StereoNotShown.NO_SHOW_MS / 1000} s after the 3D re-plug with the link open; asking the glasses for 2D, the view is 2D now (remembered) and 3D is not asked for again until the user asks")
+                } else {
+                    stereoWant = null
+                    Log.i(TAG, "3D side by side did not come up: the glasses came back in 2D ${com.hayeco.flipspaces.core.spatial.StereoNotShown.DROPS} times in a row; the view is 2D now (remembered) and 3D is not asked for again until the user asks")
+                }
+            }
+            com.hayeco.flipspaces.core.spatial.StereoNotShown.Verdict.NONE -> Unit
+        }
+    }
+
+    /** A Samsung phone, where One UI may cap the glasses display below the wide picture (the MultiStar hint). */
+    private val samsung: Boolean get() = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
+    /** The not-shown notice stays a little longer with the MultiStar hint, which is longer to read. */
+    private val noticeMs: Long get() = if (samsung) 18_000L else 12_000L
+
+    /**
+     * 1.6.65 (Josh, Galaxy S23+ with an XREAL Aura): Ultrawide, turned on for Steady mode, never showed on the glasses.
+     * Steady mode ends and is not remembered, 3D is not asked for in this run (the same wide picture), and with the link
+     * still open Ultrawide goes off again so the glasses come back in 2D.
+     */
+    private fun steadyNotShown(sendOff: Boolean) {
+        stereoGivenUp = true
+        stereoAsked = true
+        stereoWant = null
+        steadyHeld = false
+        lastPutBackMs = null
+        app?.let { SpaceStore(it).steadyRemembered = false }
+        GlassesNotice.post(com.hayeco.flipspaces.core.spatial.StereoNotShown.steadyNotShownText(samsung), noticeMs)
+        // Ultrawide off is sent now with the link open, or when it next opens.
+        steadyWant = false
+        steadyStartedMs = SystemClock.elapsedRealtime()
+        synchronized(lock) { commands.steadyStart() }
+        Log.i(TAG, "Ultrawide (Steady mode) did not come up: " + (if (sendOff) "no glasses display ${com.hayeco.flipspaces.core.spatial.StereoNotShown.NO_SHOW_MS / 1000} s after it was turned on with the link open" else "the glasses came back in 2D ${com.hayeco.flipspaces.core.spatial.StereoNotShown.DROPS} times in a row") +
+            "; turning Ultrawide off, Steady mode is off and not remembered, and 3D is not asked for in this run")
+        ensureLoop()
     }
 
     /** 1.6.40: when the glasses last left USB, and when Pocket XR last sent them a 2D / 3D change ([GlassesOwnSwitch]). */
     @Volatile private var usbUnpluggedMs = Long.MIN_VALUE / 2
     @Volatile private var stereoSentMs = Long.MIN_VALUE / 2
+
+    /** 1.6.84: when the display link last got an answer, and when Pocket XR last asked it something. */
+    @Volatile private var lastAnswerMs = Long.MIN_VALUE / 2
+    @Volatile private var lastAskMs = Long.MIN_VALUE / 2
+
+    /**
+     * 1.6.84 (Mike, 12-12: the glasses stopped answering the display link at 02:58:04, the head stream went quiet about
+     * 02:58:15 and the glasses refused every connection until a replug; 6 s before, Pocket XR had asked for 3D): the
+     * display link's timing when the head stream goes quiet, so the next time shows whether a 3D switch comes first.
+     */
+    fun timingLine(): String {
+        val now = SystemClock.elapsedRealtime()
+        fun ago(ms: Long) = if (ms <= Long.MIN_VALUE / 4) "never" else "%.1f s ago".format(java.util.Locale.ROOT, (now - ms) / 1000f)
+        val quiet = lastAskMs > lastAnswerMs && lastAskMs > Long.MIN_VALUE / 4
+        return "display link ${if (link != null) "open" else "closed"}; last answer ${ago(lastAnswerMs)}, last ask ${ago(lastAskMs)}" +
+            (if (quiet) " (unanswered)" else "") + "; 3D or 2D last sent ${ago(stereoSentMs)}; 3D last taken ${if (stereoTookMs == 0L) "never" else ago(stereoTookMs)}; glasses left USB ${ago(usbUnpluggedMs)}"
+    }
 
     /**
      * 1.6.40: the glasses display just came up in 3D through their own switch, not Pocket XR's ask, so the Space's view
@@ -177,6 +290,13 @@ object GlassesDisplayControl {
 
     @Volatile private var link: GlassesNetwork.Duplex? = null
     @Volatile private var opening = false
+    /**
+     * 1.6.59 (MrPopkorn, S23 Ultra, eyetest8: the One stayed in 2D at every plug-in): his phone has Ethernet switched off,
+     * and only the head tracker switched it on. With Head tracking off in Settings the control link had no route, so 3D was
+     * never asked. With head tracking off, the link's first failed open on a plug-in brings Ethernet up here; the head
+     * tracker's stop (the Space closing) puts it back.
+     */
+    @Volatile private var ethernetTried = false
     @Volatile private var loop: Thread? = null
     @Volatile private var app: Context? = null
 
@@ -250,6 +370,8 @@ object GlassesDisplayControl {
     fun userSteady(context: Context, on: Boolean, from: String) {
         SpaceStore(context).steadyRemembered = on
         Log.i(TAG, "Steady mode ${if (on) "on" else "off"} by the user ($from): remembered for the next start")
+        // 1.6.65: the user's own press tries the wide picture again from a fresh watch.
+        if (on) synchronized(lock) { notShown.userAsked() }
         steady(context, on)
     }
 
@@ -277,6 +399,12 @@ object GlassesDisplayControl {
         )
         val turnOn = com.hayeco.flipspaces.core.spatial.SteadyRemember.turnOn(n)
         if (com.hayeco.flipspaces.core.spatial.SteadyRemember.settled(n)) rememberSettled = true
+        // 1.6.65: the wide picture (3D or Ultrawide) did not come up on this phone in this run.
+        if (turnOn && stereoGivenUp) {
+            rememberSettled = true
+            Log.i(TAG, "Steady mode was on when the user last used it, but not turned on: the glasses' wide picture did not come up on this phone in this run; its button tries again")
+            return
+        }
         if (turnOn) {
             Log.i(TAG, "Steady mode was on when the user last used it: turning it on again for ${store.model.label}")
             steady(c, true)
@@ -397,14 +525,50 @@ object GlassesDisplayControl {
         synchronized(lock) { commands.frame(turnSpeedDegS, nowMs) }
     }
 
-    /** 0.5.37: Immersive on dims the lenses' film to its darkest; off puts the level back (sent at once on the open link). */
+    /**
+     * 0.5.37: Immersive on dims the lenses' film to its darkest; off puts the level back (sent at once on the open link).
+     * Unreleased: the wallpaper can want it too ([wallpaperDim]); the film stays dark while either does.
+     */
     fun immersiveDim(on: Boolean) {
+        immersiveDimWant = on
         if (link == null) {
             Log.i(TAG, "Immersive ${if (on) "on" else "off"}: no display control link, so the lenses' dimming stays as it is")
             return
         }
-        synchronized(lock) { commands.immersiveDim(on) }
+        applyDim(SystemClock.elapsedRealtime())
     }
+
+    /**
+     * Unreleased (users: the wallpapers look bland): a scene of Pocket XR's own covers the room, so the lenses' film goes
+     * to its darkest while the Space is up and [on] holds ([com.hayeco.flipspaces.core.spatial.Wallpaper.Settings.darkens]),
+     * and back to the glasses' own level when it ends. The link is held for it while the Space is up.
+     */
+    fun wallpaperDim(on: Boolean) {
+        if (wallpaperDimWant == on) return
+        wallpaperDimWant = on
+        Log.i(TAG, "wallpaper ${if (on) "wants the lenses darkened" else "leaves the lenses as they are"}")
+        if (link != null) applyDim(SystemClock.elapsedRealtime())
+        if (wanted()) ensureLoop()
+    }
+
+    @Volatile private var immersiveDimWant = false
+    @Volatile private var wallpaperDimWant = false
+
+    /** The film's state as last sent on this link (false again on a new link). */
+    @Volatile private var dimApplied = false
+
+    /**
+     * The film darkened or put back to match Immersive and the wallpaper. Not in a new link's first 2 s unless the
+     * glasses' own level was read, so the level put back later is theirs and not a guess.
+     */
+    private fun applyDim(now: Long) {
+        val want = immersiveDimWant || (spaceUp && wallpaperDimWant)
+        if (want == dimApplied) return
+        if (want && commands.ecLevel == null && now - linkOpenedMs < DIM_WAIT_MS) return
+        synchronized(lock) { commands.immersiveDim(want) }
+        dimApplied = want
+    }
+    private const val DIM_WAIT_MS = 2_000L
 
     /** The Developer card's "Try 3D at 72 Hz": done once the link is up and the glasses' EDID index is read. */
     fun request72(context: Context) {
@@ -463,7 +627,8 @@ object GlassesDisplayControl {
     // A 72 Hz try keeps the link through the display's re-plug (the Space ends and comes back), so its revert can go out.
     // 0.5.65: also while a 2D / 3D change waits, and once per run of the app for the factory calibration.
     // 0.5.91: and for [STEREO_HOLD_MS] after the glasses took a 2D / 3D change ([stereoHoldUntilMs]).
-    private fun wanted(): Boolean = ((spaceUp && (turnDutyOn || want72 || want60 || !calibrationRead || hoverTestWanted || pictureWide)) || stereoWant != null || steadyWant != null || commands.tryingSinceMs != null ||
+    // Unreleased: and while the wallpaper wants the lenses darkened.
+    private fun wanted(): Boolean = ((spaceUp && (turnDutyOn || want72 || want60 || !calibrationRead || hoverTestWanted || pictureWide || wallpaperDimWant)) || stereoWant != null || steadyWant != null || commands.tryingSinceMs != null ||
         SystemClock.elapsedRealtime() < stereoHoldUntilMs) && !GlassesWarp.linkWanted
 
     /**
@@ -521,11 +686,13 @@ object GlassesDisplayControl {
                 !want && l != null -> {
                     // The glasses' own duty back before the link goes (the warp taking it, the Space ending, the switch off).
                     synchronized(lock) { commands.restoreAll() }
+                    dimApplied = false
                     flush(l)
                     close(l, "no longer wanted")
                 }
                 l != null -> {
                     rememberedSteady(now)
+                    applyDim(now)
                     synchronized(lock) {
                         if (stereoReadWanted) {
                             stereoReadWanted = false
@@ -542,12 +709,17 @@ object GlassesDisplayControl {
                         if (!anchorChecked && commands.spatialAnchor != null && commands.ultrawide != null) {
                             anchorChecked = true
                             val sixDofHold = (steadySixDof && steadyHeld) || (commands.ultrawide == 1 && sixDofWanted())
-                            if (commands.spatialAnchor == 1 && steadyWant == null && auraOn() && !sixDofHold) commands.spatialAnchorOff()
+                            // Unreleased: with Head tracking off the anchor is the user's 6DoF in the normal Space, so it stays.
+                            val headTracking = app?.let { SpaceStore(it).headTracking } != false
+                            if (com.hayeco.flipspaces.core.spatial.SteadyMode.anchorAutoOff(commands.spatialAnchor, steadyWant != null, auraOn(), sixDofHold, headTracking)) commands.spatialAnchorOff()
                             else if (commands.spatialAnchor == 1 && sixDofHold) Log.i(TAG, "Spatial Anchor left on: Steady mode in 6DoF holds the canvas")
+                            else if (commands.spatialAnchor == 1 && !headTracking && auraOn()) Log.i(TAG, "Spatial Anchor left on: Head tracking is off, so the glasses' anchor holds the Space (6DoF)")
                         }
                         steadyWant?.let { on ->
                             val step = commands.steady(on, now, steadySixDof, steadyAppAnchor)
-                            if (step == com.hayeco.flipspaces.core.spatial.SteadyMode.Step.DONE) {
+                            // 1.6.65: Ultrawide is watched until the glasses show it, as a 3D ask is.
+                            if (on && step == com.hayeco.flipspaces.core.spatial.SteadyMode.Step.ULTRAWIDE_ON) notShown.sent(now, com.hayeco.flipspaces.core.spatial.StereoNotShown.Ask.ULTRAWIDE)
+                            if (step ==com.hayeco.flipspaces.core.spatial.SteadyMode.Step.DONE) {
                                 steadyWant = null
                                 steadyHeld = on
                                 // 1.4.1: on the One series the user turns the glasses' 6DoF on and off; the glasses say when.
@@ -638,6 +810,8 @@ object GlassesDisplayControl {
                         }
                         // 0.5.65: the 2D / 3D change, once the state is read; done when the glasses answer with it.
                         // Follow goes first: asked after 3D, it was answered but the glasses stayed in hover and windows moved twice.
+                        // 1.6.64: a 3D ask the glasses display never came back from, with this link still open.
+                        stereoVerdict(notShown.tick(now, linkOpen = true), sendFlat = true)
                         val spaceUnknown = spaceUp && auraLink && (commands.followNeeded || commands.followSettling(now) || (commands.ultrawide == null && now - linkOpenedMs < SPACE_WAIT_MS))
                         stereoWant?.takeUnless { commands.spaceSettling || spaceUnknown }?.let { sbs ->
                             if (!stereoFresh) {
@@ -661,6 +835,7 @@ object GlassesDisplayControl {
                                 else -> if (commands.setStereo(sbs, now)) {
                                     stereoTries++
                                     stereoSentMs = now
+                                    if (sbs) notShown.sent(now)
                                 }
                             }
                         }
@@ -693,7 +868,21 @@ object GlassesDisplayControl {
     }
 
     private fun open() {
-        val (opened, how, _) = GlassesWarp.openControl(app)
+        var (opened, how, _) = GlassesWarp.openControl(app)
+        val context = app
+        if (opened == null && !ethernetTried && context != null && !SpaceStore(context).headTracking) {
+            ethernetTried = true
+            Log.i(TAG, "display control link not opened ($how) and head tracking is off: bringing up the glasses' USB Ethernet for the link")
+            val outcome = GlassesEthernetLink.bringUp(context) {}
+            Log.i(TAG, "USB Ethernet for the display control link: $outcome")
+            // NOT_REACHED too: on his phone (30 November) the bring-up's probe said no on eth0, and the shell helper's
+            // route there opened the link a second later.
+            if (outcome == GlassesEthernetLink.Outcome.REACHED || outcome == GlassesEthernetLink.Outcome.NOT_REACHED) {
+                val again = GlassesWarp.openControl(context)
+                opened = again.first
+                how = again.second
+            }
+        }
         opening = false
         if (opened == null) {
             openBackoffMs = (openBackoffMs * 2).coerceIn(1000L, 30_000L)
@@ -731,6 +920,7 @@ object GlassesDisplayControl {
                 if (n < 0) break
                 if (n == 0) continue
                 val msgs = framer.append(buf, n)
+                if (msgs.isNotEmpty()) lastAnswerMs = SystemClock.elapsedRealtime()
                 synchronized(lock) { msgs.forEach { commands.received(it) } }
             }
         } catch (e: Exception) {
@@ -749,6 +939,7 @@ object GlassesDisplayControl {
             synchronized(lock) { commands.hover.stop() }
             hoverTestApplied = false
             anchorChecked = false
+            dimApplied = false
         }
         runCatching { l.close() }
     }

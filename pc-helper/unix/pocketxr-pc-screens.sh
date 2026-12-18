@@ -170,7 +170,7 @@ install_linux_services() {
     cp "$HERE/pocketxr_pc_helper.py" "$SHARE/"
     cat > "$HOME/.config/systemd/user/pocketxr-pc-helper.service" <<EOF
 [Unit]
-Description=Pocket XR PC helper (PC screens)
+Description=Pocket XR PC helper (PC screens and PC VR)
 After=graphical-session.target
 
 [Service]
@@ -375,7 +375,7 @@ WantedBy=graphical-session.target
 EOF
     cat > "$UNITS/pocketxr-pc-helper.service" <<EOF
 [Unit]
-Description=Pocket XR PC helper (PC screens)
+Description=Pocket XR PC helper (PC screens and PC VR)
 After=graphical-session.target
 
 [Service]

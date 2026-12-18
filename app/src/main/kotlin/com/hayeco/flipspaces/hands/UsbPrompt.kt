@@ -70,6 +70,17 @@ object UsbPrompt {
         Log.i(TAG, "Pocket XR was opened by the glasses' plug-in prompt: USB access comes with it, nothing more is asked")
     }
 
+    /**
+     * XREAL Eye test build (MrPopkorn, 1 December 2026): [deviceName] came back on USB because Pocket XR itself turned
+     * the Eye's camera on, so there is no plug-in prompt worth waiting for. Waiting the usual 12 s gave the USB camera
+     * app Android opened for the new camera time to take it; access is asked for at once instead.
+     */
+    @Synchronized
+    fun ownReplug(deviceName: String) {
+        newPlug(deviceName, SystemClock.uptimeMillis() - UsbAsk.ATTACH_PROMPT_MS)
+        Log.i(TAG, "Glasses back on USB ($deviceName) after Pocket XR turned the XREAL Eye camera on: USB access is asked for at once")
+    }
+
     private fun newPlug(deviceName: String, nowMs: Long) {
         plugDevice = deviceName
         attachedAtMs = nowMs

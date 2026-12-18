@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="tour_helper">Помощник Pocket XR</string>
+    <string name="tour_helper_what">Pocket XR запускает собственного помощника, чтобы у каждого приложения было своё плавающее окно. Настройте его здесь один раз. Больше ничего устанавливать не нужно.</string>
+    <string name="tour_helper_not_paired">Ещё не настроен</string>
+    <string name="tour_helper_stopped">Подключён, не запущен</string>
+    <string name="tour_helper_starting">Запускается…</string>
+    <string name="tour_helper_running">Запущен</string>
+    <string name="tour_helper_use_shizuku">Уже пользуетесь Shizuku?</string>
+    <string name="tour_helper_use_own">Использовать собственного помощника Pocket XR вместо Shizuku</string>
+    <string name="tour_helper_done_remaining">Настройте помощника Pocket XR для плавающих окон.</string>
+</resources>

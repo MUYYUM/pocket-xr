@@ -1,7 +1,6 @@
 package com.hayeco.flipspaces.platform
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.SystemClock
 import com.hayeco.flipspaces.core.LaunchFailure
 import com.hayeco.flipspaces.core.LaunchSpec
@@ -9,12 +8,11 @@ import com.hayeco.flipspaces.core.ShellCapture
 import com.hayeco.flipspaces.core.ShellLaunch
 import com.hayeco.flipspaces.core.ShizukuStatus
 import com.hayeco.flipspaces.core.spatial.EthernetReply
-import rikka.shizuku.Shizuku
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
- * Shell identity through Shizuku. [launch] is the optional fallback that runs `am start --display`
+ * Shell identity through Shizuku (unreleased: or Pocket XR's built-in helper, [ShellAccess]). [launch] is the optional fallback that runs `am start --display`
  * when the glasses do host tasks but Android denies a particular app (see LaunchRouter); in mirror
  * mode the shell is denied too, so it is never tried there. [shell] and [ethernet] serve the
  * glasses' USB Ethernet bring-up (GlassesEthernetLink); [headStreamHelper] (0.5.5, reused since 0.5.6) opens the glasses'
@@ -22,20 +20,21 @@ import java.util.concurrent.TimeUnit
  */
 object ShizukuBridge {
     const val PACKAGE = "moe.shizuku.privileged.api"
-    private const val REQUEST_CODE = 4107
     private const val POLL_MS = 50L
     private const val STREAM_DRAIN_MS = 1_000L
 
-    fun status(context: Context): ShizukuStatus {
-        val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-        if (!running) return if (installed(context)) ShizukuStatus.NOT_RUNNING else ShizukuStatus.NOT_INSTALLED
-        val granted = runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
-        return if (granted) ShizukuStatus.READY else ShizukuStatus.NO_PERMISSION
-    }
+    /** Unreleased (built-in shell helper): the chosen backend's answer ([ShellAccess]); Shizuku's unless the helper is chosen. */
+    fun status(context: Context): ShizukuStatus = ShellAccess.current(context).status(context)
 
-    /** Shows Shizuku's own permission prompt. */
+    /**
+     * 1.6.79: the uid Shizuku's server runs as (0 for root, 2000 for the shell after wireless debugging), or null when it
+     * is not running or did not say. Shizuku sends it as Pocket XR binds, so no permission is needed (Shizuku 11 and up).
+     */
+    fun uid(): Int? = ShellAccess.current().uid()
+
+    /** Shows Shizuku's own permission prompt (or, with the built-in helper chosen, its setup screen). */
     fun requestPermission() {
-        runCatching { Shizuku.requestPermission(REQUEST_CODE) }
+        ShellAccess.current().requestPermission(com.hayeco.flipspaces.FlipSpacesApp.app)
     }
 
     /** Blocking: call off the main thread. Returns null when am reports the activity started. */
@@ -131,23 +130,10 @@ object ShizukuBridge {
         return try {
             newProcess(command.toTypedArray())
         } catch (e: java.lang.reflect.InvocationTargetException) {
-            throw java.io.IOException("Shizuku could not start the helper: ${e.targetException.javaClass.simpleName}: ${e.targetException.message}", e.targetException)
+            throw java.io.IOException("${ShellAccess.current().backend.name} could not start the helper: ${e.targetException.javaClass.simpleName}: ${e.targetException.message}", e.targetException)
         }
     }
 
-    /** Shizuku.newProcess is private in API 13; it is a library method, not a hidden platform API. */
-    private fun newProcess(command: Array<String>): Process {
-        val method = Shizuku::class.java.getDeclaredMethod(
-            "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
-        )
-        method.isAccessible = true
-        return method.invoke(null, command, null, null) as Process
-    }
-
-    private fun installed(context: Context): Boolean = try {
-        context.packageManager.getPackageInfo(PACKAGE, 0)
-        true
-    } catch (_: PackageManager.NameNotFoundException) {
-        false
-    }
+    /** Through the chosen backend ([ShellAccess]): Shizuku's remote process, or the built-in helper's. */
+    private fun newProcess(command: Array<String>): Process = ShellAccess.current().newProcess(command)
 }

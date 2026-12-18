@@ -5,6 +5,7 @@
     <string name="pointer_service_description">Damit steuerst du deine XR-Brille in Pocket XR mit den Händen oder dem Handybildschirm. Er zeichnet einen Cursor auf die Brille, liest, wo App-Fenster auf dem Brillendisplay sind (Position, Größe und Fenstertitel), sowie die Beschriftungen der Tasten in den DeX-Titelleisten dort, und führt dort Tipp- und Ziehgesten aus, damit du Fenster anklicken, verschieben und in der Größe ändern kannst. Auf dem Handybildschirm selbst tut er nichts, er liest nicht, was du tippst oder was in App-Fenstern steht, und sendet nichts vom Handy weg.</string>
     <string name="addon_link_permission_label">Pocket XR Add-on-Verbindung</string>
     <string name="addon_setup_intro">Zwei optionale Dienste für Pocket XR. Jeder bleibt aus, bis du unten zustimmst und ihn in den Android-Einstellungen einschaltest.</string>
+    <string name="addon_back">Zurück</string>
     <string name="addon_setup_it_reads">Er liest:</string>
     <string name="addon_setup_on">An. Du kannst ihn jederzeit in den Android-Einstellungen ausschalten.</string>
     <string name="addon_setup_open_settings">Einstellungen öffnen</string>

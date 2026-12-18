@@ -70,6 +70,7 @@
     <string name="space_task_bluetooth_access">Доступ к Bluetooth</string>
     <string name="space_fit_video_on">Вписать видео: 16:9, раскладка телефона</string>
     <string name="space_fit_video_off">Вписать видео: выкл.</string>
+    <string name="space_fit_video_back_hint">«Вписать видео» держит плеер на весь экран. Нажмите «Вписать видео» ещё раз, чтобы выйти.</string>
     <string name="space_lock_screens_on">Блокировка экранов включена</string>
     <string name="space_shape">Форма %1$s</string>
     <string name="space_pick_app_for">Выберите приложение для %1$s</string>
@@ -161,6 +162,8 @@
     <string name="pad_shape_of">Форма %1$s</string>
     <string name="pad_side_by_side_in">3D бок о бок в %1$s</string>
     <string name="pad_side_by_side_subtitle">Для видео, разделённого на две половины. Каждый глаз видит свою половину.</string>
+    <string name="pad_side_by_side_full">Полный бок о бок</string>
+    <string name="pad_side_by_side_full_subtitle">Для полного SBS-видео, которое выглядит растянутым: каждая половина сохраняет свою форму</string>
     <string name="pad_swipe_scroll_in">Прокрутка свайпом в %1$s</string>
     <string name="pad_swipe_scroll_subtitle">Прокрутка ведёт пальцем по приложению: для жестов вроде мини-плеера видео или переключения вкладок.</string>
     <string name="space_swipe_scroll_on">Прокрутка свайпом включена</string>
@@ -254,6 +257,7 @@
     <string name="pad_dev_draw_smoothing">Сглаживание отрисовки</string>
     <string name="pad_dev_auto_glasses_view">Переключать 3D / 2D очков</string>
     <string name="pad_dev_factory_calibration">Заводская калибровка</string>
+    <string name="pad_dev_mag_yaw">Удержание курса по магнитометру</string>
     <string name="pad_dev_npu_hands">Руки на NPU</string>
     <string name="pad_dev_device_windows">Окна не засыпают, когда телефон спит (тест)</string>
     <string name="pad_dev_native_buffer">Трекпад в родном разрешении экрана</string>
@@ -388,6 +392,9 @@
     <string name="pad_auto_glasses_view_off">3D / 2D очков переключаются самими очками.</string>
     <string name="pad_factory_calibration_on">Заводская калибровка включена.</string>
     <string name="pad_factory_calibration_off">Заводская калибровка выключена.</string>
+    <string name="pad_mag_yaw_on">Удержание курса по магнитометру включено.</string>
+    <string name="pad_mag_yaw_off">Удержание курса по магнитометру выключено.</string>
+    <string name="head_glasses_went_quiet">Очки перестали передавать отслеживание головы. Отключите их и подключите снова.</string>
     <string name="pad_distance_correction_on">Каждый глаз центрирован под 3D-расстояние очков.</string>
     <string name="pad_distance_correction_off">Коррекция расстояния выключена.</string>
     <string name="pad_phone_not_locked">Телефон не заблокирован.</string>
@@ -572,7 +579,7 @@
     </plurals>
     <string name="hands_could_not_save">Не удалось сохранить модель</string>
     <string name="hands_download_failed">Ошибка скачивания: %1$s</string>
-    <string name="hands_no_camera">У этих очков нет камеры для отслеживания рук (у XREAL Aura она есть). Трекпад и Пространственная мышь работают как обычно.</string>
+    <string name="hands_no_camera">У этих очков нет камеры для отслеживания рук (она есть у XREAL Aura, у XREAL One с XREAL Eye и у VITURE Luma Pro, Luma Ultra и Beast). Трекпад и Пространственная мышь работают как обычно.</string>
     <string name="hands_needs_camera_permission">Разрешение на камеру (Android требует его перед доступом к USB-камере)</string>
     <string name="hands_needs_usb_access">Доступ по USB к %1$s</string>
     <string name="hands_needs_model">Скачать модель рук MediaPipe (около 7,5 МБ, один раз)</string>
@@ -859,6 +866,8 @@
     <string name="core_settings_home">Открыть настройки</string>
     <string name="core_settings_home_hint">Перейдите в «Подключенные устройства», «Samsung DeX», включите его и вернитесь.</string>
     <string name="core_mirror_message_other">Очки в режиме дублирования, поэтому приложения не могут открыться в них. Телефон должен расширять экран на очки, а не копировать его: шаги ниже.</string>
+    <string name="mirror_only_title">Pocket XR не может открыться на этих очках</string>
+    <string name="core_mirror_only_no_dex">Этот телефон только дублирует свой экран на очки. Android не даёт открыть на них ни одно приложение, даже с помощником Pocket XR. Для Pocket XR нужен Samsung DeX или телефон, который умеет расширять экран на очки.</string>
     <string name="core_settings_developer">Открыть «Для разработчиков»</string>
     <string name="core_settings_developer_hint">В разделе «Для разработчиков» включите \"Force desktop mode\", \"Enable freeform windows\", \"Force activities to be resizable\", а также \"Enable desktop experience features\", если он есть. Затем перезагрузите телефон и подключите очки. На вашем телефоне названия могут немного отличаться.</string>
     <string name="core_settings_home_other_hint">Найдите настройки внешнего дисплея или режима рабочего стола и переключите очки с дублирования на расширение. Если их нет, включите раздел «Для разработчиков» и используйте указанные там переключатели.</string>
@@ -870,6 +879,12 @@
     <string name="home_desktop_shizuku_not_running">Shizuku не запущен. Откройте Shizuku, запустите его и попробуйте снова.</string>
     <string name="home_desktop_shizuku_permission">Разрешите Pocket XR в запросе Shizuku и попробуйте снова.</string>
     <string name="home_desktop_shizuku_failed">Не удалось изменить настройки: %1$s</string>
+    <string name="home_desktop_shizuku_casting">Пока они включены, собственная трансляция телефона на очки не работает, даже после перезагрузки. Здесь их можно снова выключить.</string>
+    <string name="home_desktop_mode_title">Режим рабочего стола для очков включён</string>
+    <string name="home_desktop_mode_on">Приложения могут открываться на очках, но собственная трансляция телефона на очки и её режимы не работают, пока вы это не выключите. Нужен Shizuku.</string>
+    <string name="home_desktop_mode_working">Выключение</string>
+    <string name="home_desktop_mode_off_button">Выключить через Shizuku</string>
+    <string name="home_desktop_mode_off_done">Выключено. Перезагрузите телефон и подключите очки. Они снова будут показывать экран телефона.</string>
     <string name="core_display_type_unknown">неизвестный тип</string>
     <string name="core_display_type_internal">встроенный</string>
     <string name="core_display_type_external">внешний проводной (USB-C DisplayPort или HDMI)</string>
@@ -883,18 +898,21 @@
     <string name="core_display_kind_type">%1$s, %2$s (%3$s)</string>
     <string name="core_display_summary">%1$s, %2$dx%3$d, %4$d Hz (дисплей %5$d)</string>
     <string name="core_glasses_ready_notification">Pocket XR готов к работе с вашими очками</string>
+    <string name="core_open_on_plug_in">Открывать в очках при подключении</string>
+    <string name="core_open_on_plug_in_subtitle">Выкл.: Pocket XR не открывается при подключении очков, и они показывают телефон или его собственный режим очков. Открывайте его сами, когда нужно.</string>
     <string name="core_shizuku_not_installed">Shizuku не установлен</string>
     <string name="core_shizuku_not_running">Shizuku установлен, но не запущен</string>
     <string name="core_shizuku_no_permission">Shizuku запущен, но Pocket XR ещё не разрешён</string>
     <string name="core_shizuku_ready">Shizuku готов</string>
     <string name="core_send_logs">Отправить журналы Майку</string>
     <string name="core_send_logs_what">Отправляет Майку по почте один zip с журналами Pocket XR и диагностикой отслеживания головы, с версией приложения, телефоном, версией Android и очками. Адреса почты, аккаунт, имена сетей Wi-Fi и устройств Bluetooth и IP-адреса удаляются. Ничего не уходит, пока вы не нажмёте «Отправить».</string>
-    <string name="core_testers_title">Помогите Pocket XR попасть в Google Play</string>
-    <string name="core_testers_body">Станьте тестировщиком в два нажатия. Перед установкой из Play нужно удалить эту копию: сначала сохраните настройки («Помощь и другое», «Сохранить настройки в файл»), затем восстановите их в версии из Play.</string>
-    <string name="core_testers_join">Присоединиться</string>
-    <string name="core_testers_open_play">Открыть приглашение в Play</string>
-    <string name="core_testers_not_now">Не сейчас</string>
-    <string name="core_testers_already_joined">Я уже участвую</string>
+    <string name="core_play_move_title">Pocket XR есть в Google Play</string>
+    <string name="core_play_move_body">Получайте обновления через Play и оставьте там отзыв. Сначала сохраните настройки («Помощь и другое», «Сохранить настройки в файл»), удалите эту копию, затем восстановите их в версии из Play.</string>
+    <string name="core_play_move_open">Открыть Google Play</string>
+    <string name="core_play_move_not_now">Не сейчас</string>
+    <string name="core_play_move_hide">Больше не показывать</string>
+    <string name="core_review_row">Оценить Pocket XR в Google Play</string>
+    <string name="core_review_row_subtitle">Пара слов поможет другим его найти</string>
     <string name="core_support_label">Угостить пивом</string>
     <string name="core_support_description">Угостить меня пивом на Ko-fi. Открывает ko-fi.com в браузере.</string>
     <string name="core_support_description_play">Угостить пивом: разовые чаевые через Google Play.</string>
@@ -996,7 +1014,7 @@
     <string name="spatial_arrange_kind_adjust_all">Настроить все</string>
     <string name="spatial_follow_smooth">Плавное следование</string>
     <string name="spatial_follow_body_anchor">Привязка к телу</string>
-    <string name="spatial_follow_space_locked">Привязка к пространству</string>
+    <string name="spatial_follow_space_locked">В пространстве</string>
     <string name="spatial_air_mode_unknown">режим %1$d (неизвестен)</string>
     <string name="spatial_air_mode_2d_60">2D, 60 Hz</string>
     <string name="spatial_air_mode_sbs_60">3D бок о бок, 60 Hz</string>
@@ -1198,6 +1216,8 @@
     <string name="spatial_sbs_mono_notice">3D бок о бок: переключите очки на 3D, чтобы видеть глубину</string>
     <string name="spatial_sbs_switching_notice">3D бок о бок: переключаем очки на 3D</string>
     <string name="spatial_sbs_off_notice">3D бок о бок выключено</string>
+    <string name="spatial_sbs_half_notice">Половинный бок о бок: каждая половина на всё окно</string>
+    <string name="spatial_sbs_full_notice">Полный бок о бок: каждая половина сохраняет свою форму</string>
     <string name="spatial_panel_display_stopped">Android остановил дисплей панели %1$d</string>
     <string name="spatial_panel_opening">Открываем %1$s</string>
     <string name="spatial_panel_opening_try">Открываем %1$s (попытка %2$d из %3$d)</string>
@@ -1283,9 +1303,11 @@
     <string name="tour_shizuku">Shizuku</string>
     <string name="tour_shizuku_what">Бесплатное приложение, с помощью которого Pocket XR даёт каждому приложению своё парящее окно. Без него приложения открываются как обычные окна рабочего стола.</string>
     <string name="tour_shizuku_not_installed">Ещё не установлен.</string>
-    <string name="tour_shizuku_not_running">Установлен, но не запущен. Откройте Shizuku и запустите его; в самом приложении показано как. После перезагрузки телефона запустите его снова.</string>
+    <string name="tour_shizuku_not_running">Установлен, но не запущен. В первый раз запустите его через отладку по Wi-Fi вот так.</string>
     <string name="tour_shizuku_no_permission">Запущен. Теперь разрешите Pocket XR им пользоваться.</string>
     <string name="tour_shizuku_ready">Готов.</string>
+    <string name="tour_shizuku_root">Запущен с root. В этой версии Android root не может открывать окна приложений, поэтому запустите Shizuku через отладку по Wi-Fi.</string>
+    <string name="tour_shizuku_root_start">Откройте Shizuku и нажмите «Запустить» в разделе запуска через отладку по Wi-Fi, а не запуск для устройств с root.</string>
     <string name="tour_shizuku_get">Установить Shizuku</string>
     <string name="tour_shizuku_open">Открыть Shizuku</string>
     <string name="tour_shizuku_allow">Разрешить Pocket XR</string>

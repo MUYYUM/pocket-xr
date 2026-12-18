@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">На %1$s идёт настройка: ответьте там на вопросы. Затем нажмите на свой PC ниже.</string>
     <string name="pc_screen_setup_refused">%1$s не дал согласия. Нажмите «Настроить мой PC», чтобы спросить снова.</string>
     <string name="wake_relay_title">Реле пробуждения PC</string>
-    <string name="wake_relay_row_subtitle">Этот телефон дома будит ваш PC, когда вы не дома</string>
+    <string name="wake_relay_why">Будит спящий PC, когда вы подключаетесь не из дома. Держите его включённым на запасном телефоне, который остаётся дома в вашей сети Wi-Fi.</string>
     <string name="wake_relay_explain">Спящий PC можно разбудить только из его домашней сети. Оставьте этот телефон дома в Wi-Fi, на зарядке, с включённым переключателем и включённым Tailscale (вход в тот же аккаунт, что на PC и на другом телефоне). Тогда Pocket XR на другом телефоне будит PC через этот телефон откуда угодно. Один раз откройте экран PC на другом телефоне дома, чтобы он нашёл этот телефон.</string>
     <string name="wake_relay_turn_on">Включить реле пробуждения</string>
     <string name="wake_relay_turn_off">Выключить реле пробуждения</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">Apollo блокирует этот телефон. На PC откройте %1$s, перейдите в «Клиенты» и включите для этого телефона запуск приложений, мышь и клавиатуру. Затем нажмите «Подключить».</string>
     <string name="pc_screen_trouble_unpaired">PC больше не знает этот телефон. Нажмите на свой PC ниже, чтобы снова выполнить сопряжение.</string>
     <string name="pc_screen_connect">Подключить</string>
+    <string name="pc_screen_stop_connecting">Остановить и показать настройки</string>
     <string name="pc_screen_enter_pin">Введите PIN %1$s на PC, на веб-странице Sunshine или Apollo (вкладка PIN). Для Apollo затем дайте там этому устройству права на запуск приложений, мышь и клавиатуру.</string>
     <string name="pc_screen_paired_with">Сопряжено с %1$s. Подключитесь, чтобы транслировать его экран.</string>
     <string name="pc_screen_pair_failed">Не удалось выполнить сопряжение: %1$s</string>

@@ -17,9 +17,87 @@ section 9.
 
 - **Which glasses.** Hands need a camera in the glasses. The XREAL Aura's camera turned out to be a standard USB Video
   Class (UVC) camera that the phone can read over USB, so the route in section 5a works on the Aura. Glasses without a
-  camera have no hand tracking yet. The XREAL One and One Pro can take the XREAL Eye camera add-on, so hand tracking
-  is possible there too, but the Eye does not stream as a standard camera (section 3), so it needs its own camera
-  route. That work is open for the community (help wanted); see `docs/GLASSES.md`.
+  camera have no hand tracking yet. The XREAL One and One Pro can take the XREAL Eye camera add-on; see the XREAL Eye
+  item below.
+- **XREAL Eye (untested in Pocket XR).** From cold a One with the Eye lists no camera on USB. The standalone Eye camera
+  test proved a route on MrPopkorn's One with the Eye (Galaxy S23 Ultra, eye-camera-test 0.5, 30 November 2026), and
+  Pocket XR now follows it (`XrealEyeControl`, core's `XrealEyeCamera` and `XrealHidControl`): SetUsbConfigAll (0xD3)
+  over the glasses' 1024 byte HID control interface, with ncm, ecm, hid_ctrl and uvc0 on and "enable" set (payload
+  45 10 01 00, as Aloim's XRCam sends it). Without "enable" the glasses answer "done" and change nothing. They then
+  leave USB and came back 3.2 s later with a UVC 1.0 camera (bulk endpoint 0x89, 512 B packets). Pocket XR asks for
+  USB access again, selects the streaming interface's alternate setting 0 before the probe and commit (selecting it
+  after the commit stopped the stream), streams HEVC 1920x1080 at 30 fps and decodes it with MediaCodec. In the test
+  that mode gave a first picture 0.7 s after reading started and 439 of 452 frames shown in 14 s. The camera is turned
+  on only when the user taps Start (Hands screen or the trackpad gesture button), never by the plug-in auto start, and
+  turned off again (uvc0 2 with "enable") when hands stop, only if Pocket XR turned it on. The set with "enable" is
+  never sent to the Aura (0x043A): it took Mike's Aura off USB until a replug.
+- **XREAL Eye, first test build (1.6.52.1-eyetest1, MrPopkorn's One with the Eye and Galaxy S23 Ultra, 1 December
+  2026).** Seen in his log: the camera-on set worked twice (the glasses came back with the camera in 3.3 s and 2.0 s),
+  hands tracked from the Eye's picture for 5.7 minutes (17,506 frames, about 50 a second although 30 were agreed),
+  and head tracking came back after each USB drop. Problems in the same log, and what changed after it:
+  - The Space's Hands button only named the missing camera permission and USB access. A tapped start now asks for
+    both (Android's prompts on the phone) and starts hands once they are given.
+  - After the camera-on set Pocket XR waited 12 s for Android's plug-in prompt before asking for USB access, and a USB
+    camera app Android opened took the camera: Pocket XR's reads then hung for 34 s. It now asks at once after its own
+    replug, and a watchdog gives up on reads that stop returning for 8 s and says another app may have the camera.
+  - The view came back tilted about 54 degrees off gravity after the USB drop (the head moved while the link was down)
+    and stayed so until head tracking restarted. A gap in the sensor stream now re-aligns roll and pitch from gravity,
+    as at a start (core's HeadFusion). The 45 degree tilt he linked to the pointer service is this.
+  - Decoding the HEVC picture allocated 230 to 390 MB a second (about 2 s of every 10 in garbage collection) and took
+    37 to 57 ms a frame on the USB thread; and MediaPipe moved to the CPU to make room for an NPU the S23 Ultra does not
+    have. Pictures are now reused, made only when the detector has no fresh one waiting, and MediaPipe stays on the GPU
+    on phones without that NPU. His pointer tracked 7 to 22 hands a second, 100 to 250 ms behind; that is the shake.
+  - After 5.7 minutes the Eye stopped sending; every reconnect got 3 frames of 322 bytes and stalled. Three such short
+    streams in a row now turn the camera off and on again, at most twice a session. Why it stopped is not known.
+- **XREAL Eye, second test build (1.6.52.2-eyetest2, the same One and phone, 1 December 2026).** Seen in his log: the
+  Hands button asked for USB access and started hands; the camera came on in 2.6 s and USB access was asked for at once;
+  hands streamed for 1 minute 48 s (5,739 frames); then the same stall (3 frames a try), and the restart turned the camera
+  off and on (2.4 s and 1.6 s), after which the USB access prompt was not answered. He saw Android open a USB camera app
+  each time the camera came on; it streamed for a few seconds and froze, so the two apps took the camera from each other.
+  The One series was not in Pocket XR's plug-in device filter, so Android offered only that app. It is now, only while
+  the Eye's camera is on USB (video class): Android offers Pocket XR, and "Always" gives it the camera with no prompt at
+  each turn on. A USB camera app set to open by default still opens; clearing its default (Android's Settings, Apps,
+  that app, Set as default) stops it.
+- **XREAL Eye, fourth test build (1.6.58.1-eyetest4, the same One and phone, 1 December 2026).** Seen in his log: with
+  Pocket XR in the device filter, the Eye camera's attach opened Pocket XR and gave it the camera at once (no prompt, no
+  USB camera app). But every stream started 0.4 to 2.2 s after the camera appeared got 3 frames of 322 bytes and
+  stalled, the two restarts too, while every stream started 13 s or more after (in all four logs) ran. The stall at
+  the start had been hidden before by the permission prompt's delay. Pocket XR now waits until the camera has been on
+  USB for 13 s before its first stream (core's XrealEyeCamera.SETTLE_MS); a shorter wait is untested. Also in the
+  log: Shizuku was not running when Pocket XR first opened, so it showed the flat DeX home, stretched across the
+  glasses' Full SBS picture, until Shizuku was back and the Space opened. The glasses' own Lab hand gestures need the
+  Eye, which Pocket XR's hands hold while they run.
+  None of these changes has been tried on a One yet. The Eye's own field of view and position are not known to Pocket
+  XR, which still aims with the Aura camera's numbers.
+- **XREAL Eye, sixth test build (1.6.58.3-eyetest6, the same One and phone, 2 December 2026).** Seen in his log: the
+  13 s settle worked. All three hands starts streamed (MediaPipe on the GPU, pinches and gestures read), for 1.7 min,
+  2.3 min and more than 4 min (still running when he sent the log). Twice the Eye then stopped sending pictures by
+  itself. Pocket XR sent nothing to the glasses at those moments; the first stop came 1.7 s after he pressed Steady,
+  and the second has no cause in the log. In all five such stops in his logs, every stream started 250 ms later got 3
+  frames and stalled (15 of 15). The camera-off set that followed left the glasses off USB until he plugged them in
+  again, in 3 of the 4 times it was sent after such a stop (off sets after a start stall came back every time, 7 of
+  7). Pocket XR now rests 13 s after a stop before streaming again (XrealEyeCamera.settleFromMs), turns the camera off
+  and on after two short streams rather than three, and if the glasses do not come back after the off set it stops
+  hands and asks for a re-plug. Whether the rest brings the picture back is untested.
+  Also in that log: on the GPU the hand model tracked 22 to 28 fps about 50 ms behind; the Space's guard moved it to the
+  CPU (the Space missed 20 % of its frames) and it never came back, tracking 10 to 20 fps, 140 to 270 ms behind, which
+  he saw as a shaking pointer. The way back to the GPU waits while "Hands on the NPU" is wanted, and that setting was on
+  although his S23 Ultra has no NPU for the models. Now the setting counts only on a phone with the NPU
+  (NpuHandsSwitch.inPlay). He also asked for a sign in the glasses while hands start: the glasses now count down the
+  settle wait and say when hand tracking is ready (GlassesNotice). Neither is tried on a One yet.
+- **XREAL Eye, eighth test build (1.6.58.5-eyetest8, the same One and phone, 2 December 2026).** Seen in his log: the
+  hand model went back to the GPU each time a hand came up (about 56 ms from picture to landmark, a still hand's pointer
+  0 to 6 px RMS), and the countdown showed. Once the Space missed 15 % of its frames and the model spent 24 s on the
+  CPU, about 206 ms behind. He still finds the pointer "a bit jumpy"; his video is awaited. The glasses never switched
+  to 3D by themselves: the display control link had "no route to 169.254.2.1" at every plug-in since 2 December. His
+  phone has Android's Ethernet switched off, and only the head tracker's bring-up (GlassesEthernetLink) switched it on;
+  Head tracking has been off in his Settings since 1 December 15:17, and Ethernet stayed on from before until the phone
+  restarted. Now, with head tracking off, the display control link's first failed open on a plug-in brings Ethernet up
+  itself (GlassesDisplayControl), and the head tracker's stop puts it back as before. Untested on a One. His Pocket XR
+  screen sizes were set to 130 % (both modes, since 30 November), so the Space drew for a bigger view than the glasses
+  showed, which looks small and far away; in 3D the glasses now say when Pocket XR draws for more than 100 %
+  (FullViewHint). Switching to Full SBS in the glasses' own menu while the Eye streamed took the glasses off USB 3 s
+  later, and they had not come back 30 s later; the same switch without the Eye dropped USB too and came back in 10 s.
 - **Providers** (`HandInputManager`, core's `HandProviders`): the XREAL SDK provider is always reported unavailable
   (section 3 says why), the glasses camera is used when it is there, and the phone trackpad always works. All of them
   feed the same pointer, so hands and the trackpad can be used together.
@@ -39,6 +117,23 @@ section 9.
   landmarks, the aim locks where the cursor was before the fingers started closing, the press threshold is learnt per
   hand, and a pinch is a tap until it is held still past its learnt tap limit. One hand is tracked by default; two
   hands are an option, and pulling two pinching hands apart scales a window.
+- **Finger touch (12 December 2026, off by default, not yet tried on glasses).** Mike asked for windows you touch and
+  scroll like a tablet, as Android XR does on the Aura's puck. With Hands, "Touch with your finger" on, a hand that
+  points (index straight, middle and ring or pinky curled, thumb clear of the index: core's `PointingPose`) is handled
+  by core's `PokeRecognizer` instead of the pinch: a dot aims through the index fingertip with the same camera ray as
+  the pinch cursor, a push of the hand toward the window presses there, moving the hand drags (a scroll in an app,
+  with the Space's drag gain and a 1.2 degree slop), and pulling back lets go. Any other hand pinches as before, and a
+  pinch held when the finger starts pointing ends first. The push is read from the palm's apparent size
+  (`CameraModel.palmSize`): its smoothed log must grow 0.07 (about 7 %, roughly 3 cm at 45 cm) within 500 ms, and a
+  press lets go after a 0.035 fall from its nearest point on two frames in a row, when the finger stops pointing for
+  250 ms, or when the hand is lost for 200 ms. The dot holds still once a push is a third of the way, so the push
+  does not move it, and the touch lands where the dot was when the push began. These numbers are first guesses.
+  What it is not: Android XR on the puck sees the hand in 3D from the glasses' two grey tracking cameras and knows how
+  far each window is, so a fingertip meeting a window is a real contact. The phone reads only the colour camera (the
+  grey cameras are not on USB, see `docs/6DOF-PLAN.md`), one picture with no depth, so here the touch is a push, not
+  a contact, and the dot need not sit exactly under the finger (the hand ray is scaled by `AimGain.RAY_SCALE`).
+  Glasses without a camera have no hands, so no finger touch either. On the Aura's puck itself Pocket XR runs as an
+  Android XR app whose windows the system places and handles, so this switch is for a phone with glasses.
 - **Start.** After the first Start hands, hands start by themselves whenever the Space opens on the glasses. The
   notification's Stop button stops them until the next plug-in.
 
@@ -74,7 +169,7 @@ Debug builds can replay scripted hands through the same pipeline on an emulator:
 | Glasses | Cameras | Hand tracking | Plugs into the Flip? |
 |---|---|---|---|
 | XREAL Air 2 Ultra | Two world-facing tracking cameras | Yes, through XREAL SDK (Unity) on Beam Pro or Galaxy S24+ class phones | Yes, DP alt mode |
-| XREAL One / One Pro | None built in; optional XREAL Eye (12 MP RGB) | No. SDK 3.1.0 added 6DoF with the Eye, not hands | Yes, DP alt mode |
+| XREAL One / One Pro | None built in; optional XREAL Eye (12 MP RGB) | Not in XREAL's SDK (3.1.0 added 6DoF with the Eye, not hands). Pocket XR reads the Eye as its hand camera; untested | Yes, DP alt mode |
 | ROG XREAL R1 | Display glasses | No | Yes, DP alt mode or Thunderbolt |
 | XREAL Aura | Three: one RGB in the bridge, two side sensors for hand tracking | Yes, by Android XR on the puck | Public material said no (glasses into the puck). In our tests, yes: display, USB network and a standard UVC camera |
 

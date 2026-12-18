@@ -10,4 +10,8 @@
     <string name="space_tip_wide_view">Vue large : paysage</string>
     <string name="space_tip_fit_video">Ajuster la vidéo : 16:9</string>
     <string name="space_tip_immersive">Immersif : remplir la vue</string>
+    <string name="space_tip_full_screen">Plein écran sur les lunettes</string>
+    <string name="space_tip_depth_on">3D côte à côte</string>
+    <string name="space_tip_depth_off">Désactiver la 3D côte à côte</string>
+    <string name="space_full_screen_own_window">Le plein écran est pour les apps. Les fenêtres de Pocket XR restent des fenêtres.</string>
 </resources>

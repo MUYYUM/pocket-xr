@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unreleased (Crr66): a window's text when the panel service has not started after about 15 s of tries. -->
+    <string name="space_service_not_answering">Shizuku startet den Panel-Dienst nicht. Beende und starte Shizuku neu oder nutze stattdessen den Pocket XR-Helfer: Pocket XR, Einstellungen, Pocket XR-Helfer.</string>
+    <string name="space_service_not_answering_helper">Der Pocket XR-Helfer startet den Panel-Dienst nicht. Starte ihn auf dem Handy neu: Pocket XR, Einstellungen, Pocket XR-Helfer.</string>
+</resources>

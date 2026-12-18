@@ -82,6 +82,13 @@ sealed interface PointerSignal {
     data class AllWindows(val phase: Phase, val distance: Float = 1f, val size: Float = 1f) : PointerSignal
 
     /**
+     * Unreleased (a tester with a Dell mouse: the wheel's click for Adjust all): a mouse's middle button, or the keyboard's
+     * shortcut, takes hold of every window as the Menu's Adjust all does, or lets go of them where they are when they are
+     * already held ([com.hayeco.flipspaces.core.spatial.SpatialPointer.toggleAllWindows]).
+     */
+    data object ToggleAllWindows : PointerSignal
+
+    /**
      * 0.5.0: [signal] from one hand, so each hand has its own ray, cursor, pinch, hover and grab
      * in the Space. With a hand ray ([HandsRecognizer] in ray mode) [origin] and [dir] are the
      * ray in the head frame at the frame's capture time (metres from the head centre, unit

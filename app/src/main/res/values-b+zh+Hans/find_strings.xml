@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.75 (a YouTube viewer could not find how to start the Space; Mike: wallpapers far easier to find): the
+     trackpad's Open the Space prompt and tile, and Wallpaper on the Menu and at the top of Pocket XR Settings. -->
+<resources>
+    <string name="find_space_ready">眼镜已连接。</string>
+    <string name="find_plug_in">插上你的眼镜以启动空间。</string>
+    <string name="find_open_space_description">在眼镜上打开空间</string>
+    <string name="find_wallpaper_description">壁纸：选择窗口后面的景色</string>
+    <string name="find_wallpaper_detail">夜空、黄昏、极光、工作室或你自己的图片，放在窗口后面</string>
+    <string name="find_wallpaper_intro">选择在空间中窗口后面看到的景色。</string>
+    <string name="find_own_picture">你自己的图片</string>
+    <string name="find_own_panorama">你自己的 360° 全景图</string>
+    <string name="find_choose_photo">点按以选择照片</string>
+</resources>

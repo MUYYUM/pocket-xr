@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">La configurazione è in corso su %1$s: rispondi lì alle sue domande. Poi tocca il tuo PC qui sotto.</string>
     <string name="pc_screen_setup_refused">%1$s non ha detto sì. Tocca «Configura il mio PC» per chiedere di nuovo.</string>
     <string name="wake_relay_title">Relè di risveglio del PC</string>
-    <string name="wake_relay_row_subtitle">Usa questo telefono a casa per risvegliare il PC quando sei fuori</string>
+    <string name="wake_relay_why">Risveglia il PC in sospensione quando ti colleghi da fuori. Lascialo attivo su un telefono di scorta che resta a casa sul tuo Wi-Fi.</string>
     <string name="wake_relay_explain">Un PC in sospensione si può risvegliare solo dalla sua rete di casa. Lascia questo telefono a casa sul Wi-Fi, in carica, con questo interruttore attivo e Tailscale attivo (con lo stesso account del PC e dell\'altro telefono). Così Pocket XR sull\'altro telefono risveglia il PC tramite questo, da qualsiasi luogo. Apri una volta uno schermo PC sull\'altro telefono mentre sei a casa, così trova questo telefono.</string>
     <string name="wake_relay_turn_on">Attiva il relè di risveglio</string>
     <string name="wake_relay_turn_off">Disattiva il relè di risveglio</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">Apollo sta bloccando questo telefono. Sul PC, apri %1$s, vai in Client e attiva Avvio app, Mouse e Tastiera per questo telefono. Poi tocca «Connetti».</string>
     <string name="pc_screen_trouble_unpaired">Il PC non conosce più questo telefono. Tocca il tuo PC qui sotto per associarlo di nuovo.</string>
     <string name="pc_screen_connect">Connetti</string>
+    <string name="pc_screen_stop_connecting">Interrompi e mostra impostazioni</string>
     <string name="pc_screen_enter_pin">Inserisci il PIN %1$s sul PC, nella pagina web di Sunshine o di Apollo (scheda PIN). Con Apollo, poi dai lì a questo dispositivo i permessi di avvio app, mouse e tastiera.</string>
     <string name="pc_screen_paired_with">Associato a %1$s. Connettiti per trasmettere il suo schermo.</string>
     <string name="pc_screen_pair_failed">Associazione non riuscita: %1$s</string>

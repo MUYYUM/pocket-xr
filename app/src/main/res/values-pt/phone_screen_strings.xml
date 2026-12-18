@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">Este celular</string>
+    <string name="phone_screen_on_phone">Esta janela mostra a tela do seu celular nos óculos. Abra-a a partir do Espaço nos seus óculos.</string>
+    <string name="phone_screen_no_service">Ainda não é possível mostrar a tela do seu celular: o serviço de painéis não está conectado. Abra primeiro o Espaço nos seus óculos.</string>
+    <string name="phone_screen_refused">O Android não quis mostrar a tela do seu celular aqui: %1$s</string>
+</resources>

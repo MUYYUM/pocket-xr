@@ -318,11 +318,13 @@ class CurvedWindowTest {
             assertNull("nothing is held", p.heldPanelId)
             committed!!.panel(1)!!.curve
         }
-        assertEquals(listOf(0.5f * PanelCurve.MAX, PanelCurve.MAX, 0f, 0.5f * PanelCurve.MAX), steps)
+        // The middle step is the even curve (40 %), every part of the window the same distance away.
+        assertEquals(listOf(PanelCurve.EVEN, PanelCurve.MAX, 0f, PanelCurve.EVEN), steps)
         // The other window is untouched.
         assertEquals(0f, committed!!.panel(2)!!.curve, 0f)
         // From a curve between the steps, the next step up.
-        assertEquals(0.5f * PanelCurve.MAX, CurveControl.tapStep(0.3f * PanelCurve.MAX), 0f)
+        assertEquals(PanelCurve.EVEN, CurveControl.tapStep(0.3f * PanelCurve.MAX), 0f)
+        assertEquals(40, PanelCurve.percent(PanelCurve.EVEN))
         assertEquals(PanelCurve.MAX, CurveControl.tapStep(0.6f * PanelCurve.MAX), 0f)
         assertEquals(0f, CurveControl.tapStep(0.99f * PanelCurve.MAX), 0f)
     }

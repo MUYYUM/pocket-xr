@@ -91,6 +91,43 @@ class PcVrHelper(context: Context) {
         }
     }.onFailure { Log.w(TAG, "PC helper on ${pc.name}: ${it.message}") }.getOrNull()
 
+    /**
+     * A request that needs this phone's token. Helper protocol v2 (Dec 2026): the token never crosses the network. The
+     * phone says hello, the helper answers with a fresh nonce, and the request goes with an HMAC of it keyed by the
+     * token ([sign]), so someone listening on the network, or a device answering in the PC's name, gets nothing it can use
+     * again. A helper too old for v2 gets the old request with the token, unless this PC's helper has answered v2
+     * before: then an answer without v2 is someone else's, and nothing is sent (null, as for no answer).
+     */
+    private fun authed(pc: Pc, token: String, request: JSONObject, waitMs: Int): JSONObject? {
+        val v2Key = "v2:${pc.name}"
+        var spokeV2 = false
+        val answer = runCatching {
+            Socket().use { s ->
+                s.connect(InetSocketAddress(pc.address, pc.port), CONNECT_MS)
+                s.soTimeout = CONNECT_MS * 2
+                val out = s.getOutputStream()
+                val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                out.write((JSONObject().put("op", "hello").put("v", 2).toString() + "\n").toByteArray())
+                val hello = reader.readLine()?.let { runCatching { JSONObject(it) }.getOrNull() }
+                val nonce = hello?.optString("nonce").orEmpty()
+                if (hello?.optInt("v") != 2 || nonce.length < 16) return@use null
+                spokeV2 = true
+                s.soTimeout = waitMs
+                out.write((envelope(token, nonce, request.toString()).toString() + "\n").toByteArray())
+                reader.readLine()?.let { JSONObject(it) }
+            }
+        }.onFailure { Log.w(TAG, "PC helper on ${pc.name}: ${it.message}") }.getOrNull()
+        if (spokeV2) {
+            if (!prefs.getBoolean(v2Key, false)) prefs.edit().putBoolean(v2Key, true).apply()
+            return answer
+        }
+        if (prefs.getBoolean(v2Key, false)) {
+            Log.w(TAG, "PC helper on ${pc.name} answered without v2, though it spoke v2 before: nothing sent")
+            return null
+        }
+        return ask(pc, JSONObject(request.toString()).put("token", token), waitMs)
+    }
+
     /** The PC's user is asked once whether this phone may start SteamVR. True if allowed. */
     fun pair(pc: Pc): Boolean {
         val answer = ask(pc, JSONObject().put("op", "pair").put("phone", phoneName()), PAIR_WAIT_MS) ?: return false
@@ -111,7 +148,7 @@ class PcVrHelper(context: Context) {
      */
     fun hostInfo(pc: Pc): Pair<String, Boolean>? {
         val token = tokenFor(pc) ?: return null
-        val answer = ask(pc, JSONObject().put("op", "status").put("token", token), CONNECT_MS * 2) ?: return null
+        val answer = authed(pc, token, JSONObject().put("op", "status"), CONNECT_MS * 2) ?: return null
         return answer.optString("os", "") to answer.optBoolean("virtual", false)
     }
 
@@ -122,15 +159,15 @@ class PcVrHelper(context: Context) {
      */
     fun screenPrepare(pc: Pc, port: Int, width: Int, height: Int, fps: Int): Boolean {
         val token = tokenFor(pc) ?: return false
-        val answer = ask(pc, JSONObject().put("op", "screen-prepare").put("token", token).put("port", port)
+        val answer = authed(pc, token, JSONObject().put("op", "screen-prepare").put("port", port)
             .put("width", width).put("height", height).put("fps", fps), PREPARE_WAIT_MS) ?: return false
         return answer.optBoolean("ok")
     }
 
     fun status(pc: Pc, start: Boolean): String? {
         val token = tokenFor(pc) ?: return "unpaired"
-        val request = JSONObject().put("op", if (start) "start" else "status").put("token", token).put("alvr", alvrName)
-        val answer = ask(pc, request, START_WAIT_MS) ?: return null
+        val request = JSONObject().put("op", if (start) "start" else "status").put("alvr", alvrName)
+        val answer = authed(pc, token, request, START_WAIT_MS) ?: return null
         if (!answer.optBoolean("ok")) {
             if (answer.optString("why") == "not paired") prefs.edit().remove("token:${pc.name}").apply()
             return "unpaired"
@@ -143,7 +180,7 @@ class PcVrHelper(context: Context) {
     /** The streamer is asked for a fresh full frame, when the picture has stopped (the freeze guard). */
     fun freshFrame(pc: Pc) {
         val token = tokenFor(pc) ?: return
-        ask(pc, JSONObject().put("op", "idr").put("token", token), CONNECT_MS)
+        authed(pc, token, JSONObject().put("op", "idr"), CONNECT_MS)
     }
 
     /** This phone has been allowed on [pc] before. */
@@ -155,7 +192,7 @@ class PcVrHelper(context: Context) {
      */
     fun apolloPin(pc: Pc, pin: String, port: Int): String? {
         val token = tokenFor(pc) ?: return "not paired"
-        val answer = ask(pc, JSONObject().put("op", "apollo-pin").put("token", token).put("pin", pin).put("name", phoneName()).put("port", port), APOLLO_WAIT_MS)
+        val answer = authed(pc, token, JSONObject().put("op", "apollo-pin").put("pin", pin).put("name", phoneName()).put("port", port), APOLLO_WAIT_MS)
             ?: return "no answer"
         if (answer.optString("why") == "not paired") prefs.edit().remove("token:${pc.name}").apply()
         return if (answer.optBoolean("ok")) null else answer.optString("why", "refused")
@@ -164,7 +201,7 @@ class PcVrHelper(context: Context) {
     /** PC screens: the helper asks the PC's user, then runs the PC screens setup there. True when it started. */
     fun screensSetup(pc: Pc): Boolean {
         val token = tokenFor(pc) ?: return false
-        return ask(pc, JSONObject().put("op", "screens-setup").put("token", token).put("phone", phoneName()), SETUP_WAIT_MS)?.optBoolean("ok") == true
+        return authed(pc, token, JSONObject().put("op", "screens-setup").put("phone", phoneName()), SETUP_WAIT_MS)?.optBoolean("ok") == true
     }
 
     /** The PC found by the last [startSteamVr], for later requests. */
@@ -237,6 +274,35 @@ class PcVrHelper(context: Context) {
         /** The Sunshine ports at the end of that rest, or none. */
         fun herePorts(rest: String): List<Int> =
             HERE_PORTS.find(rest)?.groupValues?.get(1)?.split(",")?.mapNotNull { it.toIntOrNull() }.orEmpty()
+
+        /** Helper protocol v2: which phone (a hash of its token, which says nothing of the token itself). */
+        fun tokenId(token: String): String = hex(java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))
+
+        /** Helper protocol v2: HMAC-SHA256 keyed by the token, over the helper's nonce, a newline and the request. */
+        fun sign(token: String, nonce: String, body: String): String = hex(hmacSha256(token.toByteArray(), "$nonce\n$body".toByteArray()))
+
+        /**
+         * HMAC-SHA256 (RFC 2104) on MessageDigest alone: javax.crypto.Mac could not start under the unit tests' JDK on
+         * Mike's PC (Oracle's provider check), and MessageDigest works everywhere. The shared test vector checks it.
+         */
+        private fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray {
+            val block = 64
+            val k = (if (key.size > block) java.security.MessageDigest.getInstance("SHA-256").digest(key) else key).copyOf(block)
+            val inner = java.security.MessageDigest.getInstance("SHA-256").run {
+                update(ByteArray(block) { (k[it].toInt() xor 0x36).toByte() })
+                digest(message)
+            }
+            return java.security.MessageDigest.getInstance("SHA-256").run {
+                update(ByteArray(block) { (k[it].toInt() xor 0x5c).toByte() })
+                digest(inner)
+            }
+        }
+
+        /** The v2 request line: {"v":2,"id","body","auth"}, the request itself as a string so both ends sign the same bytes. */
+        fun envelope(token: String, nonce: String, body: String): JSONObject =
+            JSONObject().put("v", 2).put("id", tokenId(token)).put("body", body).put("auth", sign(token, nonce, body))
+
+        private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
         private const val TAG = "PocketXrAlvr"
         const val PORT = 47610

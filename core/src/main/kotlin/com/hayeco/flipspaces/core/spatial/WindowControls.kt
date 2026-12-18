@@ -71,7 +71,26 @@ object WindowControls {
 
         /** 0.5.37 (Mike: an Immersive button next to the two under a window): [ImmersiveMode], one space left of Wide view. */
         IMMERSIVE(PanelZone.IMMERSIVE),
+
+        /**
+         * Bridge test 10 (Crr66: "can I somehow switch to Fullscreen, like netflix does it?"): the window's app full screen
+         * on the glasses' own display, as an app that protects its video opens, one space right of Fit video. App windows only.
+         */
+        FULL_SCREEN(PanelZone.FULL_SCREEN),
+
+        /**
+         * Unreleased (discussion 303, VITURE Pro: "a 3D button in each window's top bar" instead of the Menu):
+         * Side by side 3D for the window's app ([SideBySide]), one space right of Back, in Back's capsule. App windows
+         * only, and only while the Space draws 3D side by side ([depthShown]), where the button has something to show.
+         */
+        DEPTH(PanelZone.DEPTH),
     }
+
+    /**
+     * Unreleased (discussion 303): the Space draws each eye its own picture now, so app windows get the 3D button
+     * ([Control.DEPTH]). Set by the renderer every frame, before the pointer's frame, so drawing and aiming agree.
+     */
+    @Volatile var depthShown: Boolean = false
 
     /** One control's place: [u0]..[u1] across the body, [v0]..[v1] down it (negative: above), and whether it is round. */
     data class Place(val control: Control, val u0: Float, val u1: Float, val v0: Float, val v1: Float, val round: Boolean) {
@@ -94,7 +113,7 @@ object WindowControls {
     }
 
     /** The controls of [panel], laid out on its surface. */
-    fun layout(panel: SpacePanel): Layout {
+    fun layout(panel: SpacePanel, depth: Boolean = depthShown): Layout {
         val w = PanelCurve.arcWidthM(panel).coerceAtLeast(1e-4f)
         val bodyH = panel.heightM.coerceAtLeast(1e-4f)
         val d = panel.distanceM.coerceAtLeast(0.1f)
@@ -121,6 +140,9 @@ object WindowControls {
             Place(Control.RESET, 1f - across(2f * h + space), 1f - across(h + space), v0, v1, round = true),
             Place(Control.CLOSE, 1f - across(h), 1f, v0, v1, round = true),
         )
+        // Unreleased (discussion 303): 3D, one space right of Back, on an app's window while the Space is in 3D. The left
+        // side keeps room for as many controls as the right's, so nothing else moves.
+        if (panel.isApp && depth) places += Place(Control.DEPTH, across(h + space), across(2f * h + space), v0, v1, round = true)
         // 0.5.85: Switch app, one space left of Refresh, on an app's window.
         if (panel.isApp) places += Place(Control.SWITCH_APP, 1f - across(4f * h + 3f * space), 1f - across(3f * h + 3f * space), v0, v1, round = true)
         // 0.5.21: Wide view, the same size, the same gap under the window's bottom edge, centred.
@@ -133,6 +155,9 @@ object WindowControls {
             // 0.5.37: Immersive, one space to Wide view's left.
             val i1 = 0.5f - across(h) / 2f - across(space)
             places += Place(Control.IMMERSIVE, i1 - across(h), i1, b0, b0 + h / bodyH, round = true)
+            // Bridge test 10: Full screen, one space to Fit video's right.
+            val s0 = f0 + across(h) + across(space)
+            places += Place(Control.FULL_SCREEN, s0, s0 + across(h), b0, b0 + h / bodyH, round = true)
         }
         return Layout(h, gap, space, places)
     }
@@ -149,9 +174,9 @@ object WindowControls {
     const val CAPSULE_PAD_SHARE = 0.16f
 
     private val CAPSULE_GROUPS = listOf(
-        listOf(Control.BACK),
+        listOf(Control.BACK, Control.DEPTH),
         listOf(Control.SWITCH_APP, Control.REFRESH, Control.RESET, Control.CLOSE),
-        listOf(Control.IMMERSIVE, Control.WIDE_VIEW, Control.FIT_VIDEO),
+        listOf(Control.IMMERSIVE, Control.WIDE_VIEW, Control.FIT_VIDEO, Control.FULL_SCREEN),
     )
 
     fun capsules(panel: SpacePanel, l: Layout = layout(panel)): List<Capsule> {
@@ -173,7 +198,7 @@ object WindowControls {
     }
 
     /** How far above the body's top the controls reach, as a share of the body's height (for placement and culling). */
-    fun aboveShare(panel: SpacePanel): Float = layout(panel).let { (it.gapM + it.heightM) / panel.heightM.coerceAtLeast(1e-4f) }
+    fun aboveShare(panel: SpacePanel): Float = layout(panel, depth = false).let { (it.gapM + it.heightM) / panel.heightM.coerceAtLeast(1e-4f) }
 
     /** 0.5.21: how far below the body's bottom Wide view reaches, as a share of the body's height (0 for Pocket XR's own windows). */
     fun belowShare(panel: SpacePanel): Float = if (!panel.isApp) 0f else aboveShare(panel)

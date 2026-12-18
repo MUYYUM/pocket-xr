@@ -192,4 +192,17 @@ class VitureGen1ProtocolTest {
     @Test fun turnRateOfNoTurnIsZero() {
         assertEquals(Vec3.ZERO, VitureGen1Framer.turnRate(Quat.IDENTITY, Quat.IDENTITY, 0.01f))
     }
+
+    @org.junit.Test
+    fun firstGenerationGlassesAreTrackedHereEvenWithTheBridge() {
+        // Vladyslav's VITURE Pro XR (35CA:101D): through the bridge its raw gyro drifted.
+        org.junit.Assert.assertTrue(VitureGen1Protocol.ownReaderTracks(0x101D, bridgeTakes = true, experimentalOn = true))
+        // The switch off: the bridge tracks, with its taps (a Luma XR tester uses them).
+        org.junit.Assert.assertFalse(VitureGen1Protocol.ownReaderTracks(0x1131, bridgeTakes = true, experimentalOn = false))
+        // No bridge: the experimental switch decides, as before.
+        org.junit.Assert.assertFalse(VitureGen1Protocol.ownReaderTracks(0x101D, bridgeTakes = false, experimentalOn = true))
+        // Later VITURE glasses still go through the bridge.
+        org.junit.Assert.assertFalse(VitureGen1Protocol.ownReaderTracks(0x1201, bridgeTakes = true, experimentalOn = true))
+        org.junit.Assert.assertFalse(VitureGen1Protocol.ownReaderTracks(null, bridgeTakes = true, experimentalOn = true))
+    }
 }

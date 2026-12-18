@@ -10,4 +10,8 @@
     <string name="space_tip_wide_view">Vista ampia: orizzontale</string>
     <string name="space_tip_fit_video">Adatta video: 16:9</string>
     <string name="space_tip_immersive">Immersivo: riempi la vista</string>
+    <string name="space_tip_full_screen">Schermo intero sugli occhiali</string>
+    <string name="space_tip_depth_on">3D side by side</string>
+    <string name="space_tip_depth_off">Disattiva 3D side by side</string>
+    <string name="space_full_screen_own_window">Lo schermo intero è per le app. Le finestre di Pocket XR restano finestre.</string>
 </resources>

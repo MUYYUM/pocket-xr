@@ -5,6 +5,7 @@
     <string name="pointer_service_description">Te permite controlar tus gafas XR con las manos o con la pantalla del teléfono en Pocket XR. Dibuja un cursor en las gafas, lee dónde están las ventanas de apps en la pantalla de las gafas (posición, tamaño y título de la ventana) y las etiquetas de los botones de las barras de título de las ventanas de DeX allí, y hace toques y arrastres allí para que puedas hacer clic en las ventanas, moverlas y cambiar su tamaño. No hace nada en la pantalla del teléfono, no lee lo que escribes ni lo que hay dentro de las ventanas de apps y no envía nada fuera del teléfono.</string>
     <string name="addon_link_permission_label">Enlace del complemento de Pocket XR</string>
     <string name="addon_setup_intro">Dos servicios opcionales para Pocket XR. Cada uno sigue desactivado hasta que aceptes abajo y lo actives en los ajustes de Android.</string>
+    <string name="addon_back">Atrás</string>
     <string name="addon_setup_it_reads">Lee:</string>
     <string name="addon_setup_on">Activado. Puedes desactivarlo en los ajustes de Android cuando quieras.</string>
     <string name="addon_setup_open_settings">Abrir ajustes</string>

@@ -108,6 +108,23 @@ object ViewModeChoice {
     }
 
     /**
+     * Bridge test 3 (Crr66, VITURE Luma XR, 1 Dec 2026: "3D button switches the glasses ON, but not OFF"): what to ask
+     * glasses that Pocket XR switches through the Glasses Bridge, from what they offer now. They offer one mode at a time
+     * (2D 1920x1080 or 1920x1200; 3D only 3840x1080), so [plan] read a 2D view on their 3D mode as one wide canvas and
+     * asked them nothing. True: ask for 3D (the view is 3D and they offer only a flat mode); false: ask for 2D (the view
+     * is 2D and they offer only side by side); null: they already show the view.
+     */
+    fun bridgeAsk(view: GlassesView, modes: List<Triple<Int, Int, Float>>): Boolean? {
+        val sbs = StereoLayout.pickSbsMode(modes)
+        val flat = pickFlatMode(modes)
+        return when {
+            view == GlassesView.SBS_3D && sbs == null && flat != null -> true
+            view == GlassesView.FLAT_2D && sbs != null && flat == null -> false
+            else -> null
+        }
+    }
+
+    /**
      * 1.6.40: XREAL glasses switched to 3D with their own switch ([GlassesOwnSwitch.likely]) while the view is 2D: the view
      * follows to 3D, so Pocket XR does not switch them back. Only towards 3D: a drop back to 2D is often the glasses' own
      * doing just after taking 3D, and is asked again elsewhere.

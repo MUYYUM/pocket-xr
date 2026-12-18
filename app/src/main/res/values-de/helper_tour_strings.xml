@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="tour_helper">Pocket XR-Helfer</string>
+    <string name="tour_helper_what">Pocket XR startet einen eigenen Helfer, damit jede App ihr eigenes schwebendes Fenster bekommt. Richte ihn hier einmal ein. Sonst musst du nichts installieren.</string>
+    <string name="tour_helper_not_paired">Noch nicht eingerichtet</string>
+    <string name="tour_helper_stopped">Gekoppelt, läuft nicht</string>
+    <string name="tour_helper_starting">Startet…</string>
+    <string name="tour_helper_running">Läuft</string>
+    <string name="tour_helper_use_shizuku">Nutzt du schon Shizuku?</string>
+    <string name="tour_helper_use_own">Stattdessen den eigenen Helfer von Pocket XR nutzen</string>
+    <string name="tour_helper_done_remaining">Richte den Pocket XR-Helfer für schwebende Fenster ein.</string>
+</resources>

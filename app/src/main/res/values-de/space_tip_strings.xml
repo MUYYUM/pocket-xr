@@ -10,4 +10,8 @@
     <string name="space_tip_wide_view">Breitansicht: Querformat</string>
     <string name="space_tip_fit_video">Video einpassen: 16:9</string>
     <string name="space_tip_immersive">Immersiv: Sicht ausfüllen</string>
+    <string name="space_tip_full_screen">Vollbild auf der Brille</string>
+    <string name="space_tip_depth_on">Side-by-Side-3D</string>
+    <string name="space_tip_depth_off">Side-by-Side-3D aus</string>
+    <string name="space_full_screen_own_window">Vollbild gibt es für Apps. Die eigenen Fenster von Pocket XR bleiben Fenster.</string>
 </resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="tour_helper">Pocket XR 助手</string>
+    <string name="tour_helper_what">Pocket XR 会启动自己的助手，让每个应用都有自己的悬浮窗口。在这里设置一次即可。无需安装其他任何东西。</string>
+    <string name="tour_helper_not_paired">尚未设置</string>
+    <string name="tour_helper_stopped">已配对，未运行</string>
+    <string name="tour_helper_starting">正在启动…</string>
+    <string name="tour_helper_running">运行中</string>
+    <string name="tour_helper_use_shizuku">已经在用 Shizuku？</string>
+    <string name="tour_helper_use_own">改用 Pocket XR 自己的助手</string>
+    <string name="tour_helper_done_remaining">设置 Pocket XR 助手，以使用悬浮窗口。</string>
+</resources>

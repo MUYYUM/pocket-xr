@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">%1$s でセットアップを実行中です。そちらの質問に答えてから、下の PC をタップしてください。</string>
     <string name="pc_screen_setup_refused">%1$s で許可されませんでした。もう一度確認するには「PC をセットアップ」をタップしてください。</string>
     <string name="wake_relay_title">PC ウェイクリレー</string>
-    <string name="wake_relay_row_subtitle">家に置いたこのスマホで、外出先から PC を起動</string>
+    <string name="wake_relay_why">外出先から接続したときに、スリープ中の PC を起動します。家の Wi-Fi につないだ予備のスマホで、オンのままにしておいてください。</string>
     <string name="wake_relay_explain">スリープ中の PC は、同じ自宅ネットワークからしか起動できません。このスマホを自宅の Wi-Fi につないで充電したまま置いておき、このスイッチと Tailscale をオンにしてください (PC やもう 1 台のスマホと同じアカウントでサインイン)。すると、もう 1 台のスマホの Pocket XR が、どこからでもこのスマホ経由で PC を起動します。もう 1 台のスマホがこのスマホを見つけられるよう、一度自宅でそちらから PC 画面を開いてください。</string>
     <string name="wake_relay_turn_on">ウェイクリレーをオンにする</string>
     <string name="wake_relay_turn_off">ウェイクリレーをオフにする</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">Apollo がこのスマホをブロックしています。PC で %1$s を開き、「クライアント」でこのスマホのアプリ起動、マウス、キーボードをオンにしてから、「接続」をタップしてください。</string>
     <string name="pc_screen_trouble_unpaired">PC がこのスマホを認識しなくなりました。下の PC をタップして、もう一度ペア設定してください。</string>
     <string name="pc_screen_connect">接続</string>
+    <string name="pc_screen_stop_connecting">停止して設定を表示</string>
     <string name="pc_screen_enter_pin">PC で Sunshine または Apollo のウェブページ (PIN タブ) に PIN %1$s を入力してください。Apollo の場合は、続けてそこでこのデバイスにアプリ起動、マウス、キーボードの権限を与えてください。</string>
     <string name="pc_screen_paired_with">%1$s とペア設定しました。接続すると画面をストリーミングします。</string>
     <string name="pc_screen_pair_failed">ペア設定できませんでした: %1$s</string>

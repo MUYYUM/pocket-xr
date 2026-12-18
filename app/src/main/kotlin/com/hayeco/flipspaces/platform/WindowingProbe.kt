@@ -39,6 +39,13 @@ object WindowingProbe {
         null
     }
 
+    /** 1.6.70: desktop mode on external displays is on (null or unreadable counts as off). */
+    fun desktopModeOn(context: Context): Boolean = try {
+        FreeformSetup.desktopModeOn(Settings.Global.getString(context.contentResolver, FreeformSetup.desktopOnExternal.key))
+    } catch (_: SecurityException) {
+        false
+    }
+
     const val DEX_PACKAGE = "com.sec.android.desktopmode.uiservice"
 
     fun dexInstalled(context: Context): Boolean = try {

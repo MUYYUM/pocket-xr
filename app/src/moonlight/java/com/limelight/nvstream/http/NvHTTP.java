@@ -350,6 +350,21 @@ public class NvHTTP {
         }
     }
 
+    /**
+     * Pocket XR: serverinfo over HTTPS with the pinned certificate only, never falling back to plain HTTP. For checks
+     * that must prove the host holds the pinned certificate (a pairing reused with no PIN). Throws on any failure.
+     */
+    public String getServerInfoHttpsOnly(boolean likelyOnline) throws IOException, XmlPullParserException {
+        if (serverCert == null) {
+            throw new IOException("No pinned server certificate");
+        }
+        OkHttpClient client = likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout;
+        String resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
+        // Throws if the host answered with a failure status
+        getServerVersion(resp);
+        return resp;
+    }
+
     private static ComputerDetails.AddressTuple makeTuple(String address, int port) {
         if (address == null) {
             return null;

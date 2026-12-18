@@ -8,9 +8,11 @@
     <string name="wallpaper_dusk">해질녘</string>
     <string name="wallpaper_aurora">오로라</string>
     <string name="wallpaper_studio">스튜디오</string>
+    <string name="wallpaper_ringed_planet">고리 행성</string>
     <string name="wallpaper_picture">내 사진</string>
     <string name="wallpaper_brightness">밝기: %1$d %%</string>
     <string name="wallpaper_picture_width">사진 너비: %1$d°</string>
+    <string name="wallpaper_turn">회전: %1$d°</string>
     <string name="wallpaper_picture_help">360° 파노라마(너비가 높이의 두 배)는 사방을 둘러쌉니다. 그 밖의 사진은 앞쪽의 큰 화면이 되고, 사진의 색이 주변을 비춥니다.</string>
     <string name="wallpaper_choose">사진 선택</string>
     <string name="wallpaper_change">다른 사진 선택</string>
@@ -18,4 +20,9 @@
     <string name="wallpaper_saved_panorama">파노라마 준비됨: %1$d × %2$d, 사방에</string>
     <string name="wallpaper_not_saved">그 사진을 열 수 없습니다</string>
     <string name="wallpaper_chosen">%1$s, 선택됨</string>
+    <!-- Unreleased: the lenses' dimming film darkened behind a wallpaper (XREAL Aura and others with one) -->
+    <string name="wallpaper_darken">렌즈 어둡게</string>
+    <string name="wallpaper_darken_help">지원하는 글라스에서는 렌즈가 어두워져 장면이 방을 가립니다. 끄면 장면 너머로 방이 보입니다.</string>
+    <string name="wallpaper_motion">움직임</string>
+    <string name="wallpaper_motion_help">오로라, 별, 구름, 먼지가 천천히 움직입니다. 끄면 장면이 멈춰 있습니다.</string>
 </resources>

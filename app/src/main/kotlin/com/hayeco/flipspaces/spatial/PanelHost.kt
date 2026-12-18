@@ -23,7 +23,8 @@ import com.hayeco.flipspaces.platform.ShizukuBridge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import rikka.shizuku.Shizuku
+import com.hayeco.flipspaces.core.shell.ShellBackend
+import com.hayeco.flipspaces.platform.ShellAccess
 import java.util.concurrent.Executors
 
 /**
@@ -78,7 +79,8 @@ object PanelHost {
     // 1.1.15: 16, rootTaskLines and moveTaskToDisplay (an app's new screen that landed on the phone, back to its window).
     // 1.2.3: 17, the virtual gamepad (gamepadOpen, gamepadInput, gamepadClose) and injectTouches (issue 59).
     // 1.6.45: 18, removeTasks; and every service started since 1.2.3 had kept 17 though 1.6.16 to 1.6.44 added calls.
-    private const val SERVICE_VERSION = 18
+    // Bridge test 11: 19, launchFullScreen.
+    private const val SERVICE_VERSION = 19
 
     /**
      * 0.5.52: window displays on the shell's virtual device (Developer: "Windows stay awake when the phone sleeps (test)"),
@@ -175,16 +177,31 @@ object PanelHost {
     @Volatile private var appContext: Context? = null
     private var listening = false
 
-    /** Shizuku came back (started again after a stop or reboot): bind again if a Space wants panels. */
-    private val binderReceived = Shizuku.OnBinderReceivedListener {
-        Log.i(TAG, "Shizuku binder received")
-        appContext?.let { ctx -> main.post { if (wanted) connect(ctx) } }
+    /**
+     * Unreleased (built-in shell helper): Shizuku's binder listeners, or the built-in helper's, through [ShellAccess].
+     * Only the chosen backend's news counts; the bound one's loss also counts after a switch.
+     */
+    private val shellListener = object : ShellAccess.Listener {
+        /** The backend came back (started again after a stop or reboot): bind again if a Space wants panels. */
+        override fun available(backend: ShellBackend) {
+            if (backend != ShellAccess.backend()) return
+            Log.i(TAG, "${backend.name} shell available")
+            appContext?.let { ctx -> main.post { if (wanted) connect(ctx) } }
+        }
+
+        override fun lost(backend: ShellBackend) {
+            if (backend != (bound?.backend ?: ShellAccess.backend())) return
+            when (backend) {
+                // Shizuku stopped: the panel process may live on with its displays, so they are released through it.
+                ShellBackend.SHIZUKU -> lost(PanelLoss.SHIZUKU_DIED, "Shizuku stopped")
+                // The built-in helper hosts the panel service in its own process: both are gone.
+                ShellBackend.BUILT_IN -> main.post { if (host != null) lost(PanelLoss.SERVICE_DIED, "the built-in shell helper stopped") }
+            }
+        }
     }
 
-    /** Shizuku stopped: the panel process may live on with its displays, so they are released through it. */
-    private val binderDead = Shizuku.OnBinderDeadListener {
-        lost(PanelLoss.SHIZUKU_DIED, "Shizuku stopped")
-    }
+    /** The backend the panel service was last bound through (unbound through the same one after a switch). */
+    @Volatile private var bound: ShellAccess? = null
 
     /** True between connect and disconnect: a Space wants the panel service. */
     @Volatile private var wanted = false
@@ -223,9 +240,10 @@ object PanelHost {
      * (0.4.4). Needs the Shizuku server; without it the record went with it.
      */
     private fun dropRecord(why: String) {
-        if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) return
+        val shell = bound ?: ShellAccess.current()
+        if (!shell.alive()) return
         val context = appContext ?: return
-        runCatching { Shizuku.unbindUserService(serviceArgs(context), connection, true) }
+        runCatching { shell.unbindPanelHost(context, connection, SERVICE_VERSION, remove = true) }
             .onSuccess { Log.i(TAG, "removed Shizuku's record of the panel service ($why)") }
             .onFailure { Log.w(TAG, "removing Shizuku's record of the panel service failed: ${it.javaClass.simpleName}: ${it.message}") }
     }
@@ -234,13 +252,6 @@ object PanelHost {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var host: IPanelHost? = null
 
-    /** The same arguments each time: Shizuku keys its record of the service by them. */
-    private fun serviceArgs(context: Context): Shizuku.UserServiceArgs =
-        Shizuku.UserServiceArgs(ComponentName(context.packageName, PanelHostService::class.java.name))
-            .daemon(false)
-            .processNameSuffix("panels")
-            .debuggable(false)
-            .version(SERVICE_VERSION)
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -279,10 +290,7 @@ object PanelHost {
         wanted = true
         if (!listening) {
             listening = true
-            runCatching {
-                Shizuku.addBinderReceivedListener(binderReceived)
-                Shizuku.addBinderDeadListener(binderDead)
-            }
+            ShellAccess.addListener(shellListener)
         }
         val status = ShizukuBridge.status(context)
         if (status != ShizukuStatus.READY) {
@@ -298,23 +306,30 @@ object PanelHost {
         }
         // A try is waiting for its connection or its retry: the backoff decides when to bind again.
         if (host != null || _state.value == State.Binding || retryPending) return
-        setState(State.Binding, "binding the Shizuku user service")
+        setState(State.Binding, "binding the panel service (${ShellAccess.backend().name})")
         bind(context)
     }
 
     private val retry = BindRetry()
+
+    /**
+     * Unreleased (Crr66, Galaxy S20 on 1.6.86: windows said "Starting the panel service" for good): bind tries since the
+     * last connection. Shizuku answering while every try gets no service used to look like a start in progress.
+     */
+    val bindTries: Int get() = retry.tries
     private var retryPending = false
     private val retryRunnable = Runnable { retryBind() }
 
     /** One bind try; the next one follows after [BindRetry]'s wait unless the service connects first. Main thread. */
     private fun bind(context: Context) {
-        val a = serviceArgs(context)
+        val shell = ShellAccess.current(context)
         val wait = retry.tried()
-        Log.i(TAG, "bind try ${retry.tries}: asking Shizuku for the panel service; next try in ${wait / 1000} s if it does not connect")
+        Log.i(TAG, "bind try ${retry.tries}: asking ${shell.backend.name} for the panel service; next try in ${wait / 1000} s if it does not connect")
         try {
-            Shizuku.bindUserService(a, connection)
+            bound = shell
+            shell.bindPanelHost(context, connection, SERVICE_VERSION)
         } catch (e: Exception) {
-            setState(State.Failed(FlipSpacesApp.text(R.string.panel_shizuku_would_not_start, "${e.javaClass.simpleName}: ${e.message}")), "bindUserService threw (try ${retry.tries})")
+            setState(State.Failed(FlipSpacesApp.text(com.hayeco.flipspaces.platform.helper.HelperFix.res(R.string.panel_shizuku_would_not_start, R.string.panel_shizuku_would_not_start_helper), "${e.javaClass.simpleName}: ${e.message}")), "bindUserService threw (try ${retry.tries})")
         }
         retryPending = true
         main.postDelayed(retryRunnable, wait)
@@ -392,20 +407,28 @@ object PanelHost {
     /** 0.5.21: the unbind after [KEEP_BOUND_MS] with no Space back. Main thread. */
     private val stopRunnable = Runnable {
         if (wanted) return@Runnable
-        val a = appContext?.let { serviceArgs(it) }
+        val a = appContext
+        val shell = bound
         val had = host != null
         host = null
         // On the calls thread, after the releases above.
         calls.execute {
             main.post {
                 // A new Space that came up meanwhile keeps the service.
-                if (a != null && !wanted) runCatching { Shizuku.unbindUserService(a, connection, true) }
+                if (a != null && shell != null && !wanted) runCatching { shell.unbindPanelHost(a, connection, SERVICE_VERSION, remove = true) }
             }
         }
         if (had) Log.i(TAG, "the panel service unbound: no Space came back")
     }
 
     val ready: Boolean get() = host != null
+
+    /**
+     * 1.6.78 (issue #273): the last [open] that failed failed for good (Shizuku as root,
+     * [com.hayeco.flipspaces.core.spatial.PanelCaller]), so it is not retried. Set on the calls' thread before its done.
+     */
+    @Volatile var lastFailurePermanent = false
+        private set
 
     /** Shown to the user (a window's problem line); resolved when it is shown, in the app's language. */
     private fun notConnected(): String = FlipSpacesApp.text(R.string.panel_service_not_connected)
@@ -429,19 +452,23 @@ object PanelHost {
     ) {
         calls.execute {
             val gen = generation
+            lastFailurePermanent = false
             val h = host ?: return@execute done(null, notConnected(), gen).also {
                 Log.w(PANEL_TAG, "create for $label (try $attempt) failed: the panel service is not connected")
             }
             try {
                 val name = PanelDisplays.displayName(label)
-                // 0.5.52: on the virtual device when the Developer switch is on, without the own group flag (a device display's
-                // group is the device's); the plain display if Android refuses.
+                // 0.5.52: on the virtual device (on by default since 1.6.89, the Developer switch turns it off), without the own
+                // group flag (a device display's group is the device's); the plain display if Android refuses.
                 var id = if (onVirtualDevice) h.createDisplayOnDevice(name, width, height, dpi, PanelDisplays.flags(Build.VERSION.SDK_INT) and PanelDisplays.FLAG_OWN_DISPLAY_GROUP.inv(), surface, refreshRate) else -1
                 if (onVirtualDevice) Log.i(PANEL_TAG, if (id >= 0) "display $id for $label made on the virtual device" else "virtual device display for $label refused (${h.lastError()}); a plain display instead")
                 if (id < 0) id = h.createDisplay(name, width, height, dpi, PanelDisplays.flags(Build.VERSION.SDK_INT), surface, refreshRate)
                 if (id < 0) {
                     val why = h.lastError()
                     Log.w(PANEL_TAG, "create for $label (try $attempt) failed: Creating the panel display failed: $why")
+                    // 1.6.78 (a tester on a VITURE neckband, issue #273): Shizuku as root can open no window; said plainly, not retried.
+                    lastFailurePermanent = com.hayeco.flipspaces.core.spatial.PanelCaller.isRootRefusal(why)
+                    if (lastFailurePermanent) return@execute done(null, FlipSpacesApp.text(R.string.panel_shizuku_root), gen)
                     return@execute done(null, FlipSpacesApp.text(R.string.panel_create_display_failed, why.toString()), gen)
                 }
                 panelDisplayIds += id
@@ -451,13 +478,46 @@ object PanelHost {
                 // brought it to the front there and the new window stayed grey ([com.hayeco.flipspaces.pcscreen.PcScreenOldTask]).
                 if (packageName == FlipSpacesApp.app.packageName) com.hayeco.flipspaces.pcscreen.PcScreenOldTask.clear(FlipSpacesApp.app, activityName)
                 // 0.5.37: a new instance when the Menu's switch is on.
-                val launchError = h.launchNew(id, packageName, activityName, newInstance)
+                var launchError = h.launchNew(id, packageName, activityName, newInstance)
                 Log.i(PANEL_TAG, "launch $label on display $id: ${launchError ?: "launched"}; ${h.describeDisplay(id)}")
+                // 1.6.84 (issue #273): a saved window's launcher activity the app no longer has: its current one, once.
+                launchError = retryStaleActivity(h, id, label, packageName, activityName, newInstance, launchError)
                 done(id, launchError?.let { FlipSpacesApp.text(R.string.panel_launch_refused, label, it) }, gen)
             } catch (e: Exception) {
                 val why = "${e.javaClass.simpleName}: ${e.message}"
                 Log.w(PANEL_TAG, "create for $label (try $attempt) failed: Panel service call failed: $why")
                 done(null, FlipSpacesApp.text(R.string.panel_service_call_failed, why), gen)
+            }
+        }
+    }
+
+    /**
+     * This phone's own screen, mirrored onto [surface] (the "This phone" window, [com.hayeco.flipspaces.phonescreen]): a
+     * display of the panel service's that mirrors the phone's screen and holds no apps
+     * ([com.hayeco.flipspaces.core.spatial.PhoneScreenMirror.FLAGS]). It is resized, given a surface and released like a
+     * window's display ([resize], [setSurface], [release]). [done] gets the display's id or the error, and the generation
+     * the call ran on.
+     */
+    fun mirror(width: Int, height: Int, surface: Surface, done: (id: Int?, error: String?, generation: Int) -> Unit) {
+        calls.execute {
+            val gen = generation
+            val h = host ?: return@execute done(null, notConnected(), gen)
+            try {
+                val name = PanelDisplays.displayName(com.hayeco.flipspaces.core.spatial.PhoneScreenMirror.LABEL)
+                val id = h.createDisplay(name, width, height, PanelDisplays.DENSITY_DPI, com.hayeco.flipspaces.core.spatial.PhoneScreenMirror.FLAGS, surface, 0f)
+                if (id < 0) {
+                    val why = h.lastError()
+                    Log.w(PANEL_TAG, "mirror of the phone's screen failed: $why")
+                    return@execute done(null, why.toString(), gen)
+                }
+                panelDisplayIds += id
+                reportedDisplayIds += id
+                Log.i(PANEL_TAG, "created display $id mirroring the phone's screen, ${width}x$height (generation $gen); ${h.describeDisplay(id)}")
+                done(id, null, gen)
+            } catch (e: Exception) {
+                val why = "${e.javaClass.simpleName}: ${e.message}"
+                Log.w(PANEL_TAG, "mirror of the phone's screen failed: Panel service call failed: $why")
+                done(null, why, gen)
             }
         }
     }
@@ -553,7 +613,7 @@ object PanelHost {
         calls.execute {
             val h = host
             if (h == null) {
-                main.post { done(FlipSpacesApp.text(R.string.panel_service_not_connected_shizuku)) }
+                main.post { done(FlipSpacesApp.text(com.hayeco.flipspaces.platform.helper.HelperFix.res(R.string.panel_service_not_connected_shizuku, R.string.panel_service_not_connected_shizuku_helper))) }
                 return@execute
             }
             val err = runCatching { h.gamepadOpen() }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
@@ -600,6 +660,24 @@ object PanelHost {
         }
     }
 
+    /**
+     * 1.6.84 (a tester on a VITURE neckband, issue #273): `am start` said the saved launcher activity "does not exist"
+     * (YouTube's old one), so the window stayed empty. The package's launcher activity now is tried once; [error] is
+     * returned unchanged when there is none to try. Panel thread only.
+     */
+    private fun retryStaleActivity(h: IPanelHost, displayId: Int, label: String, packageName: String, activityName: String, newInstance: Boolean, error: String?): String? {
+        if (!com.hayeco.flipspaces.core.spatial.StaleActivity.isMissing(error)) return error
+        val current = runCatching { FlipSpacesApp.app.packageManager.getLaunchIntentForPackage(packageName)?.component?.className }.getOrNull()
+        val instead = com.hayeco.flipspaces.core.spatial.StaleActivity.replacement(packageName, error, activityName, current)
+        if (instead == null) {
+            Log.i(PANEL_TAG, "launch $label on display $displayId: $activityName is gone and Android names no other launcher activity (${current ?: "none"}); not retried")
+            return error
+        }
+        val again = runCatching { h.launchNew(displayId, packageName, instead, newInstance) }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
+        Log.i(PANEL_TAG, "launch $label on display $displayId again with its launcher activity now, $instead (the saved $activityName is gone): ${again ?: "launched"}")
+        return again
+    }
+
     /** What runs on [displayId] (0.4.2); null when the service could not tell. */
     fun tasks(displayId: Int, done: (DisplayTasks?) -> Unit) {
         calls.execute {
@@ -613,6 +691,24 @@ object PanelHost {
         calls.execute {
             val h = host ?: return@execute done(null)
             done(runCatching { h.rootTaskLines(displayId) }.getOrNull()?.let { com.hayeco.flipspaces.core.spatial.LaunchDisplay.parse(it) })
+        }
+    }
+
+    /**
+     * 1.6.84 (a tester on a VITURE neckband, issue #273: Photos, Chrome and Play Store started on their windows' displays
+     * and those displays had no task seconds later): every display's root tasks of [packageName], as "display D (name):
+     * task T" lines, so the log shows where the app went. Empty when it is on none; null when the service could not tell.
+     */
+    fun whereIs(packageName: String, displays: List<Pair<Int, String>>, done: (List<String>?) -> Unit) {
+        calls.execute {
+            val h = host ?: return@execute done(null)
+            val found = ArrayList<String>()
+            for ((id, name) in displays) {
+                val lines = runCatching { h.rootTaskLines(id) }.getOrNull() ?: continue
+                val tasks = com.hayeco.flipspaces.core.spatial.LaunchDisplay.parse(lines)
+                for (t in tasks) if (t.packageName == packageName) found += "display $id ($name): task ${t.taskId}${if (t.visible == false) ", not shown" else ""}"
+            }
+            done(found)
         }
     }
 
@@ -634,8 +730,21 @@ object PanelHost {
             // (0.5.37's New instance, NEW_TASK | MULTIPLE_TASK): the window gets the app; a copy left on the phone stays there.
             // 1.6.52: a PC screen is one task (singleTask, so a new instance is not made): its old one goes first.
             if (packageName == FlipSpacesApp.app.packageName) com.hayeco.flipspaces.pcscreen.PcScreenOldTask.clear(FlipSpacesApp.app, activityName)
-            val err = runCatching { h.launchNew(displayId, packageName, activityName, true) }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
-            Log.i(PANEL_TAG, "reopen $label on display $displayId (a new instance there): ${err ?: "launched"}")
+            val first = runCatching { h.launchNew(displayId, packageName, activityName, true) }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
+            Log.i(PANEL_TAG, "reopen $label on display $displayId (a new instance there): ${first ?: "launched"}")
+            done(retryStaleActivity(h, displayId, label, packageName, activityName, true, first))
+        }
+    }
+
+    /**
+     * Bridge test 11: [packageName] started full screen on [displayId] from its first frame ([IPanelHost.launchFullScreen]);
+     * [done] gets null when it started, else why not (off the main thread).
+     */
+    fun launchFullScreen(displayId: Int, label: String, packageName: String, activityName: String, done: (String?) -> Unit) {
+        calls.execute {
+            val h = host ?: return@execute done(notConnected())
+            val err = runCatching { h.launchFullScreen(displayId, packageName, activityName) }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
+            Log.i(PANEL_TAG, "full screen start of $label on display $displayId: ${err ?: "started"}")
             done(err)
         }
     }

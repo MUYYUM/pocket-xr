@@ -66,6 +66,7 @@
     <string name="space_task_bluetooth_access">Bluetooth-Zugriff</string>
     <string name="space_fit_video_on">Video anpassen: 16:9, Handy-Layout</string>
     <string name="space_fit_video_off">Video anpassen aus</string>
+    <string name="space_fit_video_back_hint">„Video anpassen“ hält den Player im Vollbild. Drücke „Video anpassen“ erneut, um es zu beenden.</string>
     <string name="space_lock_screens_on">Fenster fixieren ist an</string>
     <string name="space_shape">Format %1$s</string>
     <string name="space_pick_app_for">App für %1$s wählen</string>
@@ -163,6 +164,8 @@
     <string name="pad_shape_of">Format von %1$s</string>
     <string name="pad_side_by_side_in">Side-by-Side-3D in %1$s</string>
     <string name="pad_side_by_side_subtitle">Für ein Video, das in zwei Hälften geteilt ist. Jedes Auge sieht seine Hälfte.</string>
+    <string name="pad_side_by_side_full">Volles Side-by-Side</string>
+    <string name="pad_side_by_side_full_subtitle">Für ein volles SBS-Video, das gestreckt aussieht: Jede Hälfte behält ihre Form</string>
     <string name="pad_swipe_scroll_in">Wischend scrollen in %1$s</string>
     <string name="pad_swipe_scroll_subtitle">Scrollen zieht einen Finger über die App, für Wischgesten wie den Mini-Player eines Videos oder den Wechsel zwischen Tabs.</string>
     <string name="space_swipe_scroll_on">Wischend scrollen an</string>
@@ -250,6 +253,7 @@
     <string name="pad_dev_draw_smoothing">Zeichenglättung</string>
     <string name="pad_dev_auto_glasses_view">3D / 2D der Brille umschalten</string>
     <string name="pad_dev_factory_calibration">Werkskalibrierung</string>
+    <string name="pad_dev_mag_yaw">Magnetometer-Kurshaltung</string>
     <string name="pad_dev_npu_hands">Hände auf der NPU</string>
     <string name="pad_dev_device_windows">Fenster bleiben wach, wenn das Handy schläft (Test)</string>
     <string name="pad_dev_native_buffer">Trackpad in nativer Bildschirmauflösung</string>
@@ -384,6 +388,9 @@
     <string name="pad_auto_glasses_view_off">3D / 2D bleibt der Brille selbst überlassen.</string>
     <string name="pad_factory_calibration_on">Werkskalibrierung an.</string>
     <string name="pad_factory_calibration_off">Werkskalibrierung aus.</string>
+    <string name="pad_mag_yaw_on">Magnetometer-Kurshaltung an.</string>
+    <string name="pad_mag_yaw_off">Magnetometer-Kurshaltung aus.</string>
+    <string name="head_glasses_went_quiet">Die Brille sendet kein Head-Tracking mehr. Zieh sie ab und steck sie wieder ein.</string>
     <string name="pad_distance_correction_on">Jedes Auge für den 3D-Abstand der Brille zentriert.</string>
     <string name="pad_distance_correction_off">Abstandskorrektur aus.</string>
     <string name="pad_phone_not_locked">Das Handy ist nicht gesperrt.</string>
@@ -564,7 +571,7 @@
     </plurals>
     <string name="hands_could_not_save">Modell konnte nicht gespeichert werden</string>
     <string name="hands_download_failed">Download fehlgeschlagen: %1$s</string>
-    <string name="hands_no_camera">Diese Brille hat keine Kamera für Hand-Tracking (die XREAL Aura hat eine). Trackpad und Raummaus funktionieren wie gewohnt.</string>
+    <string name="hands_no_camera">Diese Brille hat keine Kamera für Hand-Tracking (die XREAL Aura hat eine, ebenso eine XREAL One mit XREAL Eye und die VITURE Luma Pro, Luma Ultra und Beast). Trackpad und Raummaus funktionieren wie gewohnt.</string>
     <string name="hands_needs_camera_permission">Kameraberechtigung (Android verlangt sie, bevor es eine USB-Kamera freigibt)</string>
     <string name="hands_needs_usb_access">USB-Zugriff auf %1$s</string>
     <string name="hands_needs_model">Das MediaPipe-Handmodell laden (etwa 7,5 MB, einmalig)</string>
@@ -849,6 +856,8 @@
     <string name="core_settings_home">Einstellungen öffnen</string>
     <string name="core_settings_home_hint">Geh zu Verbundene Geräte, Samsung DeX, schalte es ein und komm dann zurück.</string>
     <string name="core_mirror_message_other">Die Brille spiegelt den Bildschirm, daher können sich darauf keine Apps öffnen. Dein Handy muss seinen Bildschirm auf die Brille erweitern statt ihn zu kopieren: Die Schritte stehen unten.</string>
+    <string name="mirror_only_title">Pocket XR kann auf dieser Brille nicht öffnen</string>
+    <string name="core_mirror_only_no_dex">Dieses Handy spiegelt seinen Bildschirm nur auf die Brille. Android lässt dort keine App öffnen, auch nicht mit dem Pocket XR-Helfer. Pocket XR braucht Samsung DeX oder ein Handy, das seinen Bildschirm auf die Brille erweitern kann.</string>
     <string name="core_settings_developer">Entwickleroptionen öffnen</string>
     <string name="core_settings_developer_hint">Schalte in den Entwickleroptionen \"Force desktop mode\", \"Enable freeform windows\", \"Force activities to be resizable\" ein, und \"Enable desktop experience features\", falls vorhanden. Starte dann das Handy neu und schließe die Brille an. Auf deinem Handy können die Namen etwas anders lauten.</string>
     <string name="core_settings_home_other_hint">Suche die Einstellungen für externe Displays oder den Desktop-Modus und stelle die Brille von Spiegeln auf Erweitern. Gibt es keine, schalte die Entwickleroptionen ein und nutze die dort genannten Schalter.</string>
@@ -860,6 +869,12 @@
     <string name="home_desktop_shizuku_not_running">Shizuku läuft nicht. Öffne Shizuku, starte es und versuche es dann noch einmal.</string>
     <string name="home_desktop_shizuku_permission">Erlaube Pocket XR in der Shizuku-Abfrage und versuche es dann noch einmal.</string>
     <string name="home_desktop_shizuku_failed">Die Einstellungen konnten nicht geändert werden: %1$s</string>
+    <string name="home_desktop_shizuku_casting">Solange sie an sind, funktioniert das eigene Casting deines Handys zur Brille nicht, auch nach einem Neustart. Du kannst sie hier wieder ausschalten.</string>
+    <string name="home_desktop_mode_title">Desktopmodus für die Brille ist an</string>
+    <string name="home_desktop_mode_on">Apps können sich auf der Brille öffnen, aber das eigene Casting deines Handys zur Brille und seine Modi bleiben aus, bis du das ausschaltest. Braucht Shizuku.</string>
+    <string name="home_desktop_mode_working">Wird ausgeschaltet</string>
+    <string name="home_desktop_mode_off_button">Mit Shizuku ausschalten</string>
+    <string name="home_desktop_mode_off_done">Ausgeschaltet. Starte dein Handy neu und schließe dann die Brille an. Sie zeigt wieder den Handybildschirm.</string>
     <string name="core_display_type_unknown">unbekannter Typ</string>
     <string name="core_display_type_internal">eingebaut</string>
     <string name="core_display_type_external">extern per Kabel (USB-C DisplayPort oder HDMI)</string>
@@ -873,18 +888,21 @@
     <string name="core_display_kind_type">%1$s, %2$s (%3$s)</string>
     <string name="core_display_summary">%1$s, %2$dx%3$d mit %4$d Hz (Display %5$d)</string>
     <string name="core_glasses_ready_notification">Pocket XR ist bereit für deine Brille</string>
+    <string name="core_open_on_plug_in">Beim Anstecken auf der Brille öffnen</string>
+    <string name="core_open_on_plug_in_subtitle">Aus: Pocket XR bleibt beim Anstecken der Brille geschlossen, sie zeigt dann das Handy oder dessen eigenen Brillenmodus. Öffne es selbst, wenn du es brauchst.</string>
     <string name="core_shizuku_not_installed">Shizuku ist nicht installiert</string>
     <string name="core_shizuku_not_running">Shizuku ist installiert, läuft aber nicht</string>
     <string name="core_shizuku_no_permission">Shizuku läuft, aber Pocket XR ist noch nicht erlaubt</string>
     <string name="core_shizuku_ready">Shizuku ist bereit</string>
     <string name="core_send_logs">Logs an Mike senden</string>
     <string name="core_send_logs_what">Sendet Mike per E-Mail eine ZIP-Datei mit den Logs und der Kopf-Tracking-Diagnose von Pocket XR, dazu deine App-Version, dein Handy, die Android-Version und die Brille. E-Mail-Adressen, Konten, Namen von WLAN- und Bluetooth-Geräten und IP-Adressen werden entfernt. Nichts wird gesendet, bevor du auf Senden tippst.</string>
-    <string name="core_testers_title">Hilf Pocket XR in Google Play</string>
-    <string name="core_testers_body">Werde mit zwei Tippern Tester. Du musst diese Kopie deinstallieren, bevor du aus Play installierst: sichere zuerst deine Einstellungen (Hilfe und mehr, Einstellungen in Datei sichern) und stelle sie dann in der Play-Version wieder her.</string>
-    <string name="core_testers_join">Mitmachen</string>
-    <string name="core_testers_open_play">Play-Einladung öffnen</string>
-    <string name="core_testers_not_now">Nicht jetzt</string>
-    <string name="core_testers_already_joined">Bin schon dabei</string>
+    <string name="core_play_move_title">Pocket XR gibt es bei Google Play</string>
+    <string name="core_play_move_body">Hol dir Updates über Play und schreib dort eine Bewertung. Sichere zuerst deine Einstellungen (Hilfe und mehr, Einstellungen in Datei sichern), deinstalliere diese Kopie und stelle sie dann in der Play-Version wieder her.</string>
+    <string name="core_play_move_open">Google Play öffnen</string>
+    <string name="core_play_move_not_now">Nicht jetzt</string>
+    <string name="core_play_move_hide">Nicht mehr anzeigen</string>
+    <string name="core_review_row">Pocket XR bei Google Play bewerten</string>
+    <string name="core_review_row_subtitle">Ein paar Worte helfen anderen, es zu finden</string>
     <string name="core_support_label">Spendier mir ein Bier</string>
     <string name="core_support_description">Spendier mir ein Bier auf Ko-fi. Öffnet ko-fi.com im Browser.</string>
     <string name="core_support_description_play">Spendier mir ein Bier: ein einmaliges Trinkgeld über Google Play.</string>
@@ -1188,6 +1206,8 @@
     <string name="spatial_sbs_mono_notice">Side-by-Side-3D: schalte die Brille auf 3D, um Tiefe zu sehen</string>
     <string name="spatial_sbs_switching_notice">Side-by-Side-3D: Brille wird auf 3D umgeschaltet</string>
     <string name="spatial_sbs_off_notice">Side-by-Side-3D aus</string>
+    <string name="spatial_sbs_half_notice">Halbes Side-by-Side: Jede Hälfte füllt das ganze Fenster</string>
+    <string name="spatial_sbs_full_notice">Volles Side-by-Side: Jede Hälfte behält ihre Form</string>
     <string name="spatial_panel_display_stopped">Android hat das Panel-Display %1$d beendet</string>
     <string name="spatial_panel_opening">%1$s wird geöffnet</string>
     <string name="spatial_panel_opening_try">%1$s wird geöffnet (Versuch %2$d von %3$d)</string>
@@ -1273,9 +1293,11 @@
     <string name="tour_shizuku">Shizuku</string>
     <string name="tour_shizuku_what">Eine kostenlose App, mit der Pocket XR jeder App ein eigenes schwebendes Fenster gibt. Ohne sie öffnen sich Apps als gewöhnliche Desktop-Fenster.</string>
     <string name="tour_shizuku_not_installed">Noch nicht installiert.</string>
-    <string name="tour_shizuku_not_running">Installiert, läuft aber nicht. Öffne Shizuku und starte es; die App zeigt dir, wie. Nach einem Neustart des Handys musst du es wieder starten.</string>
+    <string name="tour_shizuku_not_running">Installiert, läuft aber nicht. Starte es beim ersten Mal so mit „Wireless Debugging“.</string>
     <string name="tour_shizuku_no_permission">Läuft. Erlaube jetzt Pocket XR, es zu nutzen.</string>
     <string name="tour_shizuku_ready">Bereit.</string>
+    <string name="tour_shizuku_root">Läuft mit Root. Unter dieser Android-Version kann Root keine App-Fenster öffnen, starte Shizuku deshalb stattdessen mit „Wireless Debugging“.</string>
+    <string name="tour_shizuku_root_start">Öffne Shizuku und tippe unter „Start via Wireless debugging“ auf „Start“, nicht auf den Start für gerootete Geräte.</string>
     <string name="tour_shizuku_get">Shizuku holen</string>
     <string name="tour_shizuku_open">Shizuku öffnen</string>
     <string name="tour_shizuku_allow">Pocket XR erlauben</string>

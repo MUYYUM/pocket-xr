@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">Этот телефон</string>
+    <string name="phone_screen_on_phone">Это окно показывает экран вашего телефона в очках. Откройте его из Пространства в очках.</string>
+    <string name="phone_screen_no_service">Экран телефона пока нельзя показать: служба панелей не подключена. Сначала откройте Пространство в очках.</string>
+    <string name="phone_screen_refused">Android не стал показывать здесь экран телефона: %1$s</string>
+</resources>

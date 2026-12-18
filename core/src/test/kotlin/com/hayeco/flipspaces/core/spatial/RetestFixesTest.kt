@@ -11,8 +11,10 @@ class RetestFixesTest {
     // ---- 1. background plug-in with the pointer service off ----
 
     @Test
-    fun theReadyServiceStartsAtBootAndAfterAnUpdateOnly() {
-        assertTrue(GlassesReady.startsOn("android.intent.action.BOOT_COMPLETED"))
+    fun theReadyServiceStartsAfterAnUpdateOnlyNotAtBoot() {
+        // 1.6.80: Google Play's "restricted foreground service types" flag; see GlassesReady.
+        assertFalse(GlassesReady.startsOn("android.intent.action.BOOT_COMPLETED"))
+        assertFalse(GlassesReady.startsOn("android.intent.action.LOCKED_BOOT_COMPLETED"))
         assertTrue(GlassesReady.startsOn("android.intent.action.MY_PACKAGE_REPLACED"))
         assertFalse(GlassesReady.startsOn("android.intent.action.PACKAGE_REPLACED"))
         assertFalse(GlassesReady.startsOn(null))
@@ -24,10 +26,10 @@ class RetestFixesTest {
         assertTrue("android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" in GlassesReady.PERMISSIONS)
         // One of the permissions Android 14 lists for connectedDevice.
         assertTrue("android.permission.CHANGE_NETWORK_STATE" in GlassesReady.PERMISSIONS)
-        assertTrue("android.permission.RECEIVE_BOOT_COMPLETED" in GlassesReady.PERMISSIONS)
-        // Only the app's own start may be refused (from the background); boot, update and a screen in front may not.
+        assertFalse("android.permission.RECEIVE_BOOT_COMPLETED" in GlassesReady.PERMISSIONS)
+        // Only the app's own start may be refused (from the background); an update and a screen in front may not.
         assertTrue(GlassesReady.mayBeRefused(GlassesReady.From.APP_START))
-        assertFalse(GlassesReady.mayBeRefused(GlassesReady.From.BOOT))
+        assertFalse(GlassesReady.From.entries.any { it.name == "BOOT" })
         assertFalse(GlassesReady.mayBeRefused(GlassesReady.From.UPDATE))
         assertFalse(GlassesReady.mayBeRefused(GlassesReady.From.PHONE_SCREEN))
     }

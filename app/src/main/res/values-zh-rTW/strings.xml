@@ -64,6 +64,7 @@
     <string name="space_task_bluetooth_access">Bluetooth 存取權</string>
     <string name="space_fit_video_on">影片填滿：16:9，手機版面配置</string>
     <string name="space_fit_video_off">影片填滿已關閉</string>
+    <string name="space_fit_video_back_hint">影片填滿會讓播放器維持全螢幕。再按一次影片填滿即可結束。</string>
     <string name="space_lock_screens_on">鎖定螢幕已開啟</string>
     <string name="space_shape">形狀 %1$s</string>
     <string name="space_pick_app_for">為 %1$s 選擇應用程式</string>
@@ -149,6 +150,8 @@
     <string name="pad_shape_of">%1$s 的形狀</string>
     <string name="pad_side_by_side_in">%1$s 中的左右並排 3D</string>
     <string name="pad_side_by_side_subtitle">適用於分成左右兩半的影片，每隻眼睛各看一半。</string>
+    <string name="pad_side_by_side_full">完整左右並排</string>
+    <string name="pad_side_by_side_full_subtitle">適用於看起來被拉伸的完整左右並排影片：每一半保持原有比例</string>
     <string name="pad_swipe_scroll_in">在 %1$s 中滑動捲動</string>
     <string name="pad_swipe_scroll_subtitle">捲動時用手指在應用程式上拖曳，適用於影片子母畫面或切換分頁等滑動手勢。</string>
     <string name="space_swipe_scroll_on">滑動捲動已開啟</string>
@@ -233,6 +236,7 @@
     <string name="pad_dev_draw_smoothing">繪製平滑化</string>
     <string name="pad_dev_auto_glasses_view">切換眼鏡的 3D / 2D</string>
     <string name="pad_dev_factory_calibration">原廠校正</string>
+    <string name="pad_dev_mag_yaw">磁力計航向保持</string>
     <string name="pad_dev_npu_hands">用 NPU 處理手部追蹤</string>
     <string name="pad_dev_device_windows">手機休眠時視窗保持喚醒 (測試)</string>
     <string name="pad_dev_native_buffer">觸控板使用螢幕原生像素</string>
@@ -367,6 +371,9 @@
     <string name="pad_auto_glasses_view_off">眼鏡的 3D / 2D 交由眼鏡自行控制。</string>
     <string name="pad_factory_calibration_on">原廠校正已開啟。</string>
     <string name="pad_factory_calibration_off">原廠校正已關閉。</string>
+    <string name="pad_mag_yaw_on">磁力計航向保持已開啟。</string>
+    <string name="pad_mag_yaw_off">磁力計航向保持已關閉。</string>
+    <string name="head_glasses_went_quiet">眼鏡已停止傳送頭部追蹤資料。請拔下後重新插上。</string>
     <string name="pad_distance_correction_on">已依眼鏡的 3D 距離將每隻眼睛置中。</string>
     <string name="pad_distance_correction_off">距離校正已關閉。</string>
     <string name="pad_phone_not_locked">手機沒有鎖定。</string>
@@ -545,7 +552,7 @@
     </plurals>
     <string name="hands_could_not_save">無法儲存模型</string>
     <string name="hands_download_failed">下載失敗：%1$s</string>
-    <string name="hands_no_camera">這副眼鏡沒有可用於手部追蹤的相機 (XREAL Aura 有)。觸控板和空間滑鼠可照常使用。</string>
+    <string name="hands_no_camera">這副眼鏡沒有可用於手部追蹤的相機 (XREAL Aura、裝上 XREAL Eye 的 XREAL One，以及 VITURE Luma Pro、Luma Ultra 和 Beast 有)。觸控板和空間滑鼠可照常使用。</string>
     <string name="hands_needs_camera_permission">相機權限 (Android 要求先取得此權限，才能授予 USB 相機存取權)</string>
     <string name="hands_needs_usb_access">%1$s 的 USB 存取權</string>
     <string name="hands_needs_model">下載 MediaPipe 手部模型 (約 7.5 MB，只需一次)</string>
@@ -829,6 +836,8 @@
     <string name="core_settings_home">開啟設定</string>
     <string name="core_settings_home_hint">前往「連接的裝置」&gt;「Samsung DeX」並開啟，然後再回到這裡。</string>
     <string name="core_mirror_message_other">眼鏡處於鏡像模式，所以應用程式無法在眼鏡上開啟。手機需要把螢幕延伸到眼鏡上，而不是複製：步驟在下方。</string>
+    <string name="mirror_only_title">Pocket XR 無法在這副眼鏡上開啟</string>
+    <string name="core_mirror_only_no_dex">這支手機只能把螢幕鏡像到眼鏡上。即使使用 Pocket XR 小幫手，Android 也不允許任何應用程式在眼鏡上開啟。Pocket XR 需要 Samsung DeX，或能把螢幕延伸到眼鏡上的手機。</string>
     <string name="core_settings_developer">開啟開發人員選項</string>
     <string name="core_settings_developer_hint">在開發人員選項中，開啟 \"Force desktop mode\", \"Enable freeform windows\", \"Force activities to be resizable\"，如果看到 \"Enable desktop experience features\" 也一併開啟。然後重新啟動手機並連接眼鏡。你的手機上的名稱可能略有不同。</string>
     <string name="core_settings_home_other_hint">尋找外接顯示器或桌面模式設定，把眼鏡從鏡像改為延伸。如果沒有，請開啟開發人員選項，使用那裡提到的開關。</string>
@@ -840,6 +849,12 @@
     <string name="home_desktop_shizuku_not_running">Shizuku 沒有在執行。請開啟 Shizuku 並啟動它，然後再試一次。</string>
     <string name="home_desktop_shizuku_permission">請在 Shizuku 的提示中允許 Pocket XR，然後再試一次。</string>
     <string name="home_desktop_shizuku_failed">無法變更設定：%1$s</string>
+    <string name="home_desktop_shizuku_casting">開啟期間，手機內建的投影到眼鏡功能會停止，重新啟動後也一樣。你可以在這裡重新關閉。</string>
+    <string name="home_desktop_mode_title">眼鏡桌面模式已開啟</string>
+    <string name="home_desktop_mode_on">應用程式可以在眼鏡上開啟，但在你關閉之前，手機內建的投影到眼鏡功能及其模式都無法使用。需要 Shizuku。</string>
+    <string name="home_desktop_mode_working">正在關閉</string>
+    <string name="home_desktop_mode_off_button">用 Shizuku 關閉</string>
+    <string name="home_desktop_mode_off_done">已關閉。重新啟動手機，然後連接眼鏡，眼鏡會重新顯示手機畫面。</string>
     <string name="core_display_type_unknown">不明類型</string>
     <string name="core_display_type_internal">內建</string>
     <string name="core_display_type_external">外接有線 (USB-C DisplayPort 或 HDMI)</string>
@@ -853,18 +868,21 @@
     <string name="core_display_kind_type">%1$s，%2$s (%3$s)</string>
     <string name="core_display_summary">%1$s，%2$dx%3$d，%4$d Hz (顯示器 %5$d)</string>
     <string name="core_glasses_ready_notification">Pocket XR 已準備好使用你的眼鏡</string>
+    <string name="core_open_on_plug_in">插入眼鏡時在眼鏡上開啟</string>
+    <string name="core_open_on_plug_in_subtitle">關閉：插入眼鏡時 Pocket XR 保持關閉，眼鏡顯示手機畫面或手機內建的眼鏡模式。需要時請自行開啟。</string>
     <string name="core_shizuku_not_installed">尚未安裝 Shizuku</string>
     <string name="core_shizuku_not_running">已安裝 Shizuku，但未執行</string>
     <string name="core_shizuku_no_permission">Shizuku 正在執行，但尚未允許 Pocket XR</string>
     <string name="core_shizuku_ready">Shizuku 已就緒</string>
     <string name="core_send_logs">傳送記錄給 Mike</string>
     <string name="core_send_logs_what">以電子郵件寄給 Mike 一個 zip 檔，內含 Pocket XR 的記錄和頭部追蹤診斷資訊，以及你的應用程式版本、手機、Android 版本和眼鏡型號。電子郵件地址、帳戶、Wi-Fi 和 Bluetooth 裝置名稱以及 IP 位址都會移除。在你輕觸傳送之前，不會寄出任何資料。</string>
-    <string name="core_testers_title">協助 Pocket XR 上架 Google Play</string>
-    <string name="core_testers_body">輕觸兩下即可加入測試人員。從 Play 安裝前，你需要先解除安裝這個版本：請先儲存設定 (「說明與更多」&gt;「將設定儲存為檔案」)，再到 Play 版本中還原。</string>
-    <string name="core_testers_join">加入</string>
-    <string name="core_testers_open_play">開啟 Play 邀請</string>
-    <string name="core_testers_not_now">暫時不要</string>
-    <string name="core_testers_already_joined">我已經加入了</string>
+    <string name="core_play_move_title">Pocket XR 已在 Google Play 上架</string>
+    <string name="core_play_move_body">透過 Play 取得更新，並在那裡留下評論。請先儲存設定 (「說明與更多」&gt;「將設定儲存為檔案」)，解除安裝這個版本，再到 Play 版本中還原。</string>
+    <string name="core_play_move_open">開啟 Google Play</string>
+    <string name="core_play_move_not_now">暫時不要</string>
+    <string name="core_play_move_hide">不再顯示</string>
+    <string name="core_review_row">在 Google Play 為 Pocket XR 評分</string>
+    <string name="core_review_row_subtitle">幾句話就能幫助其他人找到它</string>
     <string name="core_support_label">請我喝杯啤酒</string>
     <string name="core_support_description">在 Ko-fi 上請我喝杯啤酒。會在瀏覽器中開啟 ko-fi.com。</string>
     <string name="core_support_description_play">請我喝杯啤酒：透過 Google Play 的一次性打賞。</string>
@@ -1168,6 +1186,8 @@
     <string name="spatial_sbs_mono_notice">左右並排 3D：請將眼鏡切換為 3D 才能看到深度</string>
     <string name="spatial_sbs_switching_notice">左右並排 3D：正在將眼鏡切換為 3D</string>
     <string name="spatial_sbs_off_notice">左右並排 3D 已關閉</string>
+    <string name="spatial_sbs_half_notice">半寬左右並排：每一半鋪滿整個視窗</string>
+    <string name="spatial_sbs_full_notice">完整左右並排：每一半保持原有比例</string>
     <string name="spatial_panel_display_stopped">Android 停止了面板顯示器 %1$d</string>
     <string name="spatial_panel_opening">正在開啟 %1$s</string>
     <string name="spatial_panel_opening_try">正在開啟 %1$s (第 %2$d 次嘗試，共 %3$d 次)</string>
@@ -1253,9 +1273,11 @@
     <string name="tour_shizuku">Shizuku</string>
     <string name="tour_shizuku_what">一款免費應用程式，Pocket XR 用它為每個應用程式提供獨立的漂浮視窗。沒有它，應用程式會以一般桌面視窗的形式開啟。</string>
     <string name="tour_shizuku_not_installed">尚未安裝。</string>
-    <string name="tour_shizuku_not_running">已安裝，但未執行。請開啟 Shizuku 並啟動它；它自己的應用程式會說明方法。手機重新啟動後，需要再次啟動它。</string>
+    <string name="tour_shizuku_not_running">已安裝，但未執行。第一次請依照以下步驟透過「無線偵錯」啟動它。</string>
     <string name="tour_shizuku_no_permission">正在執行。現在請允許 Pocket XR 使用它。</string>
     <string name="tour_shizuku_ready">已就緒。</string>
+    <string name="tour_shizuku_root">正以 root 執行。在這個 Android 版本上，root 無法開啟應用程式視窗，請改用「無線偵錯」啟動 Shizuku。</string>
+    <string name="tour_shizuku_root_start">開啟 Shizuku，輕觸「透過無線偵錯啟動」下方的「啟動」，而不是 root 裝置用的啟動。</string>
     <string name="tour_shizuku_get">取得 Shizuku</string>
     <string name="tour_shizuku_open">開啟 Shizuku</string>
     <string name="tour_shizuku_allow">允許 Pocket XR</string>

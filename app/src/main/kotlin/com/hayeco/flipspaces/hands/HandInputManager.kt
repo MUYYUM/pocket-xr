@@ -146,6 +146,8 @@ object HandInputManager {
         refresh(context)
         return when (val s = GlassesCameraProvider.status.value) {
             ProviderStatus.Ready, is ProviderStatus.Failed -> {
+                // XREAL Eye: a tap of Start is the one start that may turn the Eye's camera on (Mike, 30 November 2026).
+                GlassesCameraProvider.tapStart = true
                 HandTrackingService.start(context)
                 // 0.5.0: from now on hands start by themselves with the glasses.
                 HandsPrefs(context).autoStart = true
@@ -153,9 +155,41 @@ object HandInputManager {
                 null
             }
             is ProviderStatus.Running -> null
-            is ProviderStatus.NeedsPermission -> context.getString(com.hayeco.flipspaces.R.string.hands_needs_what, s.what)
+            is ProviderStatus.NeedsPermission -> {
+                // XREAL Eye test build (MrPopkorn, 1 December 2026): the Space's Hands button said "needs USB access" and
+                // stopped there. A tapped start now asks for USB access itself and starts hands once it is granted.
+                askUsbForTap(context)
+                context.getString(com.hayeco.flipspaces.R.string.hands_needs_what, s.what)
+            }
             is ProviderStatus.Unavailable -> s.reason
         }
+    }
+
+    /**
+     * Asks for USB access to the glasses (Android's own prompt) when that is what hands miss, and starts hands once it is
+     * granted. Only for a tap ([startHands]); true when it asked.
+     */
+    private fun askUsbForTap(context: Context): Boolean {
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return false
+        val device = GlassesUsbAccess.findForHands(context) ?: return false
+        if (GlassesUsbAccess.hasPermission(context, device)) return false
+        val app = context.applicationContext
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: android.content.Intent) {
+                runCatching { app.unregisterReceiver(this) }
+                val granted = intent.getBooleanExtra(android.hardware.usb.UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                Log.i(TAG, "USB access for hands (asked by a tap): ${if (granted) "granted, starting hands" else "declined"}")
+                if (granted) runCatching { startHands(app) }.onFailure { Log.w(TAG, "Hands did not start after USB access: ${it.message}") }
+            }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                app, receiver, android.content.IntentFilter(GlassesUsbAccess.ACTION_PERMISSION), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure { return false }
+        Log.i(TAG, "Hands need USB access to ${GlassesUsbAccess.label(device)}: asking (a tap started them)")
+        GlassesUsbAccess.requestPermission(context, device)
+        return true
     }
 
     fun stopHands(context: Context) {

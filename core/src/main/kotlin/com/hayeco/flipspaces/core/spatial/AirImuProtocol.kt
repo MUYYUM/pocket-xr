@@ -186,6 +186,13 @@ interface ImuReportSource {
 
     /** What a stream that sent no report at all means, for [HeadTrackingStatus.NoReports]. */
     val noReportsHint: String
+
+    /**
+     * 1.6.73: whether [ImuReport.accel] is what the glasses' accelerometer measured. False for first generation VITURE
+     * glasses read directly ([VitureGen1Framer]), which send a finished head pose: their accelerometer is made from it,
+     * gravity alone, so it never shows the jolt of a tap on the frame ([GlassesTaps]).
+     */
+    val measuresAccel: Boolean get() = true
 }
 
 /** 1.1.12: the Air family's 64 byte HID reports into [ImuReport]s, with the totals the diagnostics show. */

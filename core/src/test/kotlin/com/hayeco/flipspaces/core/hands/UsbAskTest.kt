@@ -52,4 +52,14 @@ class UsbAskTest {
     fun autoStartWithoutUsbAccessStartsTheServiceWhichSequencesTheAsk() {
         assertTrue(HandAutoStart.line(AutoStartStep.AskUsb, "the Space").contains("waits for the plug-in prompt"))
     }
+
+    @Test
+    fun hintNamesTheGlassesThatArePluggedIn() {
+        // 15 December 2026: a Luma Ultra tester saw "XREAL Aura" in the hint.
+        val luma = UsbAsk.hint(true, "VITURE Luma Ultra")
+        assertTrue(luma.contains("handle VITURE Luma Ultra?"))
+        assertTrue(!luma.contains("XREAL Aura"))
+        assertEquals(UsbAsk.hint(true), UsbAsk.hint(true, null))
+        assertEquals(UsbAsk.hint(true), UsbAsk.hint(true, "  "))
+    }
 }

@@ -5,6 +5,7 @@
     <string name="pointer_service_description">Lets you control your XR glasses with your hands or your phone\'s screen in Pocket XR. It draws a cursor on the glasses, reads where app windows are on the glasses display (position, size and window title) and the labels of the buttons in DeX\'s window title bars there, and performs taps and drags there so you can click, move and resize windows. It does nothing on the phone\'s own screen, does not read what you type or what is inside app windows, and sends nothing off the phone.</string>
     <string name="addon_link_permission_label">Pocket XR add-on link</string>
     <string name="addon_setup_intro">Two optional services for Pocket XR. Each stays off until you agree below and switch it on in Android\'s settings.</string>
+    <string name="addon_back">Back</string>
     <!-- Heading above the list of what the service reads -->
     <string name="addon_setup_it_reads">It reads:</string>
     <string name="addon_setup_on">On. You can switch it off in Android\'s settings at any time.</string>

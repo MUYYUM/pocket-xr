@@ -8,9 +8,11 @@
     <string name="wallpaper_dusk">Сумерки</string>
     <string name="wallpaper_aurora">Полярное сияние</string>
     <string name="wallpaper_studio">Студия</string>
+    <string name="wallpaper_ringed_planet">Планета с кольцами</string>
     <string name="wallpaper_picture">Ваше изображение</string>
     <string name="wallpaper_brightness">Яркость: %1$d %%</string>
     <string name="wallpaper_picture_width">Ширина изображения: %1$d°</string>
+    <string name="wallpaper_turn">Поворот: %1$d°</string>
     <string name="wallpaper_picture_help">Панорама 360° (вдвое шире, чем в высоту) окружает вас со всех сторон. Любое другое изображение становится большим экраном впереди, освещённым его собственными цветами.</string>
     <string name="wallpaper_choose">Выбрать изображение</string>
     <string name="wallpaper_change">Выбрать другое изображение</string>
@@ -18,4 +20,9 @@
     <string name="wallpaper_saved_panorama">Панорама готова: %1$d × %2$d, вокруг вас</string>
     <string name="wallpaper_not_saved">Не удалось открыть это изображение</string>
     <string name="wallpaper_chosen">%1$s, выбрано</string>
+    <!-- Unreleased: the lenses' dimming film darkened behind a wallpaper (XREAL Aura and others with one) -->
+    <string name="wallpaper_darken">Затемнять линзы</string>
+    <string name="wallpaper_darken_help">На очках, которые это умеют, линзы темнеют, и сцена закрывает комнату. Если выключено, комната видна сквозь сцену.</string>
+    <string name="wallpaper_motion">Движение</string>
+    <string name="wallpaper_motion_help">Сияние, звёзды, облака и пыль медленно движутся. Если выключено, сцена неподвижна.</string>
 </resources>

@@ -55,3 +55,10 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Unreleased (built-in shell helper): libadb finds Conscrypt's provider and Conscrypt class by name; Bouncy Castle is
+# libadb's SPAKE2 crypto.
+-keep class org.conscrypt.** { *; }
+-keep class io.github.muntashirakon.adb.** { *; }
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**

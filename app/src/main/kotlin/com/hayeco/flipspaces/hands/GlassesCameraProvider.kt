@@ -37,11 +37,13 @@ import com.hayeco.flipspaces.core.hands.LinkState
 import com.hayeco.flipspaces.core.hands.ProviderStatus
 import com.hayeco.flipspaces.core.hands.TrackingStats
 import com.hayeco.flipspaces.core.uvc.UvcFormatChooser
+import com.hayeco.flipspaces.core.uvc.XrealEyeCamera
 import com.hayeco.flipspaces.core.uvc.XrealUltraCamera
 import com.hayeco.flipspaces.core.uvc.UvcVideoFrame
 import com.hayeco.flipspaces.hands.uvc.FrameDecoder
 import com.hayeco.flipspaces.hands.uvc.UsbLinkLostException
 import com.hayeco.flipspaces.hands.uvc.UvcCameraSession
+import com.hayeco.flipspaces.hands.uvc.XrealEyeControl
 import com.hayeco.flipspaces.spatial.SpaceSession
 import com.hayeco.flipspaces.pointer.PointerHub
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +81,9 @@ object GlassesCameraProvider {
      */
     @Volatile
     var npuHandsWanted: Boolean = true
+
+    /** Eye test 6: the NPU setting holds MediaPipe back only on a phone that has the NPU ([NpuHandsSwitch.inPlay]). */
+    private fun npuInPlay(): Boolean = com.hayeco.flipspaces.core.hands.NpuHandsSwitch.inPlay(npuHandsWanted, NpuHandEngine.phoneHasNpu)
 
     /** Largest square bitmap handed to MediaPipe (core's DetectionWindow.maxOutputSide). */
     private const val MAX_INPUT_SIDE = 640
@@ -191,25 +196,77 @@ object GlassesCameraProvider {
 
     private class PreviewFrame(val bitmap: Bitmap, val capturedAtMs: Long)
 
-    /** A frame waiting for detection: still compressed, or already decoded (H.264 and HEVC). */
-    private class Captured(val frame: UvcVideoFrame?, val decoded: Bitmap?, val capturedAtMs: Long, val decodeMs: Long) {
+    /**
+     * A frame waiting for detection: still compressed, or already decoded (H.264 and HEVC). XREAL Eye test build: a
+     * decoded picture goes back to its decoder ([release]) once used or skipped, so the next frame reuses it.
+     */
+    private class Captured(
+        val frame: UvcVideoFrame?,
+        val decoded: Bitmap?,
+        val capturedAtMs: Long,
+        val decodeMs: Long,
+        val release: ((Bitmap) -> Unit)? = null,
+    ) {
         fun recycle() {
             frame?.let { pool.recycle(it.data) }
+            decoded?.let { b -> release?.invoke(b) }
         }
     }
 
     val running: Boolean get() = thread?.isAlive == true
 
+    /**
+     * XREAL Eye (Mike, 30 November 2026): true only for a start the user tapped ([HandInputManager.startHands]: Start
+     * on the Hands screen or the trackpad gesture button), the one start allowed to turn the Eye's camera on. The
+     * plug-in auto start and PC VR leave it false, so plugging in never takes the glasses off USB. Cleared when hands
+     * stop.
+     */
+    @Volatile
+    var tapStart = false
+
+    /** How often this session sent the Eye camera-on set ([XrealEyeCamera.MAX_TURN_ONS]). */
+    private var eyeTurnOns = 0
+
+    /** Short Eye streams in a row, and camera restarts this session ([XrealEyeCamera.shouldRestartCamera]). */
+    private var eyeShortStreams = 0
+    private var eyeRestarts = 0
+
+    /** XREAL Eye test 4: the USB device name of the Eye camera Pocket XR last turned on, and when it appeared. */
+    @Volatile
+    private var eyeCameraUp: Pair<String, Long>? = null
+
+    /** Eye test 6: say "hand tracking ready" on the glasses once the stream after a settle wait has run a second. */
+    @Volatile private var announceReady = false
+
+    /** Eye test 6: a line on the glasses (the Space shows it on its next frame), and in the log. */
+    private fun sayOnGlasses(text: String, ms: Long) {
+        com.hayeco.flipspaces.spatial.GlassesNotice.post(text, ms)
+    }
+
+    /** Eye test 6: when the Eye last stopped sending pictures (device name, uptime ms); the next stream rests first. */
+    private var eyeStopped: Pair<String, Long>? = null
+
+    /** Frames the stream now (or the last one) delivered. */
+    @Volatile
+    private var streamFrames = 0L
+
+    /** Pocket XR sent the camera-on set to glasses that listed no camera, so it turns the camera off when hands stop. */
+    @Volatile
+    private var eyeTurnedOn = false
+
     /** Works out what is missing before the camera can run. */
     fun refresh(context: Context) {
         appContext = context.applicationContext
         if (running) return
-        val device = GlassesUsbAccess.find(context)
+        // XREAL Eye: One series glasses whose camera is still off count too; Start turns it on (on a tap only).
+        val device = GlassesUsbAccess.findForHands(context)
         _status.value = when {
             device == null -> ProviderStatus.Unavailable(
-                // 0.5.91: the One and One Pro have no camera; hand tracking needs glasses that have one, such as the Aura.
+                // 0.5.91: the One and One Pro have no camera of their own; hand tracking needs glasses that have one,
+                // such as the Aura, or the XREAL Eye on a One.
                 context.getString(R.string.hands_no_camera),
             )
+            // Also for the Eye while its camera is off: Android asks for CAMERA before it grants a video device.
             context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED ->
                 ProviderStatus.NeedsPermission(context.getString(R.string.hands_needs_camera_permission))
             !GlassesUsbAccess.hasPermission(context, device) -> ProviderStatus.NeedsPermission(context.getString(R.string.hands_needs_usb_access, GlassesUsbAccess.label(device)))
@@ -220,8 +277,17 @@ object GlassesCameraProvider {
     }
 
     /** 1.6.9: the Air 2 Ultra's grey pair has its own frame layout ([XrealUltraCamera]); other cameras as before. */
-    private fun chooseFormat(device: UsbDevice, formats: List<com.hayeco.flipspaces.core.uvc.UvcFormat>) =
-        if (XrealUltraCamera.isUltra(device.vendorId, device.productId)) XrealUltraCamera.choose(formats) else UvcFormatChooser.choose(formats)
+    /** XREAL Eye: HEVC 1920x1080 at 30 fps, the mode the Eye camera test proved ([XrealEyeCamera.choose]). */
+    private fun chooseFormat(device: UsbDevice, formats: List<com.hayeco.flipspaces.core.uvc.UvcFormat>) = when {
+        XrealUltraCamera.isUltra(device.vendorId, device.productId) -> XrealUltraCamera.choose(formats)
+        XrealEyeCamera.isOneSeries(device.vendorId, device.productId) ->
+            XrealEyeCamera.choose(
+                formats,
+                tall = appContext?.let { com.hayeco.flipspaces.hands.uvc.EyeFrameDump.tall(it) } == true,
+                hevc = appContext?.let { com.hayeco.flipspaces.hands.uvc.EyeFrameDump.flag(it, "hevc") } == true,
+            )
+        else -> UvcFormatChooser.choose(formats)
+    }
 
     /** Opens the camera only to read its descriptors, then closes it. Blocking. */
     fun readFormats(context: Context): String {
@@ -249,6 +315,10 @@ object GlassesCameraProvider {
         val app = context.applicationContext
         lastFailure = null
         stopRequested = false
+        eyeTurnOns = 0
+        eyeShortStreams = 0
+        eyeRestarts = 0
+        eyeStopped = null
         events.clear()
         _status.value = ProviderStatus.Running(context.getString(R.string.hands_starting_camera))
         thread = Thread({ supervise(app) }, "FlipSpacesHands").also { it.start() }
@@ -342,6 +412,22 @@ object GlassesCameraProvider {
                 }
                 val device = GlassesUsbAccess.find(context)
                 if (device == null) {
+                    // XREAL Eye: One series glasses with the camera off. Turned on only for a start the user tapped
+                    // (Mike, 30 November 2026), at most a few times a session.
+                    val eye = GlassesUsbAccess.findEyeGlasses(context)
+                    if (eye != null && XrealEyeCamera.shouldTurnOn(tapStart, eye.vendorId, eye.productId, hasVideo = false, turnOnsSoFar = eyeTurnOns)) {
+                        if (!usb.hasPermission(eye)) {
+                            UsbPrompt.askIfDue(context, eye, "the XREAL Eye camera")
+                            link.needsPermission(now)
+                            continue
+                        }
+                        turnEyeOn(context, usb, eye, link)
+                        continue
+                    }
+                    if (eye != null) {
+                        Log.i(TAG, "${GlassesUsbAccess.label(eye)} lists no camera; " +
+                            if (!tapStart) "the XREAL Eye's camera is turned on only by tapping Start (Hands screen or trackpad gesture button)" else "the Eye camera-on set was already sent $eyeTurnOns times this session")
+                    }
                     link.noDevice(now)
                     continue
                 }
@@ -375,6 +461,19 @@ object GlassesCameraProvider {
                         else -> link.error(reason, at)
                     }
                     Log.i(TAG, "Camera link: ${link.message}")
+                    // XREAL Eye test build: a stalled Eye (3 frames a try) is turned off and on again.
+                    if (XrealEyeCamera.isOneSeries(device.vendorId, device.productId)) {
+                        eyeShortStreams = XrealEyeCamera.shortStreams(eyeShortStreams, streamFrames)
+                        // Eye test 6: a stream started 250 ms after a stop always stalled; the next one rests first.
+                        eyeStopped = device.deviceName to at
+                        if (XrealEyeCamera.shouldRestartCamera(tapStart, device.vendorId, device.productId, eyeShortStreams, eyeRestarts)) {
+                            val back = runCatching { restartEye(context, usb, device, link) }
+                                .onFailure { Log.w(TAG, "XREAL Eye camera restart failed", it) }.getOrDefault(true)
+                            // Eye test 6: 3 of the 4 off sets after the Eye stopped by itself left the glasses off USB
+                            // until they were plugged in again. Say so, rather than wait minutes for them.
+                            if (!back) return fail(context, context.getString(R.string.hands_eye_replug))
+                        }
+                    }
                 } finally {
                     HandFeed.reset()
                     synchronized(cycle) { cycle.reset() }
@@ -385,11 +484,79 @@ object GlassesCameraProvider {
             Log.w(TAG, "Glasses camera failed", e)
             fail(context, e.message ?: e.javaClass.simpleName)
         } finally {
+            // XREAL Eye: off again only when Pocket XR turned it on (Mike, 30 November 2026).
+            if (eyeTurnedOn) runCatching { turnEyeOff(usb) }.onFailure { Log.w(TAG, "XREAL Eye camera off failed", it) }
+            eyeTurnedOn = false
+            tapStart = false
             runCatching { context.unregisterReceiver(usbReceiver) }
             PointerHub.handStatus(null, HandProviderKind.GLASSES_CAMERA)
             activeRunner = null
             runCatching { runner?.close() }
             session = null
+        }
+    }
+
+    /**
+     * XREAL Eye: sends the camera-on set ([XrealEyeControl]) and waits for the glasses to come back on USB with the
+     * camera (3.2 s on MrPopkorn's One). They come back as a new USB device, so the loop then asks for USB access again
+     * (UsbPrompt) before it streams.
+     */
+    private fun turnEyeOn(context: Context, usb: UsbManager, eye: UsbDevice, link: CameraLink) {
+        eyeTurnOns++
+        _status.value = ProviderStatus.Running(context.getString(R.string.hands_eye_turning_on))
+        Log.i(TAG, "Turning on the XREAL Eye camera on ${GlassesUsbAccess.label(eye)} (set $eyeTurnOns of at most ${XrealEyeCamera.MAX_TURN_ONS} this session)")
+        sayOnGlasses(context.getString(R.string.hands_glasses_eye_on), 5_000L)
+        val result = XrealEyeControl.set(usb, eye, on = true)
+        val at = SystemClock.uptimeMillis()
+        if (!result.sent) {
+            link.error(context.getString(R.string.hands_eye_not_turned_on, result.answer), at)
+            return
+        }
+        // Sent to glasses that listed no camera: from here the camera is Pocket XR's to turn off again.
+        eyeTurnedOn = true
+        val back = XrealEyeControl.awaitCamera(usb, XrealEyeCamera.REENUMERATE_TIMEOUT_MS) { stopRequested }
+        val now = SystemClock.uptimeMillis()
+        if (back != null) {
+            Log.i(TAG, "XREAL Eye camera on USB after ${now - at} ms: ${GlassesUsbAccess.label(back)}\n${GlassesUsbAccess.interfaces(back)}")
+            // Pocket XR's own replug: no plug-in prompt to wait for (eyetest1: the 12 s wait let a USB camera app take it).
+            UsbPrompt.ownReplug(back.deviceName)
+            eyeCameraUp = back.deviceName to now
+            link.detached(now)
+            link.attached(now)
+        } else if (!stopRequested) {
+            link.error(context.getString(R.string.hands_eye_no_camera_came, XrealEyeCamera.REENUMERATE_TIMEOUT_MS / 1000), now)
+        }
+    }
+
+    /**
+     * XREAL Eye test build: the camera off ([XrealEyeControl]), and once the glasses are back without it, the loop turns
+     * it on again as after a tap. Untested whether this brings a stalled Eye back.
+     */
+    private fun restartEye(context: Context, usb: UsbManager, device: UsbDevice, link: CameraLink): Boolean {
+        eyeRestarts++
+        eyeShortStreams = 0
+        Log.i(TAG, "XREAL Eye camera stalled (${XrealEyeCamera.SHORT_STREAMS_BEFORE_RESTART} short streams in a row): turning it off and on again (restart $eyeRestarts of at most ${XrealEyeCamera.MAX_RESTARTS})")
+        _status.value = ProviderStatus.Running(context.getString(R.string.hands_eye_restarting))
+        val result = XrealEyeControl.set(usb, device, on = false)
+        if (!result.sent) return true
+        val back = XrealEyeControl.awaitCamera(usb, XrealEyeCamera.REENUMERATE_TIMEOUT_MS, wantVideo = false) { stopRequested }
+        val now = SystemClock.uptimeMillis()
+        Log.i(TAG, if (back != null) "XREAL Eye camera off; turning it on again" else "XREAL Eye camera off set sent, but the glasses did not come back without the camera in ${XrealEyeCamera.REENUMERATE_TIMEOUT_MS / 1000} s")
+        // Room for the turn-on that follows, whatever this session used before.
+        eyeTurnOns = minOf(eyeTurnOns, XrealEyeCamera.MAX_TURN_ONS - 1)
+        link.detached(now)
+        link.attached(now)
+        return back != null || stopRequested
+    }
+
+    /** XREAL Eye: the camera-off set, to the One series glasses still on USB, when Pocket XR had turned it on. */
+    private fun turnEyeOff(usb: UsbManager) {
+        val glasses = runCatching { usb.deviceList.values.toList() }.getOrDefault(emptyList())
+            .firstOrNull { XrealEyeCamera.shouldTurnOff(true, it.vendorId, it.productId) }
+        when {
+            glasses == null -> Log.i(TAG, "XREAL Eye camera not turned off: no One series glasses on USB now")
+            !usb.hasPermission(glasses) -> Log.i(TAG, "XREAL Eye camera not turned off: no USB access to ${GlassesUsbAccess.label(glasses)}")
+            else -> XrealEyeControl.set(usb, glasses, on = false)
         }
     }
 
@@ -401,8 +568,36 @@ object GlassesCameraProvider {
         link: CameraLink,
         runner: HandLandmarkerRunner,
     ) {
-        val s = UvcCameraSession(usb, device)
+        // XREAL Eye test 4 (MrPopkorn's log): a stream started within about 2 s of the Eye appearing got 3 frames and
+        // stalled; one started 13 s or more after ran. The camera is left to settle first (XrealEyeCamera.SETTLE_MS).
+        if (XrealEyeCamera.isOneSeries(device.vendorId, device.productId)) {
+            val cameraUp = eyeCameraUp?.takeIf { it.first == device.deviceName }?.second
+            val stopped = eyeStopped?.takeIf { it.first == device.deviceName }?.second
+            val up = XrealEyeCamera.settleFromMs(cameraUp, stopped)
+            var wait = XrealEyeCamera.settleWaitMs(up, SystemClock.uptimeMillis())
+            if (wait > 0) {
+                val what = if (up == stopped) "stopped" else "on USB"
+                Log.i(TAG, "XREAL Eye camera $what ${SystemClock.uptimeMillis() - up!!} ms ago: letting it settle $wait ms before streaming")
+                _status.value = ProviderStatus.Running(context.getString(R.string.hands_eye_settling))
+                announceReady = true
+                var said = -1
+                while (wait > 0 && !stopRequested) {
+                    // Eye test 6: a countdown on the glasses, once a second, so the wait is seen there.
+                    val left = XrealEyeCamera.secondsLeft(wait)
+                    if (left != said) {
+                        said = left
+                        sayOnGlasses(context.getString(R.string.hands_glasses_starting, left), 1_500L)
+                    }
+                    SystemClock.sleep(minOf(wait, 200L))
+                    wait = XrealEyeCamera.settleWaitMs(up, SystemClock.uptimeMillis())
+                }
+                if (stopRequested) return
+            }
+        }
+        // XREAL Eye: alternate setting 0 before the probe, or it streams nothing (eye-camera-test 0.5).
+        val s = UvcCameraSession(usb, device, altZeroBeforeProbe = XrealEyeCamera.selectsAltBeforeProbe(device.vendorId, device.productId))
         session = s
+        streamFrames = 0L
         if (stopRequested) return
         var decoder: FrameDecoder? = null
         var mailbox: LatestFrameMailbox<Captured>? = null
@@ -415,8 +610,21 @@ object GlassesCameraProvider {
             val choice = chooseFormat(device, streaming.formats)
                 ?: throw IOException("None of the camera's formats can be decoded: ${streaming.formats.joinToString { it.label }}")
             val ultra = XrealUltraCamera.isUltra(device.vendorId, device.productId)
-            Log.i(TAG, "Streaming ${choice.label}" + if (ultra) " (XREAL Air 2 Ultra: camera 0 of the grey pair, unscrambled)" else "")
+            Log.i(TAG, "Streaming ${choice.label}" + when {
+                ultra -> " (XREAL Air 2 Ultra: camera 0 of the grey pair, unscrambled)"
+                XrealEyeCamera.isOneSeries(device.vendorId, device.productId) -> " (XREAL Eye on a One series pair)"
+                GlassesUsb.isVitureCamera(device.vendorId, device.productId) -> " (VITURE glasses camera)"
+                else -> ""
+            })
+            if (GlassesUsb.isVitureCamera(device.vendorId, device.productId)) {
+                Log.i(TAG, "VITURE camera formats: " + streaming.formats.joinToString(" | ") { f -> f.label + ": " + f.frames.joinToString(", ") { it.label } })
+            }
+            val eye = XrealEyeCamera.isOneSeries(device.vendorId, device.productId)
+            if (eye) Log.i(TAG, "XREAL Eye formats: " + streaming.formats.joinToString(" | ") { f -> f.label + ": " + f.frames.joinToString(", ") { it.label } })
+            // 8 December 2026: the XREAL Eye gets its own low hand and far hand limits (HandFeed).
+            HandFeed.eyeCamera = eye
             val frameDecoder = FrameDecoder.forChoice(choice, xrealUltra = ultra).also { decoder = it }
+            var statsLoggedAt = SystemClock.uptimeMillis()
             val box = LatestFrameMailbox<Captured> { stale ->
                 stale.recycle()
                 tracking.dropped()
@@ -464,6 +672,11 @@ object GlassesCameraProvider {
                         }
                     }
                     tracking.captured(at)
+                    streamFrames++
+                    if (announceReady && streamFrames == XrealEyeCamera.SHORT_STREAM_FRAMES.toLong()) {
+                        announceReady = false
+                        sayOnGlasses(context.getString(R.string.hands_glasses_ready), 3_000L)
+                    }
                     if (first) {
                         first = false
                         val wasLost = link.reconnects
@@ -476,12 +689,16 @@ object GlassesCameraProvider {
                     if (frameDecoder.needsEveryFrame) {
                         // H.264 and HEVC frames depend on the ones before: decode all of them here, skip only decoded ones.
                         val t0 = SystemClock.uptimeMillis()
+                        // XREAL Eye test build: a picture only when the detector has none this fresh waiting (ReuseShelf).
+                        var heldAgeMs: Long? = null
+                        box.holds { heldAgeMs = at - it.capturedAtMs; true }
+                        val picture = com.hayeco.flipspaces.core.uvc.ReuseShelf.wantsPicture(heldAgeMs)
                         val bitmap = try {
-                            frameDecoder.decode(frame)
+                            frameDecoder.decode(frame, picture)
                         } finally {
                             pool.recycle(frame.data)
                         }
-                        if (bitmap != null) box.offer(Captured(null, bitmap, at, SystemClock.uptimeMillis() - t0))
+                        if (bitmap != null) box.offer(Captured(null, bitmap, at, SystemClock.uptimeMillis() - t0, release = frameDecoder::recycle))
                     } else {
                         box.offer(Captured(frame, null, at, 0))
                     }
@@ -495,6 +712,22 @@ object GlassesCameraProvider {
                         "${box.dropped} stale skipped, ${link.reconnects} reconnects" +
                         (agreed?.let { "; camera agreed to format ${it.formatIndex} frame ${it.frameIndex}, ${"%.0f".format(it.fps)} fps, payload ${it.maxPayloadTransferSize} B" } ?: "")
                     publishStats()
+                    // 8 December 2026: the link's and the decoder's counts in the log every 30 s (they were on the
+                    // setup screen only), so broken pictures can be traced to where they came from.
+                    val nowStats = SystemClock.uptimeMillis()
+                    if (nowStats - statsLoggedAt >= 30_000L) {
+                        statsLoggedAt = nowStats
+                        Log.i(TAG, usbLine + (frameDecoder.statsLine()?.let { "; $it" } ?: ""))
+                    }
+                },
+                // 8 December 2026: the Eye's exposure for hands, not the window (EyeExposure).
+                // 16 December 2026: other glasses cameras (not XREAL's) get auto exposure if they start in manual
+                // (CameraExposure; a Luma Ultra's hands preview was near black). XREAL cameras are left as they were.
+                afterCommit = { session ->
+                    when {
+                        eye -> com.hayeco.flipspaces.hands.uvc.EyeExposure.apply(context, session)
+                        device.vendorId != XrealEyeCamera.XREAL_VENDOR -> com.hayeco.flipspaces.hands.uvc.CameraExposure.apply(session)
+                    }
                 },
             )
             if (!stopRequested) throw UsbLinkLostException("The camera stream ended")
@@ -624,6 +857,7 @@ object GlassesCameraProvider {
                     }
                     previewFrame = PreviewFrame(Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true), item.capturedAtMs)
                 }
+                com.hayeco.flipspaces.hands.uvc.EyeFrameDump.offer(context, bitmap, rotation)
                 val view = synchronized(cycle) { cycle.current }
                 val window = square.place(bitmap, rotation, view)
                 // 0.5.55: the Camera line only when what it says changes, or every 30 s. 1.1.15: led by "opened",
@@ -633,6 +867,9 @@ object GlassesCameraProvider {
                 preparedImage = square.image
                 preparedWindow = window
                 preparedDecodeMs = decodeMs
+                // XREAL Eye test build: a decoded picture is copied into the square by now (and into the preview), so it
+                // goes back to its decoder; unless the square is that picture itself.
+                if (item.decoded != null && square.image !== item.decoded) item.recycle()
             } catch (e: Exception) {
                 Log.w(TAG, "Frame skipped", e)
                 continue
@@ -640,7 +877,7 @@ object GlassesCameraProvider {
             // 1.1.15: "Hands on the NPU" switched while hands run, applied between two frames; the frames keep flowing
             // (MediaPipe is built behind the NPU, and the NPU's models are built on their own thread).
             // 3 December 2026: the NPU counts only once it could be built; a failed one no longer keeps MediaPipe off the GPU.
-            val npuInUse = npuHandsWanted && !runner.npuFailed
+            val npuInUse = npuInPlay() && !runner.npuFailed
             when (runner.applyNpu(npuHandsWanted) { NpuHandEngine.create(context) }) {
                 com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.DROP -> {
                     tracking.delegate = runner.delegate
@@ -779,8 +1016,9 @@ object GlassesCameraProvider {
         }
         // 0.5.24: the idle search's CPU frames are not the runner's delegate, so they do not feed the delegate choice.
         // 1.1.15: nor the NPU's frames (1.1.14 timed them as MediaPipe on the CPU), nor any while the NPU is wanted.
-        // 3 December 2026: a wanted NPU that could not be built no longer stops the delegate choice.
-        if (!r.idleSearch && !r.ranOnNpu && !(npuHandsWanted && activeRunner?.npuFailed != true)) synchronized(delegates) {
+        // 3 December 2026: a wanted NPU that could not be built no longer stops the delegate choice; nor does the
+        // setting on a phone without the NPU (Eye test 6, [npuInPlay]).
+        if (!r.idleSearch && !r.ranOnNpu && !(npuInPlay() && activeRunner?.npuFailed != true)) synchronized(delegates) {
             val was = delegates.line
             // 0.5.3: the trial waits for a steady Space (no graph rebuild at plug-in).
             val trial = SpaceSession.steady && !SpaceSession.stalled

@@ -10,4 +10,8 @@
     <string name="space_tip_wide_view">Wide view: landscape layout</string>
     <string name="space_tip_fit_video">Fit video: 16:9</string>
     <string name="space_tip_immersive">Immersive: fill your view</string>
+    <string name="space_tip_full_screen">Full screen on the glasses</string>
+    <string name="space_tip_depth_on">Side by side 3D</string>
+    <string name="space_tip_depth_off">Side by side 3D off</string>
+    <string name="space_full_screen_own_window">Full screen is for apps. Pocket XR\'s own windows stay windows.</string>
 </resources>

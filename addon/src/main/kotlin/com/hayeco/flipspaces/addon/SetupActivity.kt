@@ -15,6 +15,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -63,10 +64,32 @@ class SetupActivity : Activity() {
 
     private fun render() {
         column.removeAllViews()
-        column.addView(text(getString(R.string.app_name), 26f, Look.INK, bold = true))
+        column.addView(titleRow())
         column.addView(text(getString(R.string.addon_setup_intro), 15f, Look.INK_2), gap(16))
         val only = kindOf(intent)
         for (kind in Disclosure.Kind.entries) if (only == null || only == kind) column.addView(card(kind), gap(16))
+    }
+
+    /**
+     * Add-on 1.3.4 (Mike: "this screen is missing a back button"): a back arrow beside the title, as on the app's own settings
+     * pages (the Wallpaper page's back arrow). It closes this screen, the same as Android's back gesture: back to Pocket
+     * XR when Pocket XR opened it, or to the home screen from the launcher.
+     */
+    private fun titleRow(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(ImageButton(this@SetupActivity).apply {
+            setImageResource(R.drawable.ic_back)
+            imageTintList = android.content.res.ColorStateList.valueOf(Look.INK)
+            contentDescription = getString(R.string.addon_back)
+            background = TypedValue().let { tv ->
+                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true)
+                getDrawable(tv.resourceId)
+            }
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = -dp(12); marginEnd = dp(4) })
+        addView(text(getString(R.string.app_name), 26f, Look.INK, bold = true))
     }
 
     private fun card(kind: Disclosure.Kind): View {

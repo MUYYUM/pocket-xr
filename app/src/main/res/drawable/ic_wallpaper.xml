@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.75: Wallpaper on the Menu: a picture of hills under a moon, in the line style of the other tiles. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M3.5,3.75h13a1.75,1.75 0 0,1 1.75,1.75v9a1.75,1.75 0 0,1 -1.75,1.75h-13a1.75,1.75 0 0,1 -1.75,-1.75v-9a1.75,1.75 0 0,1 1.75,-1.75z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M2.5,14l4.5,-4.5l3.5,3.5l2,-2l4.5,4" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13.75,7.25m-1.35,0a1.35,1.35 0,1 1,2.7 0a1.35,1.35 0,1 1,-2.7 0" />
+</vector>

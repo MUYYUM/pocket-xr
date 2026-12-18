@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">这台手机</string>
+    <string name="phone_screen_on_phone">此窗口会在眼镜中显示手机屏幕。请从眼镜上的空间中打开它。</string>
+    <string name="phone_screen_no_service">暂时无法显示手机屏幕：面板服务未连接。请先在眼镜上打开空间。</string>
+    <string name="phone_screen_refused">Android 未能在这里显示手机屏幕：%1$s</string>
+</resources>

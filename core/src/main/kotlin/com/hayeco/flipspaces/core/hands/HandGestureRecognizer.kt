@@ -318,8 +318,11 @@ class HandGestureRecognizer(
 
     /** The head frame ray through display pixel [p], in ray mode; null in image mode. */
     fun rayThrough(p: Point): Pair<Vec3, Vec3>? {
-        val r = ray?.last ?: return null
-        return r.origin to frustum.rayThrough(p.x, p.y)
+        val builder = ray ?: return null
+        // 12 December 2026: finger touch resets this recognizer while it has the hand, so no ray was built: the camera ray
+        // starts at the camera, as every camera ray does.
+        val origin = builder.last?.origin ?: builder.camera.offset
+        return origin to frustum.rayThrough(p.x, p.y)
     }
 
     private val filterX = filter.filter()
@@ -523,13 +526,19 @@ class HandGestureRecognizer(
      */
     fun update(hand: HandFrame?, nowMs: Long, latencyMs: Float? = null): HandUpdate {
         if (hand == null) return missing(nowMs)
-        lowInPicture = hand.nearBottom()
+        lowInPicture = hand.nearBottom(lowHintFrom)
         val u = seen(hand, nowMs, latencyMs)
         return if (lowInPicture) u.copy(status = u.status.copy(nearBottom = true)) else u
     }
 
     /** 0.5.8: the last frame with a hand had it near the bottom of the picture; kept through a gap. */
     private var lowInPicture = false
+
+    /**
+     * Where a hand counts as low in the camera's picture (its share of the height), for the "Hand low in the camera" hint.
+     * 8 December 2026: the XREAL Eye sets its own ([com.hayeco.flipspaces.core.uvc.XrealEyeCamera.LOW_HINT_FROM]).
+     */
+    var lowHintFrom: Float = HandFrame.NEAR_BOTTOM
 
     private fun seen(hand: HandFrame, nowMs: Long, latencyMs: Float?): HandUpdate {
         val signals = mutableListOf<PointerSignal>()
@@ -1112,7 +1121,7 @@ class HandGestureRecognizer(
     }
 
     /** 0.5.11: display pixels per degree of aim, for speeds in degrees a second. */
-    private fun displayPixelsPerDegree(): Float = (frustum.pixelsPerDegree * displayWidth / frustum.widthPx).coerceAtLeast(1e-3f)
+    fun displayPixelsPerDegree(): Float = (frustum.pixelsPerDegree * displayWidth / frustum.widthPx).coerceAtLeast(1e-3f)
 
     /** The smoothed aim's velocity in display pixels a second, from whichever filter smooths it (0.5.9). */
     private fun velocityPx(): Pair<Float, Float> {
@@ -1148,6 +1157,18 @@ class HandGestureRecognizer(
      * The display pixel a head frame ray direction points through, on [frustum]; a direction
      * at or behind the side of the view is pushed just in front of it so it still maps.
      */
+    /**
+     * 12 December 2026: the display pixel this recognizer's cursor would put [p] at, unsmoothed: through the camera ray in
+     * ray mode, the air box in image mode. Finger touch ([PokeRecognizer]) aims its dot through the index tip with it.
+     */
+    fun pixelOf(p: Landmark): Point {
+        val builder = ray ?: return airBox.toDisplay(p, displayWidth, displayHeight)
+        return rayPixel(builder.camera.direction(p))
+    }
+
+    /** 12 December 2026: the camera model in use, for finger touch's palm size; the default in image mode. */
+    val cameraModel: CameraModel get() = ray?.camera ?: DEFAULT_CAMERA
+
     private fun rayPixel(dir: Vec3): Point {
         val d = if (dir.z > -0.05f) Vec3(dir.x, dir.y, -0.05f).normalized() else dir
         val (x, y) = frustum.pixelOf(d) ?: (frustum.widthPx / 2f to frustum.heightPx / 2f)
@@ -1348,6 +1369,9 @@ class HandGestureRecognizer(
     }
 
     private companion object {
+        /** 12 December 2026: the camera model finger touch measures the palm with in image mode. */
+        val DEFAULT_CAMERA = CameraModel()
+
         /** 0.5.46: how long the palm must face the glasses before a pinch opens the launcher. */
         const val PALM_MENU_MS = 200L
 

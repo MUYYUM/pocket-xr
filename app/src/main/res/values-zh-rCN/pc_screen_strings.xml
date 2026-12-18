@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">%1$s 上正在进行设置：请在那里回答问题，然后点按下方你的电脑。</string>
     <string name="pc_screen_setup_refused">%1$s 没有同意。点按“设置我的电脑”再问一次。</string>
     <string name="wake_relay_title">电脑唤醒中继</string>
-    <string name="wake_relay_row_subtitle">把这台手机留在家里，在外面也能唤醒你的电脑</string>
+    <string name="wake_relay_why">在外面连接时，唤醒你睡眠中的电脑。请在一台留在家里、连着家中 Wi-Fi 的备用手机上保持开启。</string>
     <string name="wake_relay_explain">处于睡眠状态的电脑只能从它自己的家庭网络唤醒。把这台手机留在家里，连着 Wi-Fi、插着电，打开这个开关并开启 Tailscale（与你的电脑和另一台手机登录同一个账户）。这样，你另一台手机上的 Pocket XR 就能随时随地通过它唤醒电脑。请在家时用另一台手机打开一次电脑屏幕，让它找到这台手机。</string>
     <string name="wake_relay_turn_on">开启唤醒中继</string>
     <string name="wake_relay_turn_off">关闭唤醒中继</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">Apollo 阻止了这台手机。请在电脑上打开 %1$s，进入“客户端”，为这台手机开启启动应用、鼠标和键盘权限，然后点按“连接”。</string>
     <string name="pc_screen_trouble_unpaired">电脑已不认识这台手机。点按下方你的电脑重新配对。</string>
     <string name="pc_screen_connect">连接</string>
+    <string name="pc_screen_stop_connecting">停止并显示设置</string>
     <string name="pc_screen_enter_pin">请在电脑上 Sunshine 或 Apollo 的网页（PIN 标签页）中输入 PIN %1$s。若使用 Apollo，接着在那里给这台设备启动应用、鼠标和键盘权限。</string>
     <string name="pc_screen_paired_with">已与 %1$s 配对。连接后即可串流它的屏幕。</string>
     <string name="pc_screen_pair_failed">配对失败：%1$s</string>

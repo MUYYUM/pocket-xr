@@ -53,7 +53,8 @@ data class HeadDiagnosticsText(
         appendLine("1. Glasses USB network:")
         if (networks.isEmpty()) appendLine("- nothing listed yet")
         networks.forEach { appendLine("- $it") }
-        appendLine("USB Ethernet (eth0, eth1) through Shizuku:")
+        // Unreleased (built-in helper, stage 2): names the backend in use, the Pocket XR helper by default.
+        appendLine(if (com.hayeco.flipspaces.core.shell.ShellWording.helper()) "USB Ethernet (eth0, eth1) through the Pocket XR helper:" else "USB Ethernet (eth0, eth1) through Shizuku:")
         if (ethernet.isEmpty()) appendLine("- not needed or not tried yet")
         ethernet.forEach { appendLine("- $it") }
         appendLine()

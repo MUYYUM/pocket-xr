@@ -170,6 +170,10 @@ class Fixes0527Test {
         assertEquals("Glasses screen 95 %: set Display size 100 % on them", FullViewHint.hint(true, GlassesScreen.AURA_3D, confirmed = true))
         assertEquals("For the full view: Display size 100 % on the glasses", FullViewHint.hint(true, GlassesScreen.DEFAULT_3D, confirmed = false))
         assertNull(FullViewHint.hint(true, GlassesScreen.DEFAULT_3D, confirmed = true))
+        // 1.6.59: over 100 % set on the phone (MrPopkorn's 130 %) says where it is set, within the line.
+        val over = FullViewHint.hint(true, GlassesScreen(1.3f, 4f, "set on the phone"), confirmed = true)!!
+        assertEquals("Pocket XR draws for 130 %: Settings, Spatial windows", over)
+        assertTrue(over, over.length <= 52)
         // The default is the full 54.5 by 32.3 degrees; each hint fits the glasses' one line of about 50 characters.
         assertEquals(54.5f, GlassesScreen.DEFAULT_3D.degrees().first, 0.1f)
         assertEquals(32.3f, GlassesScreen.DEFAULT_3D.degrees().second, 0.1f)

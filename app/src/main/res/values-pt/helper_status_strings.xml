@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="core_shizuku_not_installed_helper">O auxiliar do Pocket XR não está configurado</string>
+    <string name="core_shizuku_not_running_helper">O auxiliar do Pocket XR não está em execução</string>
+    <string name="core_shizuku_no_permission_helper">O auxiliar do Pocket XR ainda não foi permitido</string>
+    <string name="core_shizuku_ready_helper">O auxiliar do Pocket XR está pronto</string>
+    <string name="spatial_fix_open_shizuku_helper">Iniciar auxiliar</string>
+    <string name="spatial_fix_allow_shizuku_helper">Configurar auxiliar</string>
+    <string name="spatial_fix_get_shizuku_helper">Configurar auxiliar</string>
+    <string name="spatial_flat_not_running_helper">Modo plano: o auxiliar do Pocket XR não está em execução</string>
+    <string name="spatial_flat_not_running_reason_helper">Os painéis de apps precisam do auxiliar do Pocket XR. Para quando o telemóvel reinicia, então toque em Iniciar auxiliar. O Wi-Fi e a Depuração sem fios precisam de estar ativados.</string>
+    <string name="spatial_flat_not_installed_helper">Modo plano: o auxiliar do Pocket XR não está configurado</string>
+    <string name="spatial_flat_not_installed_reason_helper">Os painéis de apps precisam do auxiliar do Pocket XR. Configure-o uma vez com a Depuração sem fios.</string>
+    <string name="helper_fix_starting">A iniciar o auxiliar do Pocket XR…</string>
+    <string name="helper_fix_started">O auxiliar do Pocket XR está em execução.</string>
+    <string name="spatial_mode_needs_shizuku_helper">%1$s. Os painéis de apps precisam dele para criar os ecrãs virtuais.</string>
+    <string name="spatial_route_shell_next_helper">o auxiliar do Pocket XR é tentado em seguida</string>
+    <string name="spatial_route_start_shizuku_helper">%1$s: inicie-o para que possa ligar-se em vez dele</string>
+    <string name="spatial_wifi_needs_shizuku_helper">Para o Wi-Fi ser lido e alterado no Espaço, o auxiliar do Pocket XR precisa de estar em execução.</string>
+    <string name="core_game_controller_gamepad_subtitle_helper">Um gamepad que os jogos veem como real (precisa do auxiliar do Pocket XR)</string>
+    <string name="home_shizuku_failed_too_helper">O auxiliar do Pocket XR também não conseguiu abrir %1$s: %2$s</string>
+    <string name="home_refused_trying_shizuku_helper">O Android recusou %1$s nos óculos (%2$s). A tentar de novo pelo auxiliar do Pocket XR.</string>
+    <string name="home_opened_in_slot_shizuku_helper">%1$s aberto na posição %2$s nos óculos pelo auxiliar do Pocket XR.</string>
+    <string name="home_opened_full_screen_shizuku_helper">%1$s abriu em ecrã inteiro nos óculos pelo auxiliar do Pocket XR porque as janelas de formato livre estão desligadas.</string>
+    <string name="home_refused_start_shizuku_helper">O Android recusou %1$s nos óculos.%2$s Inicie o auxiliar do Pocket XR e o Pocket XR poderá abri-la com permissões de shell. O auxiliar para quando o telemóvel reinicia. Inicie-o de novo em Pocket XR, Configurações, Auxiliar do Pocket XR, com o Wi-Fi e a Depuração sem fios ativados.</string>
+    <string name="home_refused_setup_shizuku_helper">O Android recusou %1$s nos óculos.%2$s Configure o auxiliar do Pocket XR e o Pocket XR poderá abri-la com permissões de shell. Está em Pocket XR, Configurações, Auxiliar do Pocket XR.</string>
+    <string name="sys_shizuku_not_running_helper">O auxiliar do Pocket XR não está em execução</string>
+    <string name="panel_shizuku_would_not_start_helper">O auxiliar do Pocket XR não conseguiu iniciar o serviço de painéis: %1$s</string>
+    <string name="panel_service_not_connected_shizuku_helper">O serviço de painéis não está conectado (auxiliar do Pocket XR)</string>
+    <string name="space_waiting_shizuku_helper">A aguardar o auxiliar do Pocket XR</string>
+    <string name="space_shizuku_setup_helper">%1$s. No telemóvel, abra Pocket XR, Configurações, Auxiliar do Pocket XR.</string>
+    <string name="pad_shizuku_start_helper">O auxiliar do Pocket XR não está em execução. Inicie-o para as janelas de apps. O Wi-Fi e a Depuração sem fios precisam de estar ativados.</string>
+    <string name="pad_shizuku_start_action_helper">Toque aqui para iniciá-lo</string>
+    <string name="head_usb_ethernet_helper">Ethernet USB (eth0, eth1) pelo auxiliar do Pocket XR:</string>
+    <string name="head_routes_order_helper">Rotas, na ordem tentada (o próprio socket da app, depois o auxiliar do Pocket XR):</string>
+    <string name="home_shizuku_setup_title_helper">Configuração única: auxiliar do Pocket XR</string>
+    <string name="home_shizuku_why_helper">Os painéis de apps precisam do auxiliar do Pocket XR. Permite que o Pocket XR crie os ecrãs virtuais onde as apps são executadas, inicie as apps neles e lhes passe os seus cliques. Até lá, as apps abrem como janelas planas do DeX. Não há nada para instalar. Faz a sincronização uma vez com a Depuração sem fios.</string>
+    <string name="home_shizuku_after_reboot_helper">O auxiliar para quando o telemóvel reinicia. Toque em Iniciar auxiliar aqui ou em Configurações, Auxiliar do Pocket XR. O Wi-Fi e a Depuração sem fios precisam de estar ativados.</string>
+    <string name="home_secure_note_helper">Vídeos protegidos aparecem pretos nos painéis. As apps que marcam as suas janelas como seguras (FLAG_SECURE, vídeo com DRM como a Netflix, algumas apps de bancos) não podem ser capturadas num painel, nem com o auxiliar do Pocket XR. Abra-as no modo DeX plano.</string>
+    <string name="home_plain_display_help_helper">Com o auxiliar do Pocket XR em execução, o DeX é desligado durante a sessão do Espaço quando liga os óculos, para que o Espaço preencha os óculos. Cada configuração alterada é registada e restaurada quando o Espaço fecha ou os óculos são desligados. Se não funcionar em alguns segundos, o DeX volta e o Espaço abre como antes.</string>
+    <string name="home_spatial_windows_detail_helper">Tamanho do ecrã, 3D, distância dos olhos, brilho e cor das janelas, ponteiro de mão; auxiliar do Pocket XR</string>
+    <string name="home_desktop_shizuku_note_helper">Não as encontra? O Pocket XR pode ativar essas mesmas configurações pelo auxiliar do Pocket XR.</string>
+    <string name="home_desktop_shizuku_button_helper">Ativar com o auxiliar do Pocket XR</string>
+    <string name="home_desktop_shizuku_not_running_helper">O auxiliar do Pocket XR não está em execução. Inicie-o em Configurações, Auxiliar do Pocket XR.</string>
+    <string name="home_desktop_shizuku_permission_helper">O auxiliar do Pocket XR ainda não está pronto. Abra Configurações, Auxiliar do Pocket XR, e tente de novo.</string>
+    <string name="home_desktop_mode_on_helper">As apps podem abrir nos óculos, mas a transmissão do próprio telemóvel para os óculos e os seus modos ficam desligados até desligar isto. Precisa do auxiliar do Pocket XR.</string>
+    <string name="home_desktop_mode_off_button_helper">Desativar com o auxiliar do Pocket XR</string>
+
+    <!-- The setup screen and the tour: one button that does the next missing step itself (stage 2). -->
+    <string name="helper_setup_intro">O Pocket XR inicia o seu próprio auxiliar para o Space e as janelas das apps. Não há nada para instalar. Toque no botão e o Pocket XR leva-o a cada definição de que precisa.</string>
+    <string name="helper_setup_status_not_paired">Ainda não está configurado.</string>
+    <string name="helper_setup_status_stopped">Sincronizado. O auxiliar não está em execução.</string>
+    <string name="helper_setup_status_starting">A iniciar o auxiliar…</string>
+    <string name="helper_setup_ready">Pronto. O auxiliar do Pocket XR está em execução.</string>
+    <string name="helper_setup_after_restart">Depois de reiniciar o telemóvel, toque uma vez em Iniciar auxiliar. O Wi-Fi tem de estar ligado. Não precisa de sincronizar de novo.</string>
+    <string name="helper_setup_check_developer">Opções de programador ativadas</string>
+    <string name="helper_setup_check_wireless">Depuração sem fios ativada</string>
+    <string name="helper_setup_check_paired">Sincronizado com o Pocket XR</string>
+    <string name="helper_setup_next_developer">As Definições abrem em Acerca do telefone. Toque 7 vezes em Número de compilação. Na Samsung está em Informações de software. O Pocket XR continua sozinho.</string>
+    <string name="helper_setup_next_pair_wireless_off">As Definições abrem em Depuração sem fios. Ative-a, toque nas palavras Depuração sem fios e depois em \"Sincronizar dispositivo com código de sincronização\". Escreva o código na notificação do Pocket XR.</string>
+    <string name="helper_setup_next_pair">As Definições abrem em Depuração sem fios. Toque nas palavras Depuração sem fios e depois em \"Sincronizar dispositivo com código de sincronização\". Escreva o código na notificação do Pocket XR.</string>
+    <string name="helper_setup_next_wireless">As Definições abrem em Depuração sem fios. Ative-a e o auxiliar inicia sozinho.</string>
+    <string name="helper_setup_next_start">O auxiliar inicia dentro de alguns segundos. O Wi-Fi tem de estar ligado.</string>
+    <string name="helper_setup_wireless_off">O auxiliar não conseguiu chegar à Depuração sem fios. Ative-a, com o telemóvel no Wi-Fi, e o auxiliar inicia sozinho.</string>
+    <string name="helper_setup_notif_paired_text">A iniciar o auxiliar. O Pocket XR volta quando estiver pronto.</string>
+    <string name="helper_setup_notif_timeout">Não chegou nenhum código de sincronização em 3 minutos. Toque em Configurar auxiliar no Pocket XR para tentar de novo.</string>
+    <string name="helper_setup_button_pair">Sincronizar com código</string>
+    <string name="helper_setup_button_notifications">Permitir notificações</string>
+    <string name="helper_setup_pair_again">Sincronizar de novo</string>
+    <string name="helper_setup_next_notifications">As notificações do Pocket XR estão desativadas. O código de sincronização escreve-se numa notificação. Ative-as e volte aqui.</string>
+</resources>

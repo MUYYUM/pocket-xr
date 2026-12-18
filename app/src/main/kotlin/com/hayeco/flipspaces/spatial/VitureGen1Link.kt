@@ -59,6 +59,9 @@ class VitureGen1Link private constructor(
 
     override val counts: FramerCounts get() = framer.counts
     override val noReportsHint: String = HeadTrackingStatus.VITURE_HINT
+
+    /** 1.6.73: these glasses send a head pose, not the accelerometer ([VitureGen1Protocol]), so taps cannot be read. */
+    override val measuresAccel: Boolean get() = false
     override val clockLine: String get() = "${framer.clockLine}; start sent ${starts}x, last as ${variant.label}"
 
     private fun start() {

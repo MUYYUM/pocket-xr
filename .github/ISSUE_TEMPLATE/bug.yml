@@ -34,5 +34,4 @@ body:
     id: logs
     attributes:
       label: Log
-      description: "Optional but very helpful: adb logcat -d -v time -s 'FlipSpaces/*' 'FlipSpacesHands'"
-      render: text
+      description: "Optional but very helpful. Best: right after the problem, with the glasses still plugged in, tap Send logs to Mike in Pocket XR and say here that you did; it sends the whole log from the plug-in on. Over adb instead: adb shell \"logcat -d -v time | grep -E 'FlipSpaces|PocketXR'\" (paste the output or attach it as a file)."

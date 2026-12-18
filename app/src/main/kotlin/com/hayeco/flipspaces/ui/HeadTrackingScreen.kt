@@ -183,7 +183,7 @@ fun HeadTrackingScreen(
                         },
                     ),
                     networks.ifEmpty { listOf(stringResource(R.string.head_nothing_listed)) } +
-                        listOf(stringResource(R.string.head_usb_ethernet)) +
+                        listOf(stringResource(com.hayeco.flipspaces.platform.helper.HelperFix.res(R.string.head_usb_ethernet, R.string.head_usb_ethernet_helper))) +
                         ethernet.ifEmpty { listOf(stringResource(R.string.head_not_needed)) },
                 )
             }
@@ -191,7 +191,7 @@ fun HeadTrackingScreen(
                 Step(
                     "2. TCP ${OneImuProtocol.HOST}:${OneImuProtocol.STREAM_PORT}",
                     listOfNotNull(answer, connectResult).joinToString("\n").ifEmpty { stringResource(R.string.head_not_tried) },
-                    listOf(stringResource(R.string.head_routes_order)) +
+                    listOf(stringResource(com.hayeco.flipspaces.platform.helper.HelperFix.res(R.string.head_routes_order, R.string.head_routes_order_helper))) +
                         attempts.ifEmpty { listOf(stringResource(R.string.head_none_tried)) },
                 )
             }

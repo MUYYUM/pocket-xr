@@ -15,7 +15,7 @@ import com.hayeco.flipspaces.R
 import com.hayeco.flipspaces.core.hands.ProviderStatus
 
 /**
- * Foreground service (type camera) that keeps the glasses camera and hand tracking running
+ * Foreground service (type connectedDevice since 1.6.93, camera before) that keeps the glasses camera and hand tracking running
  * while Mike looks at the glasses instead of the phone. Its notification has a Stop button,
  * which since 0.5.0 means "until the glasses are plugged in again" ([HandInputManager.autoStart]).
  */
@@ -38,7 +38,9 @@ class HandTrackingService : Service() {
             return START_NOT_STICKY
         }
         try {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+            // 1.6.93: connected device (the glasses on USB), not camera: see the manifest. Android 14+ asks for
+            // CHANGE_NETWORK_STATE (held) or USB access before this type starts.
+            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } catch (e: RuntimeException) {
             // SecurityException without the CAMERA permission; ForegroundServiceStartNotAllowedException from the background.
             GlassesCameraProvider.markFailed(getString(R.string.hands_android_refused, e.message.toString()))
@@ -62,8 +64,7 @@ class HandTrackingService : Service() {
     }
 
     private fun notification(): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.hands_channel), NotificationManager.IMPORTANCE_LOW))
+        ensureChannel(this)
         val open = PendingIntent.getActivity(this, 0, Intent(this, HandsActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(
             this, 1, Intent(this, HandTrackingService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
@@ -81,7 +82,24 @@ class HandTrackingService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "hands"
+        /**
+         * XREAL Eye test 5 (MrPopkorn, 1 December 2026: "there is a notification signal on top of the pocket icon but i
+         * cant see what it is", in the glasses): the hand tracking notification is a status while hands run, nothing to
+         * read, so its channel shows no dot on the app's icon, as the glasses ready one does. Android keeps a channel's
+         * badge setting once made, so this is a new channel and the old "hands" one is deleted.
+         */
+        const val CHANNEL = "hands_status"
+        private const val OLD_CHANNEL = "hands"
+
+        fun ensureChannel(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            runCatching { manager.deleteNotificationChannel(OLD_CHANNEL) }
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, context.getString(R.string.hands_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                    setShowBadge(false)
+                },
+            )
+        }
         private const val NOTIFICATION_ID = 7
         private const val ACTION_STOP = "com.hayeco.flipspaces.STOP_HANDS"
 

@@ -15,6 +15,7 @@ import com.hayeco.flipspaces.core.spatial.FlatBanner
 import com.hayeco.flipspaces.core.spatial.FlatFix
 import com.hayeco.flipspaces.core.spatial.GlassesSurface
 import com.hayeco.flipspaces.core.spatial.LaunchSource
+import com.hayeco.flipspaces.core.spatial.MirrorOnlyNotice
 import com.hayeco.flipspaces.core.spatial.ModeChoice
 import com.hayeco.flipspaces.core.spatial.SpaceRouter
 import com.hayeco.flipspaces.core.spatial.SpatialModeChooser
@@ -45,6 +46,13 @@ object SpaceRouting {
      * [where] names the caller for the log. Returns null on success, else the message to show.
      */
     fun openOnGlasses(caller: Activity, display: DisplayCandidate, where: String): String? {
+        // 1.6.81 (Flip 6, no DeX): the app and the shell were both refused on this display, so another try would do
+        // nothing the user can see. Say why instead.
+        val dex = com.hayeco.flipspaces.platform.WindowingProbe.dexInstalled(caller)
+        if (MirrorOnlyNotice.skip(GlassesAutoOpen.shellRefusedOn, display.id, dex)) {
+            ModeLog.decided("$where, display ${display.id}", choice(caller), "not tried: Android and the shell already refused the Space here (the glasses only mirror)")
+            return MirrorOnlyNotice.message(dex)
+        }
         val shizuku = ShizukuBridge.status(caller)
         val choice = SpatialModeChooser.choose(HeadTracker.status.value, shizuku)
         val surface = SpaceRouter.surfaceFor(choice)
@@ -101,6 +109,15 @@ object SpaceRouting {
 
     /** The banner's one-tap fix. Shizuku and the Play Store open on the phone, where Mike starts Shizuku. */
     fun fix(caller: Activity, fix: FlatFix) {
+        // Unreleased (built-in helper, stage 2): with Pocket XR's own helper, the same buttons read "Start helper" and
+        // "Set up helper" (FlatFix.buttonLabel), and do that instead of opening Shizuku or its Play page.
+        if (com.hayeco.flipspaces.platform.ShellAccess.builtIn(caller)) {
+            when (fix) {
+                FlatFix.OPEN_SHIZUKU -> com.hayeco.flipspaces.platform.helper.HelperFix.start(caller)
+                FlatFix.ALLOW_SHIZUKU, FlatFix.GET_SHIZUKU -> com.hayeco.flipspaces.platform.helper.HelperFix.openSetup(caller)
+            }
+            return
+        }
         when (fix) {
             FlatFix.OPEN_SHIZUKU -> {
                 val intent = caller.packageManager.getLaunchIntentForPackage(ShizukuBridge.PACKAGE)
@@ -112,6 +129,11 @@ object SpaceRouting {
     }
 
     fun openShizukuPage(caller: Activity) {
+        // Unreleased (built-in helper, stage 2): "get" the helper is its setup screen (the Spatial windows screen's button).
+        if (com.hayeco.flipspaces.platform.ShellAccess.builtIn(caller)) {
+            com.hayeco.flipspaces.platform.helper.HelperFix.openSetup(caller)
+            return
+        }
         val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${ShizukuBridge.PACKAGE}"))
         if (!startOnPhone(caller, market)) {
             startOnPhone(caller, Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${ShizukuBridge.PACKAGE}")))

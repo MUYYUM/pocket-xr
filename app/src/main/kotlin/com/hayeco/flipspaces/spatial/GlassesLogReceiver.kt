@@ -146,18 +146,18 @@ object GlassesLogReceiver {
             p.outputStream.write((HeadShellCommand.listen(HeadShellCommand.Listen(r.net.networkHandle, r.iface, GlassesControl.NET_LOG_PORT)) + "\n").toByteArray(Charsets.UTF_8))
             p.outputStream.flush()
             val out = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8))
-            val head = out.readLine() ?: throw java.io.IOException("the Shizuku helper ended before answering")
+            val head = out.readLine() ?: throw java.io.IOException("the shell helper ended before answering")
             when (val h = HeadShellHeader.parse(head)) {
                 is HeadShellHeader.Parsed.Ok -> {
                     ready = true
                     note("listening for the glasses' own log through the Shizuku shell helper (${r.label}): ${h.detail}")
                 }
                 is HeadShellHeader.Parsed.Failed -> {
-                    fail("Shizuku helper: ${h.error}")
+                    fail("shell helper: ${h.error}")
                     return
                 }
                 is HeadShellHeader.Parsed.Garbled -> {
-                    fail("the Shizuku helper printed something else: ${h.line.take(200)}")
+                    fail("the shell helper printed something else: ${h.line.take(200)}")
                     return
                 }
             }
@@ -170,7 +170,7 @@ object GlassesLogReceiver {
                     null -> Log.i(TAG, "glasses log: shell helper said: ${l.take(300)}")
                 }
             }
-            if (!closed) note("the Shizuku helper for the glasses' own log ended")
+            if (!closed) note("the shell helper for the glasses' own log ended")
         }
 
         private fun opened(id: Int, remote: String) {

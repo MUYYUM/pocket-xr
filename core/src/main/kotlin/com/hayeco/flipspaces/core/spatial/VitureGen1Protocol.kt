@@ -36,12 +36,29 @@ import kotlin.math.sin
  *
  * Motion (FF FC): three angles in degrees from offset 18, each a float stored big endian: roll, pitch and heading, made
  * into a head pose in x right, y up, z back, Pocket XR's head axes ([orientation]).
+ *
+ * 1.6.73: that is all the motion either write-up describes: no gyro and no accelerometer, and 0x15 is the only command
+ * either documents (no 2D / 3D switch). So taps on the frame cannot be read from these glasses directly
+ * ([VitureGen1Framer] makes the accelerometer from the pose), and only their own button or VITURE's SDK (the Pocket XR
+ * Glasses Bridge) switches their 3D.
  */
 object VitureGen1Protocol {
     /** First generation VITURE glasses, from VITURE's SDK page: the Pro, the Luma, the Luma Pro. */
     val PRODUCTS: Set<Int> = setOf(0x1019, 0x101D, 0x1131, 0x1121, 0x1141)
 
     fun isGen1(productId: Int?): Boolean = productId in PRODUCTS
+
+    /**
+     * 1.6.78 (Vladyslav, VITURE Pro XR 35CA:101D: with the Pocket XR Glasses Bridge installed the view drifted down, swung
+     * back up and tilted; without it, on this reader, it was "rock solid"): for these glasses the bridge passes on VITURE's
+     * raw gyro, whose pitch axis read about 2.6 deg/s off at rest in his motion recording (-37.6 deg over 13.5 s while the
+     * glasses' own pitch moved -2.0), far more than the fusion's bias anchor lets it learn. This reader takes the glasses'
+     * own corrected angles instead. So with the experimental switch on ([experimentalOn]) head tracking reads them here even
+     * with the bridge installed (Mike: only then, so the Luma XR testers who use the bridge's taps keep them); the bridge still switches 2D and 3D (its stereo asks bind
+     * it on their own). Taps on the frame are not readable this way. Other VITURE glasses still go through the bridge.
+     */
+    fun ownReaderTracks(productId: Int?, bridgeTakes: Boolean, experimentalOn: Boolean): Boolean =
+        bridgeTakes && experimentalOn && isGen1(productId)
 
     const val PACKET_BYTES = 64
     const val MCU_INTERFACE = 1

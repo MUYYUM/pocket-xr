@@ -50,6 +50,29 @@ object GlassesUsb {
     fun isXreal(vendorId: Int): Boolean = vendorId == XREAL_VENDOR
 
     fun isAura(vendorId: Int, productId: Int): Boolean = vendorId == XREAL_VENDOR && productId == AURA_PRODUCT
+
+    /**
+     * VITURE glasses' front cameras. They carry their camera maker's vendor id (Sonix, 0x0C45), not VITURE's 0x35CA, so
+     * they are known by vendor and product, as VITURE's SDK 2.4.3 lists them: 0C45:636B on the Luma Pro, Luma Cyber and
+     * Luma Ultra, 0C45:6368 on the Beast. Seen on a Beast's USB list on Android (Discussion #24) and as a Luma Ultra's
+     * working hand camera on a Mac (pocket-xr-mac issue 21, 0.5.19). The plain Luma, Pro and Pro 2 list no camera.
+     */
+    const val SONIX_VENDOR = 0x0C45
+    val VITURE_CAMERAS: Set<Int> = setOf(0x636B, 0x6368)
+
+    fun isVitureCamera(vendorId: Int, productId: Int): Boolean = vendorId == SONIX_VENDOR && productId in VITURE_CAMERAS
+
+    /**
+     * Which USB device to read hands from, as an index into [devices] (vendor, product, has a video interface): the
+     * Aura first, then any XREAL device with a camera, then a VITURE glasses camera, then any USB camera.
+     */
+    fun pickCamera(devices: List<Triple<Int, Int, Boolean>>): Int? {
+        val i = devices.indexOfFirst { (v, p, _) -> isAura(v, p) }.takeIf { it >= 0 }
+            ?: devices.indexOfFirst { (v, _, video) -> isXreal(v) && video }.takeIf { it >= 0 }
+            ?: devices.indexOfFirst { (v, p, video) -> video && isVitureCamera(v, p) }.takeIf { it >= 0 }
+            ?: devices.indexOfFirst { (_, _, video) -> video }.takeIf { it >= 0 }
+        return i
+    }
 }
 
 /**

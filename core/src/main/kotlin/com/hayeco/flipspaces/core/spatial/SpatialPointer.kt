@@ -99,6 +99,12 @@ sealed interface SpaceAction {
     /** 0.5.37: the window's Immersive button ([ImmersiveMode]). */
     data class ImmersivePanel(val panelId: Int) : SpaceAction
 
+    /** Bridge test 10: Full screen, right of Fit video: the window's app full screen on the glasses' own display. */
+    data class FullScreenPanel(val panelId: Int) : SpaceAction
+
+    /** Unreleased (discussion 303): the window's 3D button, Side by side 3D on or off for its app ([WindowControls.Control.DEPTH]). */
+    data class DepthPanel(val panelId: Int) : SpaceAction
+
     /** 0.5.17: a three finger swipe ([ThreeFingerRoute]: up Recent apps, down the Control panel, sideways Back). */
     data class ThreeFinger(val direction: SwipeDirection) : SpaceAction
 }
@@ -386,6 +392,13 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
      * [SpaceAction.Claimed] and never touches a panel.
      */
     var pressFilter: ((Ray) -> Boolean)? = null
+
+    /**
+     * Unreleased (Mike, 13 Dec 2026, Flip 7: a window held by its title bar stayed held when Home opened the launcher,
+     * and the scroll strip then resized it behind the launcher): true while the launcher (or the control sheets) is
+     * open, wherever the ray is. Windows held from the trackpad are let go then ([dropHoldsUnderLauncher]).
+     */
+    var launcherOpen: (() -> Boolean)? = null
 
     /** The panel and zone under the main ray at the last update, for drawing the hover state. */
     val hover: PanelHit? get() = main.hover
@@ -786,7 +799,7 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
         val pointed = (listOf(main) + hands.values).flatMap { listOfNotNull(it.hover?.panel?.id, grabbedPanelId(it)) }
         bars.update(pointed, layout.panels.map { it.id }, clockMs)
         val zone = main.hover?.zone
-        if (zone != lastHoverZone && (zone == PanelZone.BACK || zone == PanelZone.REFRESH || zone == PanelZone.SWITCH_APP || zone == PanelZone.RESET || zone == PanelZone.CLOSE || zone == PanelZone.WIDE_VIEW || zone == PanelZone.FIT_VIDEO || zone == PanelZone.IMMERSIVE)) {
+        if (zone != lastHoverZone && (zone == PanelZone.BACK || zone == PanelZone.REFRESH || zone == PanelZone.SWITCH_APP || zone == PanelZone.RESET || zone == PanelZone.CLOSE || zone == PanelZone.WIDE_VIEW || zone == PanelZone.FIT_VIDEO || zone == PanelZone.IMMERSIVE || zone == PanelZone.FULL_SCREEN || zone == PanelZone.DEPTH)) {
             out += SpaceAction.Haptic(PadHaptic.HOVER_BUTTON)
         }
         lastHoverZone = zone
@@ -877,6 +890,13 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
         out += SpaceAction.Note("all ${l.panels.size} windows held together (${if (byHands) "both hands up" else "Adjust all"})")
         return out
     }
+
+    /**
+     * Unreleased (a tester: the mouse wheel's click for Adjust all): every window held together ([holdAll]), or, when
+     * they are held already (from the Menu, the wheel's click or both hands), let go of where they are.
+     */
+    fun toggleAllWindows(layout: SpaceLayout): List<SpaceAction> =
+        if (allHold != null) releaseAll(layout, cancel = false) else holdAll(layout)
 
     /** 0.5.88: lets go of every window: where they are, or with [cancel] back where they were. */
     fun releaseAll(layout: SpaceLayout, cancel: Boolean): List<SpaceAction> {
@@ -1110,10 +1130,15 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
             setHandsAside(layout, out)
             return
         }
+        dropHoldsUnderLauncher(layout, out)
         // 0.5.88: while every window is held from the trackpad, its gestures move them all ([allSignal]).
         allHold?.let { h -> if (allSignal(h, signal, head, layout, out)) return }
         when (signal) {
             is PointerSignal.AllWindows -> allWindows(signal, layout, out)
+            PointerSignal.ToggleAllWindows -> {
+                release(a, layout, out, cancel = true)
+                out += toggleAllWindows(latest(layout, out))
+            }
             is PointerSignal.ForHand -> {
                 // Look and pinch: hands only click, along the head's gaze, so they share the main pointer.
                 if (!settings.handsSteer) return handle(main, signal.signal, head, layout, panelPixels, headAt, out)
@@ -2127,6 +2152,16 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
                 out += SpaceAction.ImmersivePanel(hit.panel.id)
                 Button
             }
+            // Bridge test 10: Full screen, right of Fit video.
+            PanelZone.FULL_SCREEN -> {
+                out += SpaceAction.FullScreenPanel(hit.panel.id)
+                Button
+            }
+            // Unreleased (discussion 303): 3D, right of Back.
+            PanelZone.DEPTH -> {
+                out += SpaceAction.DepthPanel(hit.panel.id)
+                Button
+            }
         }
     }
 
@@ -2424,6 +2459,23 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
                 out += SpaceAction.Touch(t.panelId, TouchPhase.UP, t.u, t.v)
                 it.remove()
             }
+        }
+    }
+
+    /**
+     * Unreleased (Mike, 13 Dec 2026): with the launcher open, the windows behind it take nothing, so a window held from
+     * the trackpad (or all of them) is let go where it is before the signal is read. The strip, a two finger drag or a
+     * pinch then reach the launcher, not a window.
+     */
+    private fun dropHoldsUnderLauncher(layout: SpaceLayout, out: MutableList<SpaceAction>) {
+        if (launcherOpen?.invoke() != true) return
+        if (main.grab is Holding) {
+            out += SpaceAction.Note("the launcher is open: the held window is let go where it is")
+            release(main, layout, out, cancel = false)
+        }
+        allHold?.takeIf { !it.byHands }?.let {
+            out += SpaceAction.Note("the launcher is open: the held windows are let go where they are")
+            allEnd(it, layout, out, cancel = false)
         }
     }
 

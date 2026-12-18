@@ -15,7 +15,6 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- M3-spatial: find the glasses' USB network and read their sensor stream over it
          (INTERNET above covers the TCP connection). -->
@@ -52,6 +51,8 @@
         android:label="@string/manifest_addon_link_permission"
         android:protectionLevel="signature" />
     <uses-permission android:name="${applicationId}.permission.ADDON_LINK" />
+    <!-- 1.6.42: the link to the Pocket XR Glasses Bridge, declared by the bridge (signature, or Pocket XR's certificates). -->
+    <uses-permission android:name="com.hayeco.pocketxr.bridge.permission.LINK" />
 
     <!-- 1.1.11 (Google Play): LiteRT brings Play's asset pack library, whose extraction service is a dataSync foreground
          service (disabled in its own manifest). Pocket XR has no asset packs, so neither it nor its permission is
@@ -79,6 +80,8 @@
         <package android:name="moe.shizuku.privileged.api" />
         <!-- 1.1.0: the Pocket XR add-on, bound for the DeX cursor and the Notifications page. -->
         <package android:name="com.hayeco.flipspaces.addon" />
+        <!-- 1.6.42: the Pocket XR Glasses Bridge (VITURE glasses through VITURE's SDK, a separate Apache-2.0 app). -->
+        <package android:name="com.hayeco.pocketxr.bridge" />
         <intent>
             <action android:name="android.settings.SETTINGS" />
         </intent>
@@ -208,6 +211,12 @@
             android:exported="false"
             android:label="@string/manifest_spatial_windows" />
 
+        <!-- 1.6.75: the wallpaper picker on its own, from the trackpad Menu and near the top of Pocket XR Settings. -->
+        <activity
+            android:name=".WallpaperActivity"
+            android:exported="false"
+            android:label="@string/wallpaper_title" />
+
         <!-- 1.5.0: the tour, the tutorial a new install sees once and the Menu and Settings open at any time. -->
         <!-- Unreleased (Woodboah, an Aura puck): Pocket XR's home on an Android XR device itself, and PC screens without
              glasses on a phone (XrHomeActivity). -->
@@ -288,7 +297,7 @@
                 android:value="0" />
         </activity>
         <!-- 1.6.52 / 1.6.66: the phone-to-phone stream link: the OnePlus 11 host (renders and encodes the Space) and the
-             Edge S Pro display (decodes to the glasses Presentation). -->
+             Edge S Pro / GOOVIS D4 Lite display (decodes to the glasses Presentation). -->
         <activity
             android:name=".streamout.OutHostActivity"
             android:exported="true"
@@ -310,6 +319,21 @@
             android:name=".streamin.StreamInKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <!-- This phone's own screen as a window of the Space (phonescreen.PhoneScreenActivity): opened on a Space panel like
+             an app (exported, so the panel host can start it), where it shows a mirror of the phone's screen made by the
+             panel service. In the main process, where that service is bound. Its own task affinity and singleTask, as the
+             PC screens have. -->
+        <activity
+            android:name=".phonescreen.PhoneScreenActivity"
+            android:exported="true"
+            android:label="@string/phone_screen_tile"
+            android:icon="@drawable/ic_phone_screen_tile"
+            android:taskAffinity="com.hayeco.flipspaces.phonescreen"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:theme="@android:style/Theme.Black.NoTitleBar" />
         <!-- PC screens, first proof: a PC's screen streamed from Sunshine or Apollo, opened on a Space panel like an app
              (exported, so the panel host can start it). Its own process: moonlight-common-c holds one connection per
              process. Its own task affinity: with the app's default one, a start of the app on the phone (the ready
@@ -420,11 +444,14 @@
 
         <!-- 1.1.0: the pointer accessibility service and the notification listener are in the Pocket XR
              add-on (the addon module), so this app declares neither and Google's install check does not block it. -->
-        <!-- Reads the glasses camera over USB and runs hand tracking while Pocket XR is in use. -->
+        <!-- Reads the glasses camera over USB and runs hand tracking while Pocket XR is in use. 1.6.93: type
+             connectedDevice, not camera (Google Play rejected 1.6.92's camera type, 15 December 2026). The camera is
+             read straight over USB (UvcCameraSession), not through Android's camera service, so the camera type
+             was never what let hands run; the service only keeps them going with the glasses plugged in. -->
         <service
             android:name=".hands.HandTrackingService"
             android:exported="false"
-            android:foregroundServiceType="camera" />
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- 0.4.4: keeps the process awake for the glasses' plug-in, with a quiet notification. -->
         <!-- PC screens: the wake relay, on a phone left at home (pcscreen.WakeRelayService), its screen and its restart
@@ -479,7 +506,7 @@
             </intent-filter>
         </service>
 
-        <!-- 0.4.4: starts the glasses ready service after boot and after an update. -->
+        <!-- 0.4.4: starts the glasses ready service after an update. 1.6.80: no longer after boot (GlassesReady). -->
         <!-- 1.6.45: the Install add-on button of the notification a protected app full screen shows without the add-on. -->
         <activity
             android:name=".pointer.ProtectedAddonPrompt$InstallActivity"
@@ -492,7 +519,6 @@
             android:name=".GlassesReadyReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
@@ -540,6 +566,28 @@
             android:exported="true"
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- Unreleased (built-in shell helper, stage 1): Pocket XR's own helper hands its binder here, as Shizuku does
+             with ShizukuProvider. Only the shell and the system hold INTERACT_ACROSS_USERS_FULL; the provider takes the
+             shell's uid only. -->
+        <provider
+            android:name=".platform.helper.ShellHelperProvider"
+            android:authorities="${applicationId}.shellhelper"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <!-- The pairing notification's reply box (the 6-digit Wireless debugging code). -->
+        <receiver
+            android:name=".platform.helper.PairingReplyReceiver"
+            android:exported="false" />
+        <!-- Unreleased (built-in helper, stage 2): exported only so the helper (the shell user) can bring this screen back
+             once pairing ends or the helper starts, as Android does not let Pocket XR do it from the background. Only
+             callers holding INTERACT_ACROSS_USERS_FULL (the shell and the system) may open it; Pocket XR needs none. -->
+        <activity
+            android:name=".platform.helper.ShellHelperActivity"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"
+            android:label="@string/shell_helper_title" />
 
         <!-- 1.1.11: see FOREGROUND_SERVICE_DATA_SYNC above. -->
         <service

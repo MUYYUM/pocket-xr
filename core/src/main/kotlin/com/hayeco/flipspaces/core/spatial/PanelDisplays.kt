@@ -70,6 +70,29 @@ object PanelDisplays {
     }
 
     /**
+     * Bridge test 11 (Crr66 on a Galaxy S20, Android 13: YouTube full screen kept DeX's slim white title bar, which
+     * Netflix lost): `am start` for an app full screen on the glasses' own display, as the shell, with the windowing mode
+     * set at the start (`--windowingMode 1`, which Android does not take from an app). An app that handles a change of
+     * size itself, as YouTube does and as the Space does, kept the title bar DeX gave its first freeform window when that
+     * window was made full screen afterwards; Netflix is started again by that change, so it lost the bar.
+     * Without MULTIPLE_TASK the app's own task is reused: one in a Pocket XR window moves to [displayId] with its app
+     * still running, the way an app already in a window keeps its task ([launchCommand]).
+     */
+    fun fullScreenCommand(displayId: Int, packageName: String, activityName: String): List<String> {
+        require(safeName.matches(packageName) && safeName.matches(activityName)) { "Unexpected characters in $packageName/$activityName" }
+        return listOf(
+            "am", "start", "--user", "current", "--display", displayId.toString(),
+            "--windowingMode", WINDOWING_MODE_FULLSCREEN.toString(),
+            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+            "-f", "0x10200000", // NEW_TASK | RESET_TASK_IF_NEEDED
+            "-n", "$packageName/$activityName",
+        )
+    }
+
+    /** `WindowConfiguration.WINDOWING_MODE_FULLSCREEN`. */
+    const val WINDOWING_MODE_FULLSCREEN = 1
+
+    /**
      * 0.5.21, the window's Refresh button: the app's launcher activity started again on its display
      * with NEW_TASK | CLEAR_TASK, so its task is cleared and the activity made anew, which reloads
      * what it shows. The app's process stays (no force stop), and its other windows are not touched.

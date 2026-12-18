@@ -205,9 +205,12 @@ class NpuHandEngine private constructor(
         /** 0.5.55: n / 255f for every channel value n, the very quotients [toFloats] divided out before. */
         private val UNIT = FloatArray(256) { it / 255f }
 
+        /** Whether this phone's chip is the one the NPU models are compiled for (the Exynos 2500). */
+        val phoneHasNpu: Boolean get() = android.os.Build.SOC_MODEL == "s5e9955"
+
         /** The engine, or null (logged) when this phone or build cannot run it: then MediaPipe runs as before. */
         fun create(context: Context): NpuHandEngine? {
-            if (android.os.Build.SOC_MODEL != "s5e9955") {
+            if (!phoneHasNpu) {
                 Log.i(TAG, "Hands on the NPU: not this phone (SoC ${android.os.Build.SOC_MODEL}; the models are compiled for the Exynos 2500), MediaPipe runs")
                 return null
             }

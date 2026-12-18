@@ -80,8 +80,27 @@ class EmptyPanelDetector(private val graceMs: Long = 3000, private val confirmCh
         emptyChecks = 0
     }
 
-    /** One check of the display; true when the app is now taken as closed. Unknown ([tasks] null) never counts. */
-    fun sample(tasks: DisplayTasks?, nowMs: Long): Boolean {
+    /** True while the phone was locked at the last check: the first check after it waits out [graceMs] again. */
+    private var wasLocked = false
+
+    /**
+     * One check of the display; true when the app is now taken as closed. Unknown ([tasks] null) never counts.
+     *
+     * Unreleased (Mike's Flip 7 on 1.6.87, 13 Dec 2026: locking the phone with a Space open turned every window into App
+     * closed): while the phone is [locked] Android stops the apps on the windows' displays, so their tasks are there but
+     * none is visible. A locked phone never counts, and after it unlocks the apps get [graceMs] to show again.
+     */
+    fun sample(tasks: DisplayTasks?, nowMs: Long, locked: Boolean = false): Boolean {
+        if (locked) {
+            wasLocked = true
+            emptyChecks = 0
+            return false
+        }
+        if (wasLocked) {
+            wasLocked = false
+            launched(nowMs)
+            return false
+        }
         if (tasks == null) return false
         if (launchedMs != Long.MIN_VALUE && nowMs - launchedMs < graceMs) {
             emptyChecks = 0
@@ -387,11 +406,29 @@ object PanelFocus {
      * focused window's display, away from the app over the Space, and Netflix hides its controls when it loses focus.
      * With an app over the Space ([appOver]) nothing is focused: the trackpad's touches never move focus by themselves.
      */
-    fun target(launcherOpen: Boolean, spaceDisplayId: Int, focusedPanelDisplayId: Int?, appOver: Boolean = false): Int? = when {
+    fun target(
+        launcherOpen: Boolean,
+        spaceDisplayId: Int,
+        focusedPanelDisplayId: Int?,
+        appOver: Boolean = false,
+        spaceKeepsKeys: Boolean = false,
+    ): Int? = when {
         appOver -> null
         launcherOpen -> spaceDisplayId.takeIf { it >= 0 }
+        // 1.6.78: the Space holds the keys ([spaceTakesKeys]); the focused window's typing is handed on to it.
+        spaceKeepsKeys && spaceDisplayId >= 0 -> spaceDisplayId
         else -> focusedPanelDisplayId
     }
+
+    /**
+     * 1.6.78 (Vladyslav, issue #313: the Ctrl+Alt shortcuts "only work when I close a window"; a click on an empty, dark
+     * area of the Space did nothing for them): the shortcuts reach the Space only while its own window has Android's key
+     * focus, and a click into a window gives that window's display the focus. A press on nothing ([zone] null) now gives
+     * the keys back to the Space, as clicking a desktop does, so the shortcuts work again. The focused window keeps its
+     * typing: the Space hands it on. Not while the launcher is open (it has the keys already) or an app is over the Space.
+     */
+    fun spaceTakesKeys(zone: PanelZone?, launcherOpen: Boolean, appOver: Boolean, spaceDisplayId: Int): Boolean =
+        zone == null && !launcherOpen && !appOver && spaceDisplayId >= 0
 
     /**
      * The trackpad's window may take focus only while no Space is up (flat mode drives DeX windows).

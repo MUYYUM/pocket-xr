@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="shell_helper_title">Auxiliar do Pocket XR</string>
+    <string name="home_shell_helper">Auxiliar do Pocket XR</string>
+    <string name="home_shell_helper_running">Em execução</string>
+    <string name="home_shell_helper_starting">Iniciando…</string>
+    <string name="home_shell_helper_stopped">Pareado, não está em execução</string>
+    <string name="home_shell_helper_not_set_up">Não configurado</string>
+    <string name="home_shell_helper_shizuku">Usando o Shizuku</string>
+    <string name="shell_helper_tried">Testado em um Galaxy Z Flip 7. Se algo falhar, toque em Enviar registros.</string>
+    <string name="shell_helper_stop">Parar</string>
+    <string name="shell_helper_forget">Esquecer pareamento</string>
+    <string name="shell_helper_problem">Último problema</string>
+    <string name="shell_helper_send_logs">Enviar registros</string>
+    <string name="shell_helper_shizuku_hint">Já usa o Shizuku?</string>
+    <string name="shell_helper_use_shizuku">Usar o Shizuku em vez disso</string>
+    <string name="shell_helper_using_shizuku">O Pocket XR está usando o Shizuku. O auxiliar próprio não é usado.</string>
+    <string name="shell_helper_use_helper">Usar o auxiliar do Pocket XR em vez disso</string>
+    <string name="shell_helper_channel">Pareamento do auxiliar do Pocket XR</string>
+    <string name="shell_helper_notif_searching_title">Aguardando o código de pareamento</string>
+    <string name="shell_helper_notif_searching_text">Na Depuração sem fio, toque em \"Parear o dispositivo com um código de pareamento\".</string>
+    <string name="shell_helper_notif_found_title">Código de pareamento encontrado</string>
+    <string name="shell_helper_notif_found_text">Toque em Digitar código e digite o código de 6 dígitos que a Depuração sem fio mostra.</string>
+    <string name="shell_helper_notif_reply">Digitar código</string>
+    <string name="shell_helper_notif_code_label">Código de 6 dígitos</string>
+    <string name="shell_helper_notif_bad_code">Isso não é um código de 6 dígitos. Tente de novo.</string>
+    <string name="shell_helper_notif_pairing">Pareando…</string>
+    <string name="shell_helper_notif_paired_title">O Pocket XR está pareado</string>
+    <string name="shell_helper_notif_failed_title">O pareamento não funcionou</string>
+</resources>

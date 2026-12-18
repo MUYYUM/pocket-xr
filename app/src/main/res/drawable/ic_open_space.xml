@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.75: Open the Space on the Menu and the trackpad's prompt: a pair of glasses, in the line style of the other tiles. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round"
+        android:pathData="M3,7.5h5a1,1 0 0,1 1,1v2.5a2.5,2.5 0 0,1 -2.5,2.5h-2a2.5,2.5 0 0,1 -2.5,-2.5v-2.5a1,1 0 0,1 1,-1z M11,8.5a1,1 0 0,1 1,-1h5a1,1 0 0,1 1,1v2.5a2.5,2.5 0 0,1 -2.5,2.5h-2a2.5,2.5 0 0,1 -2.5,-2.5z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M9,9.4q1,-0.8 2,0 M2,8.4l-0.8,-1.6 M18,8.4l0.8,-1.6" />
+</vector>

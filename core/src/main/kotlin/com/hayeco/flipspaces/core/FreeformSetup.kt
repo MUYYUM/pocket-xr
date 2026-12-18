@@ -87,4 +87,53 @@ object FreeformSetup {
 
     fun putCommand(setting: GlobalSetting): List<String> =
         listOf("settings", "put", "global", setting.key, setting.value.toString())
+
+    /**
+     * 1.6.70 (an XREAL 1S on a Beam Pro, 6 Dec 2026: after "Turn on with Shizuku" and a restart, the Beam Pro's own
+     * casting to the glasses and their modes were gone, and stopping Shizuku or restarting did not bring them back):
+     * these are global settings, so they stay on through restarts, Shizuku stopping and even Pocket XR's removal. With
+     * desktop mode on, the phone's external display hosts a desktop instead of copying the phone, so a maker's own
+     * casting has nothing to copy. Pocket XR keeps what each setting was before it turned them on, and can turn them off.
+     *
+     * [current] as [toTurnOn] takes it; the value each setting had, null when it was unset ("null" from `settings get`).
+     */
+    fun before(current: Map<String, String?>): Map<String, String?> =
+        all.associate { s -> s.key to current[s.key]?.trim()?.takeUnless { it.isEmpty() || it == "null" } }
+
+    /** The record of [before] kept in preferences: one key and value per line, an empty value for unset. */
+    fun encodeBefore(before: Map<String, String?>): String = all.joinToString("\n") { "${it.key}\t${before[it.key] ?: ""}" }
+
+    fun decodeBefore(text: String?): Map<String, String?>? {
+        if (text.isNullOrBlank()) return null
+        val keys = all.map { it.key }.toSet()
+        val read = text.lineSequence().mapNotNull { line ->
+            val f = line.split('\t')
+            if (f.size != 2 || f[0] !in keys) null else f[0] to f[1].trim().ifEmpty { null }
+        }.toMap()
+        return read.ifEmpty { null }
+    }
+
+    /**
+     * Turning off: the value each setting goes back to, null meaning unset (the platform default, off). Desktop mode on
+     * external displays always goes off, since that is what turning off is for, even if it was on before Pocket XR set
+     * it. The other two go back to their value from [before], or unset when there is no record (set by an older Pocket
+     * XR, or by hand).
+     */
+    fun offTargets(before: Map<String, String?>?): Map<String, String?> =
+        all.associate { s -> s.key to if (s == desktopOnExternal) null else before?.get(s.key) }
+
+    /** The shell commands that take [current] to [targets]; a setting already there (or off when unset is wanted) is left alone. */
+    fun offCommands(current: Map<String, String?>, targets: Map<String, String?>): List<List<String>> =
+        all.mapNotNull { s ->
+            val now = current[s.key]?.trim()?.takeUnless { it.isEmpty() || it == "null" }
+            val want = targets[s.key]
+            when {
+                now == want -> null
+                want == null -> if (now == "0") null else listOf("settings", "delete", "global", s.key)
+                else -> listOf("settings", "put", "global", s.key, want)
+            }
+        }
+
+    /** Is desktop mode on external displays on, as `settings get` or Settings.Global printed it? */
+    fun desktopModeOn(value: String?): Boolean = value?.trim() == "1"
 }

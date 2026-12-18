@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">이 휴대전화</string>
+    <string name="phone_screen_on_phone">이 창은 휴대전화 화면을 글래스에 보여 줘요. 글래스의 스페이스에서 열어 주세요.</string>
+    <string name="phone_screen_no_service">아직 휴대전화 화면을 보여 줄 수 없어요. 패널 서비스가 연결되지 않았어요. 먼저 글래스에서 스페이스를 열어 주세요.</string>
+    <string name="phone_screen_refused">Android가 여기에 휴대전화 화면을 표시하지 못했어요: %1$s</string>
+</resources>

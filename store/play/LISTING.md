@@ -57,7 +57,7 @@ CONTROLS
 WHAT IT NEEDS
 - A phone whose USB-C port carries video (DisplayPort alt mode), on Android 11 or later.
 - XREAL glasses: the Aura and the One are tested; the One Pro and 1S are in community testing.
-- Shizuku, a free app, to create a window for each app.
+- Wireless debugging, set up once inside Pocket XR, so its built-in helper can create a window for each app. Nothing else to install.
 - Optional: the cursor outside the Space and the Notifications page. They use Android's accessibility service and notification access; Pocket XR explains each one and asks before either is switched on, and you can switch either off in Android's settings at any time. Pocket XR is not an accessibility tool.
 
 PRIVACY
@@ -94,7 +94,7 @@ phone app.
 "All functionality is available without special access." There is no login. Add this note for the reviewer:
 
 ```
-Pocket XR needs XREAL glasses (Aura, One, One Pro or 1S) on a phone with USB-C video out (for example a Samsung Galaxy Z Flip 7) to show its Space. Without glasses, the phone screens (trackpad, settings, Hands, Spatial windows) open and work, and the demo videos linked in the declarations show the glasses side. Shizuku (free on Google Play) is needed for app windows in the Space; without it apps open as Samsung DeX windows.
+Pocket XR needs XREAL glasses (Aura, One, One Pro or 1S) on a phone with USB-C video out (for example a Samsung Galaxy Z Flip 7) to show its Space. Without glasses, the phone screens (trackpad, settings, Hands, Spatial windows) open and work, and the demo videos linked in the declarations show the glasses side. App windows in the Space need Pocket XR's built-in helper, which the user sets up once inside the app with Android's Wireless debugging (Developer options); without it apps open as Samsung DeX windows.
 ```
 
 ### Content rating (IARC questionnaire)
@@ -237,8 +237,7 @@ with Google; nothing else changes.
 | CAMERA | The glasses' camera for hand tracking; Android also requires it before granting USB access to a camera device |
 | RECORD_AUDIO | Never records. Android shows "Always open Pocket XR" for USB glasses with a microphone only to apps holding it |
 | INTERNET, ACCESS_NETWORK_STATE, CHANGE_NETWORK_STATE | The glasses' USB network (head tracking stream), the one-time hand model download |
-| FOREGROUND_SERVICE, FOREGROUND_SERVICE_CAMERA | Hand tracking on the glasses' camera while the user has started it |
-| FOREGROUND_SERVICE_CONNECTED_DEVICE, RECEIVE_BOOT_COMPLETED | Keeping Pocket XR ready for the glasses' USB plug-in |
+| FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, RECEIVE_BOOT_COMPLETED | Keeping Pocket XR ready for the glasses' USB plug-in, and hand tracking on the glasses' camera, read over USB, while the user has it on (no FOREGROUND_SERVICE_CAMERA since 1.6.93) |
 | POST_NOTIFICATIONS | The foreground services' notifications and setup prompts |
 | BLUETOOTH_CONNECT | The Control Center's Bluetooth page (paired and connected devices) |
 | VIBRATE | Trackpad taps |

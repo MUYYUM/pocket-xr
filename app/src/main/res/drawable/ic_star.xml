@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unreleased (Mike, 12 Dec 2026): the Menu's "Rate Pocket XR on Google Play" row: Material Symbols Rounded "star"
+     (Apache License 2.0, Google). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M354,673L480,597L606,674L573,530L684,434L538,421L480,285L422,420L276,433L387,530L354,673ZM480,690L314,790Q303,797 291,796Q279,795 270,788Q261,781 256,770.5Q251,760 254,747L298,558L151,431Q141,422 138.5,410.5Q136,399 140,388Q144,377 152,370Q160,363 174,361L368,344L443,166Q448,154 458.5,148Q469,142 480,142Q491,142 501.5,148Q512,154 517,166L592,344L786,361Q800,363 808,370Q816,377 820,388Q824,399 821.5,410.5Q819,422 809,431L662,558L706,747Q709,760 704,770.5Q699,781 690,788Q681,795 669,796Q657,797 646,790L480,690Z" />
+</vector>

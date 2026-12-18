@@ -297,8 +297,33 @@ uniform highp vec4 uHalo;
 in vec2 vLocal;
 out vec4 outColor;
 $ROUND
+highp float sdSeg(highp vec2 p, highp vec2 a, highp vec2 b) {
+    highp vec2 pa = p - a;
+    highp vec2 ba = b - a;
+    highp float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0);
+    return length(pa - ba * h);
+}
 void main() {
-    if (uCircle > 2.5) {
+    if (uCircle > 5.5) {
+        // 1.6.64: the resize corner's arc ([com.hayeco.flipspaces.core.spatial.CornerArc]). Metres from the corner circle's
+        // centre ([uShape].xy the quad's half size, [uHalo].xy the centre from the quad's middle); the path is the quarter
+        // arc of radius [uHalo].z from straight right to straight down, with tails [uShape].z long up the right edge and
+        // left along the bottom. The stroke is [uHalo].w either side of it; light falls off over [uShape].w outside it,
+        // [uRimW] strong, added (alpha 0), as the other glows are.
+        highp vec2 p = vLocal * uShape.xy * 2.0 - uHalo.xy;
+        highp float r = uHalo.z;
+        highp float d;
+        if (p.x >= 0.0 && p.y <= 0.0) {
+            d = abs(length(p) - r);
+        } else {
+            d = min(sdSeg(p, vec2(r, 0.0), vec2(r, uShape.z)), sdSeg(p, vec2(0.0, -r), vec2(-uShape.z, -r)));
+        }
+        highp float aa = max(fwidth(d), 1e-6);
+        float line = 1.0 - smoothstep(-aa, aa, d - uHalo.w);
+        float glow = uRimW * exp(-max(d - uHalo.w, 0.0) / max(uShape.w, 1e-6)) * (1.0 - line);
+        float a = line * uColor.a;
+        outColor = vec4(uColor.rgb * (a + glow * uColor.a), a);
+    } else if (uCircle > 2.5) {
         float d = length(vLocal) * 2.0;
         float aa = max(fwidth(d), 1e-4);
         float a;
@@ -340,6 +365,9 @@ void main() {
     const val CIRCLE_GLOW = 3f
     const val CIRCLE_DOT = 4f
     const val CIRCLE_RING = 5f
+
+    /** 1.6.64: the resize corner's arc ([applyArc]). */
+    const val CORNER_ARC = 6f
 
     /** 0.5.68: the Space's blend source factor: every program writes premultiplied colour. */
     const val BLEND_SRC = GLES30.GL_ONE
@@ -391,6 +419,17 @@ void main() {
         val a = (argb ushr 24) / 255f
         GLES30.glUniform4f(prog.rim, ((argb shr 16) and 0xFF) / 255f * a, ((argb shr 8) and 0xFF) / 255f * a, (argb and 0xFF) / 255f * a, a)
         GLES30.glUniform1f(prog.rimW, widthM)
+    }
+
+    /**
+     * 1.6.64: [prog] is [color] with [CORNER_ARC]: the next draw is the resize corner's arc on a quad [quadW] by [quadH]
+     * metres, the corner circle's centre [cx], [cy] from its middle, the arc's [radius], [halfWidth] and [tail], its glow
+     * falling off over [glowW] at [glow] strength (call after [applyRow], which clears the shape).
+     */
+    fun applyArc(prog: Program, quadW: Float, quadH: Float, cx: Float, cy: Float, radius: Float, halfWidth: Float, tail: Float, glowW: Float, glow: Float) {
+        if (prog.round >= 0) GLES30.glUniform4f(prog.round, quadW / 2f, quadH / 2f, tail, glowW)
+        if (prog.halo >= 0) GLES30.glUniform4f(prog.halo, cx, cy, radius, halfWidth)
+        if (prog.rimW >= 0) GLES30.glUniform1f(prog.rimW, glow)
     }
 
     /** 0.5.69: [prog] is [color]: the next draw is a halo [widthM] wide round the rounded shape, on a quad grown to [grownW] by [grownH]. */
@@ -580,7 +619,7 @@ internal class IconTexture(private val size: Int = 128) {
      * screen with a play triangle in it, a check at its lower right when on, a circle slash when off; the
      * unavailable one (an app that asks for landscape) is the on look, dimmed by the caller.
      */
-    enum class Icon { BACK, REFRESH, RESET, CLOSE, BROAD_ON, BROAD_OFF, FIT_ON, FIT_OFF, IMMERSIVE_ON, IMMERSIVE_OFF, SWITCH, LOCK }
+    enum class Icon { BACK, REFRESH, RESET, CLOSE, BROAD_ON, BROAD_OFF, FIT_ON, FIT_OFF, IMMERSIVE_ON, IMMERSIVE_OFF, SWITCH, LOCK, FULL_SCREEN, DEPTH_ON, DEPTH_OFF }
 
     var id = 0
         private set
@@ -747,6 +786,45 @@ internal class IconTexture(private val size: Int = 128) {
                 fill.color = if (icon == Icon.IMMERSIVE_ON) background or 0xFF000000.toInt() else foreground
                 canvas.drawPath(play, fill)
             }
+            Icon.DEPTH_ON, Icon.DEPTH_OFF -> {
+                // Unreleased (discussion 303): 3D, written with strokes: a "3" of two bowls and a "D". On, it is cut out
+                // of a filled rounded tag, as Fit video and Immersive fill theirs.
+                stroke.strokeWidth = s * 0.06f
+                val glyph = android.graphics.Path().apply {
+                    // The 3: two bowls open to the left, meeting at the middle.
+                    arcTo(android.graphics.RectF(s * 0.25f, s * 0.33f, s * 0.47f, s * 0.5f), -160f, 250f, true)
+                    arcTo(android.graphics.RectF(s * 0.25f, s * 0.5f, s * 0.47f, s * 0.67f), -90f, 250f, true)
+                    // The D: an upright and a half round.
+                    moveTo(s * 0.54f, s * 0.33f)
+                    lineTo(s * 0.54f, s * 0.67f)
+                    moveTo(s * 0.54f, s * 0.33f)
+                    lineTo(s * 0.6f, s * 0.33f)
+                    arcTo(android.graphics.RectF(s * 0.5f, s * 0.33f, s * 0.77f, s * 0.67f), -90f, 180f, false)
+                    lineTo(s * 0.54f, s * 0.67f)
+                }
+                if (icon == Icon.DEPTH_ON) {
+                    fill.color = foreground
+                    canvas.drawRoundRect(android.graphics.RectF(s * 0.16f, s * 0.24f, s * 0.84f, s * 0.76f), s * 0.1f, s * 0.1f, fill)
+                    stroke.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+                    canvas.drawPath(glyph, stroke)
+                    stroke.xfermode = null
+                } else {
+                    canvas.drawPath(glyph, stroke)
+                }
+            }
+            Icon.FULL_SCREEN -> {
+                // Bridge test 10: Full screen: four corners pointing out, as video players draw it.
+                stroke.strokeWidth = s * 0.06f
+                val l = s * 0.26f
+                val r = s * 0.74f
+                val t = s * 0.3f
+                val b = s * 0.7f
+                val k = s * 0.13f
+                for ((x, y, dx, dy) in listOf(floatArrayOf(l, t, 1f, 1f), floatArrayOf(r, t, -1f, 1f), floatArrayOf(l, b, 1f, -1f), floatArrayOf(r, b, -1f, -1f))) {
+                    canvas.drawLine(x, y, x + dx * k, y, stroke)
+                    canvas.drawLine(x, y, x, y + dy * k, stroke)
+                }
+            }
         }
         if (id == 0) {
             val ids = IntArray(1)
@@ -864,12 +942,15 @@ internal class LabelTexture(private val width: Int, private val height: Int) {
             canvas.drawText(badge, width - paint.measureText(badge) - badgePx * 0.4f, badgePx * 1.1f, paint)
             paint.textSize = textPx
         }
+        val margin = textPx * 0.8f
+        // Unreleased: centred on the lines as drawn, wrapped ones included (a wrapped notice started in the middle and
+        // its second line fell off the bottom).
+        val rows = lines.sumOf { wrap(it, width - 2 * margin).size }
         var y = when {
-            icon != null -> top + (height - top - lineH * lines.size) / 2f + textPx
-            centred -> (height - lineH * lines.size) / 2f + textPx
+            icon != null -> top + (height - top - lineH * rows) / 2f + textPx
+            centred -> (height - lineH * rows) / 2f + textPx
             else -> textPx * 1.2f
         }
-        val margin = textPx * 0.8f
         for (line in lines) {
             for (wrapped in wrap(line, width - 2 * margin)) {
                 val x = if (centred) (width - paint.measureText(wrapped)) / 2f else margin
@@ -890,6 +971,13 @@ internal class LabelTexture(private val width: Int, private val height: Int) {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+    }
+
+    /** How many lines [lines] take at [textPx] in regular type once wrapped to this texture's width, as [set] draws them. */
+    fun rows(lines: List<String>, textPx: Float): Int {
+        paint.typeface = com.hayeco.flipspaces.ui.LookType.regular
+        paint.textSize = textPx
+        return lines.sumOf { wrap(it, width - 2 * textPx * 0.8f).size }
     }
 
     private fun wrap(line: String, maxWidth: Float): List<String> {

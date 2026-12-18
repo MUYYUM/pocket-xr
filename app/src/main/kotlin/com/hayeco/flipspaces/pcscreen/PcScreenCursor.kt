@@ -1,5 +1,10 @@
 package com.hayeco.flipspaces.pcscreen
 
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.view.PointerIcon
+import android.view.View
 import com.hayeco.flipspaces.core.spatial.PanelHit
 import com.hayeco.flipspaces.core.spatial.PanelZone
 
@@ -16,4 +21,13 @@ object PcScreenCursor {
 
     fun hidesDot(hover: PanelHit?): Boolean =
         hover != null && !hover.frame && hover.zone == PanelZone.BODY && hover.panel.activityName == ACTIVITY
+
+    /** Hides Android's own pointer over the live stream views (e.g. Android XR) while streaming. */
+    fun setStreamCursorHidden(context: Context, main: Handler, hidden: Boolean, vararg views: View) {
+        val icon = if (hidden) PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL) else null
+        val apply = Runnable {
+            for (v in views) v.pointerIcon = icon
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) apply.run() else main.post(apply)
+    }
 }

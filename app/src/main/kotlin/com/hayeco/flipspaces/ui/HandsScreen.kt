@@ -71,6 +71,8 @@ data class HandsSetup(
     val autoStart: Boolean = false,
     /** 0.5.1: aim with 0.5.0's shoulder ray, an option; off is the camera ray through the stable pinch point (0.5.2). */
     val shoulderRay: Boolean = false,
+    /** 12 December 2026: point and push to touch ([com.hayeco.flipspaces.hands.HandsPrefs.fingerTouch]). */
+    val fingerTouch: Boolean = false,
     /** 0.5.4: track two hands (slower) instead of one. */
     val twoHands: Boolean = false,
     /** 0.5.0: show the one time "Always open Pocket XR" hint. */
@@ -98,6 +100,7 @@ fun HandsScreen(
     onRefresh: () -> Unit,
     onAutoStartChange: (Boolean) -> Unit = {},
     onShoulderRayChange: (Boolean) -> Unit = {},
+    onFingerTouchChange: (Boolean) -> Unit = {},
     onAllowMic: () -> Unit = {},
     onUsbHintDone: () -> Unit = {},
     onResetAll: () -> Unit = {},
@@ -125,6 +128,7 @@ fun HandsScreen(
             item { GlassesCameraCard(setup, onAskCamera, onAskUsb, onDownloadModel, onStartHands, onStopHands) }
             if (setup.usbHint && setup.micAllowed) item { UsbHintCard(setup, onAllowMic, onUsbHintDone) }
             item { HandsAutoCard(setup, onAutoStartChange) }
+            item { FingerTouchCard(setup, onFingerTouchChange) }
             item { GesturesCard() }
             item { HandsDeveloperCard(setup, onRefresh, onReadFormats, onShoulderRayChange) }
             item {
@@ -160,6 +164,20 @@ private fun UsbHintCard(setup: HandsSetup, onAllowMic: () -> Unit, onDone: () ->
             } else {
                 Button(onClick = onAllowMic) { Text(stringResource(R.string.hands_allow_mic)) }
             }
+        }
+    }
+}
+
+/** 12 December 2026: touch the windows with a pointing finger (Mike, after Android XR on the Aura's puck). */
+@Composable
+private fun FingerTouchCard(setup: HandsSetup, onFingerTouchChange: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.hands_finger_touch), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Switch(checked = setup.fingerTouch, onCheckedChange = onFingerTouchChange)
+            }
+            Text(stringResource(R.string.hands_finger_touch_note), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

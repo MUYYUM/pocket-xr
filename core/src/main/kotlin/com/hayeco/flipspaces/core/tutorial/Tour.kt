@@ -2,6 +2,7 @@ package com.hayeco.flipspaces.core.tutorial
 
 import com.hayeco.flipspaces.core.ShizukuStatus
 import com.hayeco.flipspaces.core.spatial.GlassesModel
+import com.hayeco.flipspaces.core.spatial.PanelCaller
 import com.hayeco.flipspaces.core.spatial.SteadyMode
 
 /**
@@ -97,12 +98,56 @@ object Tour {
     /** The one thing to do next about Shizuku. */
     enum class ShizukuAction { GET, OPEN, ALLOW, NONE }
 
-    fun shizukuAction(status: ShizukuStatus): ShizukuAction = when (status) {
+    fun shizukuAction(status: ShizukuStatus, root: Boolean = false): ShizukuAction = when (status) {
         ShizukuStatus.NOT_INSTALLED -> ShizukuAction.GET
         ShizukuStatus.NOT_RUNNING -> ShizukuAction.OPEN
         ShizukuStatus.NO_PERMISSION -> ShizukuAction.ALLOW
-        ShizukuStatus.READY -> ShizukuAction.NONE
+        // Running as root where root can open no window: back to Shizuku, to start it with wireless debugging.
+        ShizukuStatus.READY -> if (root) ShizukuAction.OPEN else ShizukuAction.NONE
     }
+
+    /**
+     * 1.6.79 (issue #273, a VITURE neckband on Android 13): Shizuku started as root ([uid] 0) passed the checklist as
+     * Ready, then every window was refused ([PanelCaller]). Below Android 14 ([sdk] 34) the panel service's display call
+     * needs a package of the caller's uid, which root has none of. Android 14 and up take another path; whether root
+     * works there has not been seen either way, so it is not flagged. [uid] is null when Shizuku did not say.
+     */
+    fun shizukuRootBlocks(uid: Int?, sdk: Int): Boolean = uid == PanelCaller.ROOT_UID && sdk < 34
+
+    /** A line of the setup help under the Shizuku row, in the order shown. The words are the home screen's own. */
+    enum class ShizukuHelp {
+        INSTALL,
+        DEVELOPER_OPTIONS,
+        WIRELESS_DEBUGGING,
+        PAIR,
+        START,
+
+        /** Root only: Start under wireless debugging, not the root Start. */
+        START_WIRELESS,
+
+        /** Started with wireless debugging, it stops when the phone restarts. Not numbered. */
+        AFTER_REBOOT,
+    }
+
+    /**
+     * 1.6.79: the help under the Shizuku row. Before this the row said only "its own app shows how", while the home
+     * screen already had the pairing steps; now the tour shows them where they are needed.
+     */
+    fun shizukuHelp(status: ShizukuStatus, root: Boolean = false): List<ShizukuHelp> = when (status) {
+        ShizukuStatus.NOT_INSTALLED -> listOf(ShizukuHelp.INSTALL, ShizukuHelp.DEVELOPER_OPTIONS, ShizukuHelp.WIRELESS_DEBUGGING, ShizukuHelp.PAIR, ShizukuHelp.START)
+        // Not running is also the everyday case after a restart, so the short way back comes last.
+        ShizukuStatus.NOT_RUNNING -> listOf(ShizukuHelp.DEVELOPER_OPTIONS, ShizukuHelp.WIRELESS_DEBUGGING, ShizukuHelp.PAIR, ShizukuHelp.START, ShizukuHelp.AFTER_REBOOT)
+        ShizukuStatus.NO_PERMISSION -> emptyList()
+        ShizukuStatus.READY ->
+            if (root) listOf(ShizukuHelp.DEVELOPER_OPTIONS, ShizukuHelp.WIRELESS_DEBUGGING, ShizukuHelp.PAIR, ShizukuHelp.START_WIRELESS)
+            else listOf(ShizukuHelp.AFTER_REBOOT)
+    }
+
+    /** [text] without the home screen's own "2. " in front, so the tour can number its shorter list from 1. */
+    fun unnumbered(text: String): String = text.replaceFirst(Regex("^\\s*\\d+\\.\\s*"), "")
+
+    /** The Shizuku row is ticked: running, allowed, and not as root where root can open no window ([shizukuRootBlocks]). */
+    fun shizukuReady(status: ShizukuStatus, root: Boolean = false): Boolean = status == ShizukuStatus.READY && !root
 
     /** What is still open at the end. The add-on is optional, so it is never on the list. */
     enum class Remaining { PLUG_IN_GLASSES, SHIZUKU, OPEN_SPACE }
@@ -110,10 +155,11 @@ object Tour {
     /**
      * What is still open. 1.5.0 (Mike, 15 November 2026, on his Flip 7: the last step said everything was ready while
      * the glasses showed nothing of this copy's): glasses that are connected with no Space up on them ([spaceUp]) are
-     * not ready, so the step never says "look up" at an empty view; it offers to open the Space instead.
+     * not ready, so the step never says "look up" at an empty view; it offers to open the Space instead. 1.6.79:
+     * [shizukuRoot] keeps Shizuku on the list ([shizukuReady]).
      */
-    fun remaining(glassesConnected: Boolean, shizuku: ShizukuStatus, spaceUp: Boolean): List<Remaining> = buildList {
-        if (shizuku != ShizukuStatus.READY) add(Remaining.SHIZUKU)
+    fun remaining(glassesConnected: Boolean, shizuku: ShizukuStatus, spaceUp: Boolean, shizukuRoot: Boolean = false): List<Remaining> = buildList {
+        if (!shizukuReady(shizuku, shizukuRoot)) add(Remaining.SHIZUKU)
         if (!glassesConnected) add(Remaining.PLUG_IN_GLASSES) else if (!spaceUp) add(Remaining.OPEN_SPACE)
     }
 

@@ -73,6 +73,16 @@ object DepthPress {
     /** 1.6.33: on glasses whose own button switches 3D (the view follows it since 1.6.29). */
     val GLASSES_BUTTON: String get() = UiText.get("spatial_depth_glasses_button", "Switch between 2D and 3D on the glasses themselves")
 
+    /**
+     * 1.6.73 (a tester, VITURE Pro XR: "The release notes say the 3D toggle should work with VITURE glasses, but it
+     * doesn't for me"): Pocket XR switches VITURE glasses' 3D only through the Pocket XR Glasses Bridge, so on VITURE
+     * glasses without it the button says so.
+     */
+    val GLASSES_BUTTON_BRIDGE: String get() = UiText.get(
+        "spatial_depth_glasses_button_bridge",
+        "Switch 3D on the glasses themselves, or install the Pocket XR Glasses Bridge to switch it here",
+    )
+
     sealed interface Result {
         data object Toggle : Result
         data class AskGlasses(val text: String) : Result
@@ -83,9 +93,9 @@ object DepthPress {
      * disappears. Maybe a popup 'use glass button'"): on glasses only their own button switches ([glassesMenuOnly]), and
      * since 1.6.29 the view follows that button, so the launcher's button says so instead of changing the view.
      */
-    fun decide(current: GlassesView, sbsOffered: Boolean, wide: WideKind, canSwitchGlasses: Boolean, glassesMenuOnly: Boolean = false): Result = when {
+    fun decide(current: GlassesView, sbsOffered: Boolean, wide: WideKind, canSwitchGlasses: Boolean, glassesMenuOnly: Boolean = false, bridgeWouldSwitch: Boolean = false): Result = when {
         canSwitchGlasses -> Result.Toggle
-        glassesMenuOnly -> Result.AskGlasses(GLASSES_BUTTON)
+        glassesMenuOnly -> Result.AskGlasses(if (bridgeWouldSwitch) GLASSES_BUTTON_BRIDGE else GLASSES_BUTTON)
         current == GlassesView.SBS_3D -> Result.Toggle
         !sbsOffered || wide == WideKind.CANVAS -> Result.AskGlasses(GLASSES_MENU)
         else -> Result.Toggle

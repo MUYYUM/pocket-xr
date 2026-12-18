@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="shell_helper_title">Pocket XR 助手</string>
+    <string name="home_shell_helper">Pocket XR 助手</string>
+    <string name="home_shell_helper_running">运行中</string>
+    <string name="home_shell_helper_starting">正在启动…</string>
+    <string name="home_shell_helper_stopped">已配对，未运行</string>
+    <string name="home_shell_helper_not_set_up">未设置</string>
+    <string name="home_shell_helper_shizuku">正在使用 Shizuku</string>
+    <string name="shell_helper_tried">已在 Galaxy Z Flip 7 上测试。如果出现问题，请点按“发送日志”。</string>
+    <string name="shell_helper_stop">停止</string>
+    <string name="shell_helper_forget">取消配对</string>
+    <string name="shell_helper_problem">最近的问题</string>
+    <string name="shell_helper_send_logs">发送日志</string>
+    <string name="shell_helper_shizuku_hint">已经在用 Shizuku？</string>
+    <string name="shell_helper_use_shizuku">改用 Shizuku</string>
+    <string name="shell_helper_using_shizuku">Pocket XR 正在使用 Shizuku，不使用它自己的助手。</string>
+    <string name="shell_helper_use_helper">改用 Pocket XR 的助手</string>
+    <string name="shell_helper_channel">Pocket XR 助手配对</string>
+    <string name="shell_helper_notif_searching_title">正在等待配对码</string>
+    <string name="shell_helper_notif_searching_text">在“无线调试”中点按“使用配对码配对设备”。</string>
+    <string name="shell_helper_notif_found_title">已找到配对码</string>
+    <string name="shell_helper_notif_found_text">点按“输入代码”，然后输入“无线调试”显示的 6 位数代码。</string>
+    <string name="shell_helper_notif_reply">输入代码</string>
+    <string name="shell_helper_notif_code_label">6 位数代码</string>
+    <string name="shell_helper_notif_bad_code">这不是 6 位数代码。请重试。</string>
+    <string name="shell_helper_notif_pairing">正在配对…</string>
+    <string name="shell_helper_notif_paired_title">Pocket XR 已配对</string>
+    <string name="shell_helper_notif_failed_title">配对失败</string>
+</resources>

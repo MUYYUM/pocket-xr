@@ -8,9 +8,11 @@
     <string name="wallpaper_dusk">黄昏</string>
     <string name="wallpaper_aurora">极光</string>
     <string name="wallpaper_studio">工作室</string>
+    <string name="wallpaper_ringed_planet">环状行星</string>
     <string name="wallpaper_picture">你的图片</string>
     <string name="wallpaper_brightness">亮度：%1$d %%</string>
     <string name="wallpaper_picture_width">图片宽度：%1$d°</string>
+    <string name="wallpaper_turn">旋转：%1$d°</string>
     <string name="wallpaper_picture_help">360° 全景图（宽度是高度的两倍）会环绕在你四周。其他图片会成为前方的一块大屏幕，并用它自己的颜色照亮周围。</string>
     <string name="wallpaper_choose">选择图片</string>
     <string name="wallpaper_change">选择其他图片</string>
@@ -18,4 +20,9 @@
     <string name="wallpaper_saved_panorama">全景图已就绪：%1$d × %2$d，环绕四周</string>
     <string name="wallpaper_not_saved">无法打开该图片</string>
     <string name="wallpaper_chosen">%1$s，已选择</string>
+    <!-- Unreleased: the lenses' dimming film darkened behind a wallpaper (XREAL Aura and others with one) -->
+    <string name="wallpaper_darken">调暗镜片</string>
+    <string name="wallpaper_darken_help">在支持的眼镜上，镜片会变暗，让场景遮住房间。关闭时，可以透过场景看到房间。</string>
+    <string name="wallpaper_motion">动态</string>
+    <string name="wallpaper_motion_help">极光、星星、云和尘埃会缓慢移动。关闭时，场景保持静止。</string>
 </resources>

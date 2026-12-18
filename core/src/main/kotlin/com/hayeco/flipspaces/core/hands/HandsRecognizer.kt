@@ -52,7 +52,7 @@ class HandsRecognizer(
         }
     }
 
-    val pinched: Boolean get() = primary.pinched || second?.pinched == true
+    val pinched: Boolean get() = primary.pinched || second?.pinched == true || pokes.values.any { it.pressed }
 
     /** The recognizer following [side] in two hand mode ([primary] with one recognizer). */
     fun recognizer(side: HandSide): HandGestureRecognizer = if (second != null && side == HandSide.LEFT) second else primary
@@ -102,7 +102,7 @@ class HandsRecognizer(
         val main = pickPrimary(hands)
         lastPrimary = main?.steadyPoint
         val second = hands.firstOrNull { it !== main }
-        val update = primary.update(main, nowMs, latencyMs)
+        val update = touchOr(primary, main, nowMs, latencyMs, null)
         val secondPinched = second?.let { secondPinch.update(it.pinchRatio) } ?: false.also { secondPinch.reset() }
 
         val signals = mutableListOf<PointerSignal>()
@@ -146,7 +146,7 @@ class HandsRecognizer(
             val r = if (side == HandSide.RIGHT) primary else left
             val hand = assigned[side]
             hand?.let { lastSeen[side] = it.steadyPoint }
-            val u = r.update(hand, nowMs, latencyMs)
+            val u = touchOr(r, hand, nowMs, latencyMs, side)
             if (hand == null && !u.status.present) lastSeen.remove(side)
             statuses[side] = u.status.copy(side = side)
             u.traces.forEach { traces += PinchTrace.Hand(side, it) }
@@ -164,6 +164,55 @@ class HandsRecognizer(
         val main = statuses[HandSide.RIGHT]?.takeIf { it.present } ?: statuses[HandSide.LEFT]?.takeIf { it.present }
             ?: statuses.values.first()
         return HandUpdate(signals, main, traces, statuses)
+    }
+
+    /**
+     * 12 December 2026: finger touch ([PokeRecognizer]). A hand that points touches by pushing forward instead of
+     * pinching; any other hand pinches as before. Off by default (Hands, "Touch with your finger").
+     */
+    @Volatile var fingerTouch: Boolean = false
+
+    private val pokes = HashMap<HandSide?, PokeRecognizer>()
+
+    /** The finger touch of [side] ([HandSide] null with one recognizer), aiming with [r]'s cursor. */
+    fun poke(side: HandSide?, r: HandGestureRecognizer = recognizer(side ?: HandSide.RIGHT)): PokeRecognizer = pokes.getOrPut(side) {
+        PokeRecognizer(
+            camera = { r.cameraModel },
+            pixelOf = { r.pixelOf(it) },
+            pixelsPerDegree = { r.displayPixelsPerDegree() },
+            dragGain = { r.dragGain },
+        )
+    }
+
+    /**
+     * [hand] through finger touch while it points (or holds a touch), else through [r]'s pinch. The hand-overs: touch
+     * taking over cancels a pinch [r] held and starts [r] afresh; touch handing back lets go of a held touch.
+     */
+    private fun touchOr(r: HandGestureRecognizer, hand: HandFrame?, nowMs: Long, latencyMs: Float?, side: HandSide?): HandUpdate {
+        val p = if (fingerTouch) poke(side, r) else pokes[side]
+        val before = mutableListOf<PointerSignal>()
+        val traces = mutableListOf<PinchTrace>()
+        if (p != null) {
+            val wants = fingerTouch && p.wants(hand, nowMs)
+            if (wants) {
+                if (!p.active) {
+                    if (r.pinched) before += PointerSignal.Cancel
+                    val from = r.cursor
+                    r.reset()
+                    traces += p.begin(from)
+                }
+                val (signals, status, steps) = p.update(hand, nowMs, side)
+                return HandUpdate(before + signals, status, traces + steps)
+            }
+            if (p.active) {
+                val (signals, steps) = p.end(nowMs, if (fingerTouch) "the finger stopped pointing" else "finger touch switched off")
+                before += signals
+                traces += steps
+                r.reset()
+            }
+        }
+        val u = r.update(hand, nowMs, latencyMs)
+        return if (before.isEmpty() && traces.isEmpty()) u else u.copy(signals = before + u.signals, traces = traces + u.traces)
     }
 
     /** The old stretch, for the DeX cursor: both hands pinched pulls apart or together. */
@@ -280,6 +329,7 @@ class HandsRecognizer(
         muted = false
         lastSeen.clear()
         mutedHands.clear()
+        pokes.values.forEach { it.reset() }
     }
 
     /** The hand nearest the last primary hand, so a second hand coming into view never steals the cursor. */

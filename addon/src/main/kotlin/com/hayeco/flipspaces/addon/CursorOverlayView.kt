@@ -20,7 +20,8 @@ import com.hayeco.flipspaces.core.windows.WindowZone
 /**
  * Everything Pocket XR draws over the apps on the glasses: the cursor, a hint for what a
  * pinch would do where the cursor is, the outline of a window being moved or resized, hand
- * status, and the dock. Black is see-through on the glasses, so it only draws light strokes.
+ * status, and the dock. Black is see-through on the glasses, so it draws light strokes (the cursor's dark halo shows
+ * only over a bright page).
  * The window is not touchable; injected touches pass straight through to the apps.
  *
  * 1.1.0: in the add-on. Pocket XR sends what to draw over the link ([LinkService]) as plain values, and hit tests
@@ -48,6 +49,12 @@ class CursorOverlayView(context: Context, private val density: Float) : View(con
     private val accent = Color.rgb(90, 220, 255)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2.5f); color = Color.WHITE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = accent }
+    /**
+     * Unreleased (Crr66, Galaxy S20: "The cursor is a white circle. Youtube has white background, so you can't see it"):
+     * a dark band under the white ring, wider on both sides. Black is see-through on the glasses, so it only shows over
+     * a bright page, as a dark edge round the ring, as the Space's own cursor has had since 5 Dec 2026.
+     */
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(6f); color = Color.argb(200, 0, 0, 0) }
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(3f)
@@ -139,6 +146,7 @@ class CursorOverlayView(context: Context, private val density: Float) : View(con
             fill.alpha = (80 + 175 * progress).toInt()
             canvas.drawCircle(c.x, c.y, r * (0.35f + 0.65f * progress), fill)
         }
+        canvas.drawCircle(c.x, c.y, r, halo)
         ring.color = if (hand?.present == false) Color.GRAY else Color.WHITE
         canvas.drawCircle(c.x, c.y, r, ring)
         hint()?.let { drawChip(canvas, it, c.x + r + dp(6f), c.y + r + dp(14f)) }

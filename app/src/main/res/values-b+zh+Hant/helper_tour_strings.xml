@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="tour_helper">Pocket XR 小幫手</string>
+    <string name="tour_helper_what">Pocket XR 會啟動自己的小幫手，讓每個應用程式都有自己的浮動視窗。在這裡設定一次即可。不需要安裝其他任何東西。</string>
+    <string name="tour_helper_not_paired">尚未設定</string>
+    <string name="tour_helper_stopped">已配對，未執行</string>
+    <string name="tour_helper_starting">正在啟動…</string>
+    <string name="tour_helper_running">執行中</string>
+    <string name="tour_helper_use_shizuku">已經在使用 Shizuku？</string>
+    <string name="tour_helper_use_own">改用 Pocket XR 自己的小幫手</string>
+    <string name="tour_helper_done_remaining">設定 Pocket XR 小幫手，以使用浮動視窗。</string>
+</resources>

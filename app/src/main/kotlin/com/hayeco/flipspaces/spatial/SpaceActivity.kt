@@ -104,6 +104,8 @@ class SpaceActivity : Activity() {
             // 0.5.24: the warp is told first, with the reason (unplugged or the DisplayPort dropped),
             // so its restore is not the background one that onStop would give.
             if (displayId == openedOn) GlassesWarp.displayRemoved(this@SpaceActivity, displayId)
+            // 1.6.64: a 3D ask is watched until the glasses keep a 3D display (Josh's S23+ never showed one).
+            if (displayId == openedOn && openedOffPhone) GlassesDisplayControl.displayGone()
             if (SpaceUnplug.closeOnRemoved(openedOn, displayId)) closeForUnplug("display $displayId removed")
         }
 
@@ -220,7 +222,7 @@ class SpaceActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { backInSpace("callback") }
         }
-        closeIfMovedToPhone()
+        if (!closeIfMovedToPhone()) onGlassesDisplay(com.hayeco.flipspaces.GlassesAutoOpen.glassesDisplayId(), "started again there")
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -405,6 +407,15 @@ class SpaceActivity : Activity() {
      */
     private fun checkSurface(why: String) {
         if (isFinishing || isDestroyed || presentation != null) return
+        // Bridge test 6 (Crr66's VITURE Luma XR, 2 Dec 2026: "In 3D netflix still starts a black screen with white circle
+        // cursor"): the 2D switch gave the glasses a new display while Netflix opened, and the Space, still starting
+        // there, opened a Presentation, which covers its whole display and so Netflix too. Not while the protected app
+        // Pocket XR opened is in front; once it closes the Space looks again ([protectedCheck]).
+        if (protectedOver != null) {
+            if (!presentationHeldForProtected) Log.i(MODE_TAG, "no Presentation on display $openedOn ($why): $protectedOver, which Pocket XR opened, is in front and a Presentation would cover it; looked at again once it closes")
+            presentationHeldForProtected = true
+            return
+        }
         val freeform = DesktopWindow.isFreeform(this)
         val flags = display?.flags ?: 0
         val takes = DisplayFlags.takesPresentation(flags)
@@ -443,6 +454,9 @@ class SpaceActivity : Activity() {
             }
         }
     }
+
+    /** Bridge test 6: a Presentation was held back while a protected app was in front ([checkSurface]). */
+    private var presentationHeldForProtected = false
 
     private fun enterPresentation(why: String, freeform: Boolean) {
         // 0.5.19: the display looked up again now (DeX's display change may have
@@ -562,12 +576,18 @@ class SpaceActivity : Activity() {
      */
     private var protectedOver: String? = null
     private var protectedSeen = false
+
+    /** Unreleased: the protected app's own task was seen shown on the glasses, and how many checks in a row found it hidden since. */
+    private var protectedShown = false
+    private var protectedHiddenChecks = 0
     private var protectedMisses = 0
     private var protectedStartMs = 0L
 
     fun protectedFullScreen(packageName: String, label: String) {
         protectedOver = packageName
         protectedSeen = false
+        protectedShown = false
+        protectedHiddenChecks = 0
         protectedMisses = 0
         // 1.6.22: the mouse is let go of, so DeX's own arrow moves and clicks in the app (no add-on needed).
         SpaceSession.protectedOver = packageName
@@ -592,7 +612,20 @@ class SpaceActivity : Activity() {
     fun closeProtectedApp(how: String) {
         main.post {
             val pkg = protectedOver ?: return@post
-            Log.i(MODE_TAG, "$how over $pkg: its tasks on display $openedOn are closed, so the Space comes back")
+            // Bridge test 11 (Crr66: Home closed YouTube, and opening it again started the film over): an app that came
+            // out of a window with its Full screen button goes back into a window. It is not closed: the Space comes back
+            // in front of it, and the window's start moves its task, still running, into the window ([SpaceRenderer]).
+            SpaceSession.fullScreenFromWindow.remove(pkg)?.let { app ->
+                Log.i(MODE_TAG, "$how over $pkg: it came out of a window with its Full screen button, so it goes back into a window, still running, and the Space comes back")
+                SpaceSession.windowAfterHome = SpaceSession.WindowAfterHome(app, SystemClock.elapsedRealtime())
+                homeForced = pkg
+                main.removeCallbacks(protectedCheck)
+                protectedCheck.run()
+                return@post
+            }
+            Log.i(MODE_TAG, "$how over $pkg: its tasks on display $openedOn are closed, so the Space comes back, with its launcher open")
+            // Bridge test 5: Home means the launcher, so the Space opens it once it is back ([SpaceSession.launcherAfterHomeMs]).
+            SpaceSession.launcherAfterHomeMs = SystemClock.elapsedRealtime()
             PanelHost.closeApp(openedOn, pkg, how) { closed ->
                 // 1.6.45: and the tasks it was seen in, which Android may have renamed (its sign-in picker in Netflix's).
                 val known = SpaceSession.protectedTasks[pkg].orEmpty()
@@ -624,6 +657,7 @@ class SpaceActivity : Activity() {
         SpaceSession.flatFor = SpaceSession.FlatFor(app, why, SystemClock.elapsedRealtime())
         Log.i(MODE_TAG, "${app.label} protects its video and the glasses show 3D side by side, which would put a different half of it in each eye: the glasses are asked for 2D first, and it opens once they show it ($why)")
         GlassesDisplayControl.userWantsStereo("${app.label} opens in 2D")
+        GlassesBridgeStereo.userAsked()
         askForStereoMode()
         // If the glasses never switch, it opens anyway after the wait, on whichever Space is up then.
         main.postDelayed({ alive()?.recheckFlat() }, com.hayeco.flipspaces.core.spatial.ProtectedFlat.WAIT_MS + 200)
@@ -639,6 +673,7 @@ class SpaceActivity : Activity() {
             SpaceSession.flatFor = null
             Log.i(MODE_TAG, "${p.app.label} is no longer over the Space: the 2D held for it is let go")
             GlassesDisplayControl.userWantsStereo("${p.app.label} is gone: back to the view")
+            GlassesBridgeStereo.userAsked()
             return null
         }
         return p
@@ -650,6 +685,7 @@ class SpaceActivity : Activity() {
         SpaceSession.flatFor = null
         Log.i(MODE_TAG, "$why: the 2D held for ${p.app.label} is let go, and the view's ${SpaceStore(this).view.label} is asked for again")
         GlassesDisplayControl.userWantsStereo("$why: back to the view")
+        GlassesBridgeStereo.userAsked()
         askForStereoMode()
     }
 
@@ -671,8 +707,20 @@ class SpaceActivity : Activity() {
                             Log.i(MODE_TAG, "$pkg seen in task ${seen.joinToString()} on display $openedOn: remembered as its own")
                         }
                     }
+                    val known = SpaceSession.protectedTasks[pkg].orEmpty()
                     val open = if (homeForced == pkg) false.also { homeForced = null }
-                    else tasks?.let { com.hayeco.flipspaces.core.spatial.ProtectedTasks.open(it, pkg, SpaceSession.protectedTasks[pkg].orEmpty()) }
+                    else tasks?.let { com.hayeco.flipspaces.core.spatial.ProtectedTasks.open(it, pkg, known) }
+                    // Unreleased (S23 Ultra tester: Back never brought the Space back): shown once, then hidden while its
+                    // task is still there, as Android 12 and later leave an app that Back took past its first screen.
+                    if (open == true && tasks != null && com.hayeco.flipspaces.core.spatial.ProtectedTasks.shown(tasks, pkg, known)) protectedShown = true
+                    val hidden = open == true && protectedShown && tasks != null && com.hayeco.flipspaces.core.spatial.ProtectedTasks.behind(tasks, pkg, known)
+                    protectedHiddenChecks = if (hidden) protectedHiddenChecks + 1 else 0
+                    if (protectedHiddenChecks >= PROTECTED_HIDDEN_CHECKS) {
+                        protectedHiddenChecks = 0
+                        Log.i(MODE_TAG, "$pkg's task is still on display $openedOn but hidden (a Back past its first screen sends it to the back): the Space comes back in front")
+                        protectedLeft(pkg, behind = true)
+                        return@post
+                    }
                     val since = android.os.SystemClock.uptimeMillis() - protectedStartMs
                     if (!protectedSeen && open != false) Log.i(MODE_TAG, "$pkg on display $openedOn $since ms after its start: " + if (open == true) "its task is there" else "the panel service could not tell")
                     // 1.6.27: once seen, its DeX window made full screen, so DeX draws no title bar on it
@@ -681,27 +729,55 @@ class SpaceActivity : Activity() {
                     if (open == false) protectedMisses++
                     // 1.6.33: never seen, it is taken as gone after the same 6 s the three 2 s checks gave.
                     if (open == false && (protectedSeen || since >= PROTECTED_GIVE_UP_MS)) {
-                        protectedOver = null
-                        SpaceSession.protectedOver = null
-                        SpaceSession.closeProtected = null
-                        com.hayeco.flipspaces.pointer.PointerSetupNeed.protectedDone("$pkg closed")
-                        flatDone(pkg, "$pkg closed")
-                        com.hayeco.flipspaces.pointer.MouseRoute.capture(view)
-                        Log.i(MODE_TAG, "$pkg has no task left on display $openedOn: the Space is held in front again")
-                        PanelHost.holdSpace(openedOn, true, "$pkg closed") { reply ->
-                            main.post { if (!isFinishing) Log.i(MODE_TAG, "the Space back in front after $pkg: $reply") }
-                        }
-                        // 1.6.29 (Crr66: swiping Netflix away brought the white bar back over the Space): it left its
-                        // Presentation for the app's window ([leavePresentation]); with the app gone it may go back.
-                        if (presentation == null && presentationTried.remove(openedOn)) {
-                            surfaceLogged = false
-                            checkSurface("$pkg closed: the Space may take its Presentation again, with no DeX title bar over it")
-                        }
+                        protectedLeft(pkg, behind = false)
                     } else {
-                        main.postDelayed(this, if (protectedSeen || since >= PROTECTED_GIVE_UP_MS) DEX_WINDOW_CHECK_MS else PROTECTED_FAST_CHECK_MS)
+                        // A hidden task is looked at again soon, so a Back brings the Space back within a fraction of a second.
+                        val fast = (!protectedSeen && since < PROTECTED_GIVE_UP_MS) || protectedHiddenChecks > 0
+                        main.postDelayed(this, if (fast) PROTECTED_FAST_CHECK_MS else DEX_WINDOW_CHECK_MS)
                     }
                 }
             }
+        }
+    }
+    /**
+     * The protected app [pkg] is no longer over the Space: closed (no task left on the glasses), or [behind] it (its task
+     * is still there but hidden, where a Back past its first screen sends it on Android 12 and later). The Space is held in
+     * front again, takes the mouse back and draws again. An app that came out of a window with its Full screen button goes
+     * back into one, still running, as after Home; once closed, it is not put back. UI thread.
+     */
+    private fun protectedLeft(pkg: String, behind: Boolean) {
+        val what = if (behind) "$pkg went behind the Space" else "$pkg closed"
+        // Bridge test 11: closed some other way (its own Back, Recent apps), it is not put back in a window.
+        SpaceSession.fullScreenFromWindow.remove(pkg)?.let { app ->
+            if (behind) {
+                Log.i(MODE_TAG, "$what: it came out of a window with its Full screen button, so it goes back into a window, still running")
+                SpaceSession.windowAfterHome = SpaceSession.WindowAfterHome(app, SystemClock.elapsedRealtime())
+            }
+        }
+        protectedOver = null
+        protectedShown = false
+        protectedHiddenChecks = 0
+        SpaceSession.protectedOver = null
+        SpaceSession.closeProtected = null
+        com.hayeco.flipspaces.pointer.PointerSetupNeed.protectedDone(what)
+        flatDone(pkg, what)
+        com.hayeco.flipspaces.pointer.MouseRoute.capture(view)
+        // Unreleased (S23 Ultra tester: Home over a full screen app froze the Space, with no head tracking): the Space stopped
+        // drawing for the app ([handPointerToDexWindow]) and waited for the app's task to leave the glasses. An app that
+        // goes back into a window only moves once the Space draws a frame to open that window, so it never left, and the
+        // Space never drew again. It draws again now, whatever is left of the app.
+        dexPointerBack(what)
+        Log.i(MODE_TAG, if (behind) "$what: the Space is held in front again, and $pkg is left open behind it" else "$pkg has no task left on display $openedOn: the Space is held in front again")
+        PanelHost.holdSpace(openedOn, true, what) { reply ->
+            main.post { if (!isFinishing) Log.i(MODE_TAG, "the Space back in front after $pkg: $reply") }
+        }
+        // 1.6.29 (Crr66: swiping Netflix away brought the white bar back over the Space): it left its
+        // Presentation for the app's window ([leavePresentation]); with the app gone it may go back.
+        val held = presentationHeldForProtected
+        presentationHeldForProtected = false
+        if (presentation == null && (presentationTried.remove(openedOn) || held)) {
+            surfaceLogged = false
+            checkSurface("$what: the Space may take its Presentation again, with no DeX title bar over it")
         }
     }
     private fun dexPointerBack(why: String) {
@@ -746,7 +822,9 @@ class SpaceActivity : Activity() {
     /** PC VR first, where the stream can be built in, named with how the PC is ([com.hayeco.flipspaces.pcvr.PcVrTileStatus]). */
     private fun sendApps() {
         // PC screens open from the launcher's PC screen button, beside PC VR (LauncherButton.PC_SCREEN), not from tiles.
-        val found = foundApps
+        // This phone's own screen is a tile, first among the apps: a window like theirs, of Pocket XR's own
+        // ([com.hayeco.flipspaces.phonescreen.PhoneScreenWindow]).
+        val found = listOf(com.hayeco.flipspaces.phonescreen.PhoneScreenWindow.tile(this)) + foundApps
         SpaceSession.send(SpaceCommand.LauncherApps(found))
     }
 
@@ -759,6 +837,7 @@ class SpaceActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        onGlassesDisplay(com.hayeco.flipspaces.GlassesAutoOpen.glassesDisplayId(), "resumed")
         fillDisplay()
         if (com.hayeco.flipspaces.pcvr.AlvrBridge.available) pcVrStatus.start()
     }
@@ -770,6 +849,7 @@ class SpaceActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (closeIfMovedToPhone()) return
+        onGlassesDisplay(com.hayeco.flipspaces.GlassesAutoOpen.glassesDisplayId(), "its configuration changed")
         reportDisplaySize()
         // 0.5.1: turned freeform after the first onResume (the desktop shell's transition): ask
         // for full screen again, so the log says what the system answers.
@@ -834,6 +914,29 @@ class SpaceActivity : Activity() {
     }
 
     /**
+     * Unreleased (Mike's Flip 7 and Aura, 13 Dec 2026): a Space that shows on the glasses' display [glassesId] but was
+     * opened on another one (started on the phone, then brought to the front on the glasses, or moved there after a
+     * replug) takes their display as where it was opened ([SpaceUnplug.adoptGlasses]). Before, it kept the phone, so it
+     * drew one 2D picture, never asked the glasses for 3D, and stayed open on the phone's terms. Now it does what a Space
+     * opened there does: asks for its view (3D side by side when chosen), its frame rate and its task hold. Main thread.
+     */
+    internal fun onGlassesDisplay(glassesId: Int?, why: String) {
+        if (isFinishing || isDestroyed) return
+        val now = display?.displayId
+        if (!SpaceUnplug.adoptGlasses(openedOn, now, glassesId) || now == null) return
+        Log.i(
+            MODE_TAG,
+            "the Space is up on the glasses' display $now but was opened on display $openedOn ($why): " +
+                "taken as opened on display $now, so it asks the glasses for its view and closes when they go",
+        )
+        openedOn = now
+        reportDisplaySize()
+        if (::view.isInitialized) view.holder.surface?.takeIf { it.isValid }?.let { voteFrameRate(it, "the Space taken as on the glasses") }
+        askForStereoMode()
+        if (PanelHost.ready) holdOnGlasses()
+    }
+
+    /**
      * Closes the Space because its glasses display is gone; the panel displays are released in
      * onDestroy. 0.4.4: hidden first and with no close animation, so nothing shows on the phone
      * should Android move it there before it is gone.
@@ -841,6 +944,8 @@ class SpaceActivity : Activity() {
     fun closeForUnplug(why: String) {
         if (isFinishing || !openedOffPhone) return
         Log.i(MODE_TAG, "glasses unplugged ($why): closing the Space")
+        // 1.6.77: a display that comes straight back (the glasses' own 2D / 3D switch) opens the Space again.
+        com.hayeco.flipspaces.GlassesAutoOpen.spaceClosedForUnplug()
         view.visibility = View.INVISIBLE
         presentation?.let { runCatching { it.dismiss() } }
         presentation = null
@@ -893,6 +998,12 @@ class SpaceActivity : Activity() {
             SpaceSession.send(SpaceCommand.SettingsChanged)
         }
         HeadTracker.acquire(this)
+        // Unreleased (S23 Ultra tester: Back in a full screen app did not bring the Space back): started again while an
+        // app was noted over it, so something no longer covers it; the app's tasks are looked at now, not in 2 s.
+        if (protectedOver != null && protectedSeen) {
+            main.removeCallbacks(protectedCheck)
+            main.post(protectedCheck)
+        }
         // 0.5.21: the glasses' own warp, if Mike turned its switch on (off by default).
         GlassesWarp.spaceStarted(this, openedOn)
         // 0.5.26: while the glasses warp, what is composed over the record is read every second.
@@ -948,6 +1059,8 @@ class SpaceActivity : Activity() {
             val how = coverPending ?: return@post
             coverPending = null
             if (isFinishing || isDestroyed || coverRestart) return@post
+            // Bridge test 5: as in [covered], not over the protected app Pocket XR opened.
+            if (protectedOver != null) return@post
             val there = getSystemService(DisplayManager::class.java)?.getDisplay(openedOn) != null
             when (val s = coverWatch.lostTop(coverPendingMs, there, isFinishing)) {
                 is com.hayeco.flipspaces.core.spatial.SpaceCoverWatch.Step.HoldAgain -> {
@@ -975,6 +1088,14 @@ class SpaceActivity : Activity() {
     private fun covered(how: String) {
         // One hold at a time.
         if (!openedOffPhone || isFinishing || coverRestart) return
+        // Bridge test 5 (Crr66's VITURE Luma XR, 2 Dec 2026: Netflix in 3D showed for half a second, then black): the
+        // switch to 2D gave the glasses a new display, Netflix opened 0.3 s after the Space started on it, and this watch
+        // took Netflix for DeX's launcher and held the Space over it; Netflix closed and the Space was left empty. A stop
+        // by the protected app Pocket XR itself opened over the Space is expected, so the Space stays behind it.
+        protectedOver?.let { pkg ->
+            Log.i(MODE_TAG, "the Space $how on display $openedOn: $pkg, which Pocket XR opened over it, is in front, so the Space stays behind it")
+            return
+        }
         // 0.5.19 (stopped 0.6 s after the start, the service ready 1.3 s later,
         // and the watch had returned at once): remembered, and held the moment the service is ready if
         // that is still within the watch's 3 s.
@@ -1013,7 +1134,8 @@ class SpaceActivity : Activity() {
         // Nothing of the Space covers the glasses while it is not in front.
         presentation?.let { runCatching { it.hide() } }
         runCatching { getSystemService(PowerManager::class.java)?.removeThermalStatusListener(thermal) }
-        dexPointerBack("the Space stopped")
+        // Bridge test 6: stopped because the protected app Pocket XR opened came over it; that app keeps the pointer.
+        if (protectedOver == null) dexPointerBack("the Space stopped")
         SpaceSession.active = false
         SpaceSession.aim = null
         // 0.5.21: Pocket XR in the background: scene mode 0 back to the glasses if it was changed.
@@ -1421,6 +1543,8 @@ class SpaceActivity : Activity() {
             )
             // 0.5.32: a 72 Hz try waits for a 3840x1080 at 72 mode among these.
             modes.forEach { GlassesDisplayControl.displayMode(it.physicalWidth, it.physicalHeight, it.refreshRate) }
+            // 1.6.64: before the view's plan below, so a 3D ask given up here leaves the view at 2D for this display.
+            GlassesDisplayControl.displayShown(com.hayeco.flipspaces.core.spatial.StereoLayout.isSbsMode(d.mode.physicalWidth, d.mode.physicalHeight))
         }
         val store = SpaceStore(this)
         // 1.6.15: AI 3D is on by default and its two shifted passes need the glasses' stereo view. The Space asks for 3D
@@ -1438,7 +1562,8 @@ class SpaceActivity : Activity() {
         // 1.6.42: a protected app waiting for 2D, or open in it, holds the glasses in 2D; the remembered view is untouched.
         val flat = heldFlatFor()
         // 1.6.29: the glasses' own 3D button (glasses Pocket XR cannot switch): the view follows it, remembered.
-        if (flat == null) com.hayeco.flipspaces.core.spatial.ViewModeChoice.followGlasses(store.view, triples, wideKind(store), !store.model.isXreal)?.let { next ->
+        // 1.6.42: on VITURE glasses through the bridge, not while a switch Pocket XR just asked for is still under way.
+        if (flat == null) com.hayeco.flipspaces.core.spatial.ViewModeChoice.followGlasses(store.view, triples, wideKind(store), !store.model.isXreal && !(bridgeStereo(store) && GlassesBridgeStereo.askedRecently()))?.let { next ->
             store.view = next
             Log.i(MODE_TAG, "view switched to ${next.label} (the glasses' own 3D switch: modes ${triples.joinToString { "${it.first}x${it.second}" }}); remembered for the next plug-in")
         }
@@ -1458,7 +1583,7 @@ class SpaceActivity : Activity() {
         // 1.2.8 (Discussion #24): what these glasses' wide mode is, and whether only their own menu switches them to 3D.
         val plan = com.hayeco.flipspaces.core.spatial.ViewModeChoice.plan(
             com.hayeco.flipspaces.core.spatial.ProtectedFlat.view(store.view, flat != null), triples, fastestAllowed = store.fastestRefresh && !thermalHot,
-            wide = wideKind(store), glassesMenuOnly = !store.model.isXreal,
+            wide = wideKind(store), glassesMenuOnly = glassesMenuOnly(store),
         )
         renderer.setViewPlan(plan)
         // 1.6.42: the waiting protected app opens once the glasses show 2D (or the wait is over).
@@ -1473,7 +1598,16 @@ class SpaceActivity : Activity() {
         // 0.5.65 (Mike's go): the view needs the glasses' own 2D / 3D state changed: ask them over the
         // control link (the command seen in our own captures of the glasses' USB traffic); Android then offers the
         // wanted mode and this picks it.
-        if (plan.needsGlasses != null && store.autoGlassesView) {
+        // Bridge test 3 (Crr66, 1 Dec 2026: 3D turned on but not off): VITURE glasses through the Pocket XR Glasses Bridge
+        // are asked from what they offer ([ViewModeChoice.bridgeAsk]), not from [plan]'s text, which reads a 2D view on
+        // their 3D mode as one wide canvas and asks nothing.
+        if (bridgeStereo(store)) {
+            val ask = com.hayeco.flipspaces.core.spatial.ViewModeChoice.bridgeAsk(plan.wanted, triples)
+            if (ask != null && store.autoGlassesView) {
+                GlassesBridgeStereo.request(this, ask, "the Space's view is ${plan.wanted.label}, the glasses show ${if (ask) "2D" else "3D"}") { why -> renderer.say(why, DEPTH_NOTICE_MS) }
+            }
+        } else if (plan.needsGlasses != null && store.autoGlassesView) {
+            // XREAL's over their control link.
             GlassesDisplayControl.requestStereo(this, plan.wanted == com.hayeco.flipspaces.core.spatial.GlassesView.SBS_3D)
         }
         val refreshLine = com.hayeco.flipspaces.core.spatial.RefreshChoice.line(triples, currentIndex, plan.modeIndex?.takeIf { modes[it].modeId != d.mode.modeId })
@@ -1500,6 +1634,12 @@ class SpaceActivity : Activity() {
     private fun wideKind(store: SpaceStore): com.hayeco.flipspaces.core.spatial.WideKind =
         com.hayeco.flipspaces.core.spatial.WideCanvas.kind(store.model, store.glasses?.productId)
 
+    /** 1.6.42: VITURE glasses with the Pocket XR Glasses Bridge installed: Pocket XR switches their 2D / 3D through it. */
+    private fun bridgeStereo(store: SpaceStore): Boolean = GlassesBridgeStereo.available(this, store.model)
+
+    /** Only the glasses' own button switches their 3D: every glasses but XREAL's, and VITURE's with the bridge. */
+    private fun glassesMenuOnly(store: SpaceStore): Boolean = !store.model.isXreal && !bridgeStereo(store)
+
     /** 0.5.14: the 3D / 2D switch (the launcher tile or the phone's setting): saved, then asked for. UI thread. */
     fun switchView(why: String) {
         val store = SpaceStore(this)
@@ -1507,8 +1647,11 @@ class SpaceActivity : Activity() {
         // glasses Pocket XR cannot switch say what to do on the glasses instead.
         val modes = display?.supportedModes.orEmpty().map { Triple(it.physicalWidth, it.physicalHeight, it.refreshRate) }
         val press = com.hayeco.flipspaces.core.spatial.DepthPress.decide(
-            store.view, com.hayeco.flipspaces.core.spatial.StereoLayout.pickSbsMode(modes) != null, wideKind(store), GlassesDisplayControl.linkOpen,
-            glassesMenuOnly = !store.model.isXreal,
+            store.view, com.hayeco.flipspaces.core.spatial.StereoLayout.pickSbsMode(modes) != null, wideKind(store),
+            GlassesDisplayControl.linkOpen || bridgeStereo(store),
+            glassesMenuOnly = glassesMenuOnly(store),
+            // 1.6.73: VITURE glasses are switched from here only through the Pocket XR Glasses Bridge, so the notice says so.
+            bridgeWouldSwitch = store.model == com.hayeco.flipspaces.core.spatial.GlassesModel.VITURE,
         )
         if (press is com.hayeco.flipspaces.core.spatial.DepthPress.Result.AskGlasses) {
             renderer.say(press.text, DEPTH_NOTICE_MS)
@@ -1530,6 +1673,7 @@ class SpaceActivity : Activity() {
         // was logged, then "3D was asked for on this plug-in: the glasses' mode is left as the user set it", and nothing was
         // sent): the press is the user's own ask, so the once-a-plug-in guard, meant for the automatic ask, must not hold it.
         if (next == com.hayeco.flipspaces.core.spatial.GlassesView.SBS_3D) GlassesDisplayControl.userWantsStereo()
+        GlassesBridgeStereo.userAsked()
         askForStereoMode()
     }
 
@@ -1544,6 +1688,7 @@ class SpaceActivity : Activity() {
             Log.i(MODE_TAG, "view switched to 3D side by side ($why); remembered for the next plug-in")
         }
         GlassesDisplayControl.userWantsStereo()
+        GlassesBridgeStereo.userAsked()
         askForStereoMode()
     }
 
@@ -1683,6 +1828,7 @@ class SpaceActivity : Activity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val keyboard = event.device?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true
+        if (keyboard && shortcutKey(event)) return true
         val state = SpaceSession.state.value
         val forward = keyboard && !state.launcherOpen && state.focusedPanelId != null && event.keyCode !in KEPT_KEYS &&
             (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)
@@ -1698,6 +1844,32 @@ class SpaceActivity : Activity() {
             PhoneKeyRoute.CONSUME -> true
             PhoneKeyRoute.PASS -> super.dispatchKeyEvent(event)
         }
+    }
+
+    /** The key held down for a shortcut: its release is the Space's too, whatever modifiers are still held then. */
+    private var shortcutDown = KeyEvent.KEYCODE_UNKNOWN
+
+    /**
+     * Unreleased (a tester with a Dell keyboard: desktop-like shortcuts): Ctrl+Alt and a letter runs the Space's own action
+     * ([com.hayeco.flipspaces.core.spatial.KeyShortcut]) instead of going to a window's app; true when the key was one.
+     * Only while the Space's window has the keys: after a click in a window its app has them, and Android sends them there.
+     */
+    private fun shortcutKey(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == shortcutDown) {
+            shortcutDown = KeyEvent.KEYCODE_UNKNOWN
+            return true
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val shortcut = com.hayeco.flipspaces.core.spatial.KeyShortcut.match(event.keyCode, event.metaState) ?: return false
+        shortcutDown = event.keyCode
+        if (event.repeatCount > 0) return true
+        Log.i(MODE_TAG, "keyboard shortcut ${shortcut.keys}: ${shortcut.label}")
+        if (shortcut == com.hayeco.flipspaces.core.spatial.KeyShortcut.ADJUST_ALL) {
+            SpaceSession.submit(com.hayeco.flipspaces.core.pointer.PointerSignal.ToggleAllWindows)
+        } else {
+            SpaceSession.send(SpaceCommand.Shortcut(shortcut))
+        }
+        return true
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -1844,6 +2016,9 @@ class SpaceActivity : Activity() {
 
         /** 1.6.33: how often a protected app's task is looked for until it is seen and made full screen. */
         private const val PROTECTED_FAST_CHECK_MS = 200L
+
+        /** Unreleased: checks in a row that find the protected app's task hidden before it is taken as behind the Space. */
+        private const val PROTECTED_HIDDEN_CHECKS = 2
 
         /** 1.6.33: a protected app never seen this long after its start is taken as gone (three 2 s checks before). */
         private const val PROTECTED_GIVE_UP_MS = 6_000L

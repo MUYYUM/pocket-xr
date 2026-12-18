@@ -7,13 +7,20 @@ package com.hayeco.flipspaces.core
  * process), so with the pointer service off nothing ran the plug-in check and Android's own
  * home took the glasses.
  *
- * Its type is connectedDevice: it is there for a connected device, the glasses, and Android 15
- * still lets it start from BOOT_COMPLETED (it refuses camera, dataSync and media types there).
+ * Its type is connectedDevice: it is there for a connected device, the glasses.
  * Android 14 asks for FOREGROUND_SERVICE_CONNECTED_DEVICE plus one of its listed permissions;
  * CHANGE_NETWORK_STATE is the one Pocket XR has a use for (the glasses' USB network).
+ *
+ * 1.6.80: it no longer starts at boot. Google Play flagged 1.5.2, 1.6.0, 1.6.70 and 1.6.78 for a BOOT_COMPLETED
+ * receiver starting a restricted foreground service type (camera, at HandTrackingService.onStartCommand), which
+ * Android 15 refuses. Three earlier releases cut one link each and the flag came back. A call graph of the 1.6.79 APK
+ * showed why: from the boot receiver this service's plug-in watcher reaches 20+ screens (the Space, the trackpad, the
+ * Hands screen and more), and several start hands. Those starts only happen with a screen showing, but the link can't
+ * be cut screen by screen. So the ready service now starts after an update, with the app and from a phone screen,
+ * and after a restart once Pocket XR is opened (Android's own USB prompt for the glasses opens it too). Unreleased
+ * (Crr66): after an update only if it was running when the update came ([AfterUpdate]).
  */
 object GlassesReady {
-    const val ACTION_BOOT_COMPLETED = "android.intent.action.BOOT_COMPLETED"
     const val ACTION_MY_PACKAGE_REPLACED = "android.intent.action.MY_PACKAGE_REPLACED"
 
     val NOTIFICATION_TEXT: String get() = UiText.get("core_glasses_ready_notification", "Pocket XR is ready for your glasses")
@@ -23,20 +30,19 @@ object GlassesReady {
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
         "android.permission.CHANGE_NETWORK_STATE",
-        "android.permission.RECEIVE_BOOT_COMPLETED",
     )
 
-    /** Broadcasts that start it. Both are allowed to start a foreground service from the background. */
-    fun startsOn(action: String?): Boolean = action == ACTION_BOOT_COMPLETED || action == ACTION_MY_PACKAGE_REPLACED
+    /** The broadcast that starts it, allowed to start a foreground service from the background. Not boot (1.6.80). */
+    fun startsOn(action: String?): Boolean = action == ACTION_MY_PACKAGE_REPLACED
 
     /** Where a start came from, for the FlipSpaces/Mode line. */
-    enum class From { BOOT, UPDATE, APP_START, PHONE_SCREEN }
+    enum class From { UPDATE, APP_START, PHONE_SCREEN }
 
     /**
      * From the app's start a foreground service may be refused (Android 12 and later refuse one
      * from the background, and a process Shizuku started is in the background); a phone screen
-     * in front, boot and an update are always allowed. A refusal is logged, not retried: the
-     * next phone screen or boot starts it.
+     * in front and an update are always allowed. A refusal is logged, not retried: the next
+     * phone screen starts it.
      */
     fun mayBeRefused(from: From): Boolean = from == From.APP_START
 

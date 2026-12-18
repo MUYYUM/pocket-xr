@@ -34,6 +34,13 @@ object PanelCurve {
      */
     const val MAX = 2.5f
 
+    /**
+     * Unreleased (Crr66, test 12: "the best curvature might be when the screen has always the same virtual distance to
+     * me"): the curve whose axis passes through the head, every column of the window as far from the eyes (40 %). The
+     * radius is the window's distance over the curve, so it holds at any distance and width.
+     */
+    const val EVEN = 1f
+
     /** 0.5.36: the furthest an edge bends round its axis (a wide window is held to it), so no edge turns past side on. */
     private const val MAX_HALF_ARC_DEG = 85f
 
@@ -185,34 +192,12 @@ object PanelCurve {
     /** The [fromRight]th button from the right end (1 Close, 2 Reset). */
     fun barButton(p: SpacePanel, fromRight: Int): Rect = control(p, if (fromRight == 1) WindowControls.Control.CLOSE else WindowControls.Control.RESET)
 
-    /** The resize handle's catch area, centred on the bottom right corner (its hit zone; see [cornerBracket] for what is drawn). */
+    /** The resize handle's catch area, centred on the bottom right corner (its hit zone; see [CornerArc] for what is drawn). */
     fun corner(p: SpacePanel): Rect {
         val s = PanelLimits.CORNER_FRACTION * minOf(arcWidthM(p), p.heightM)
         val du = s / (2f * arcWidthM(p))
         val dv = s / (2f * p.heightM)
         return rect(p, 1f - du, 1f - dv, 1f + du, 1f + dv)
-    }
-
-    /**
-     * 0.5.20: the resize handle as drawn: an L of two short bars just outside the bottom right
-     * corner (apart from the window, like its other controls), each [WindowControls] control's height
-     * long and a fifth of it thick, a quarter of it off the edge.
-     */
-    fun cornerBracket(p: SpacePanel): List<Rect> {
-        val l = WindowControls.layout(p)
-        val w = arcWidthM(p).coerceAtLeast(1e-4f)
-        val h = p.heightM.coerceAtLeast(1e-4f)
-        val len = l.heightM
-        val thick = l.heightM * 0.2f
-        val off = l.heightM * 0.25f
-        val u0 = 1f + off / w
-        val v0 = 1f + off / h
-        return listOf(
-            // Along the bottom, ending at the corner's outside.
-            rect(p, u0 + thick / w - len / w, v0, u0 + thick / w, v0 + thick / h),
-            // Up the right side.
-            rect(p, u0, v0 + thick / h - len / h, u0 + thick / w, v0 + thick / h),
-        )
     }
 }
 
@@ -271,10 +256,10 @@ object CurveDrawCost {
     const val EYE_PASSES_BUDGET_MS = 6.6
 
     /**
-     * The rectangles drawn per window: body, Back, Move, Reset, Close and the corner's two bars
-     * (0.5.20: no title bar; 0.5.19 counted 6 with it and one corner square).
+     * The rectangles drawn per window: body, Back, Move, Reset, Close and the resize corner's arc
+     * (0.5.20: no title bar; 0.5.19 counted 6 with it and one corner square; 0.5.20 to 1.6.63 drew the corner as two bars, 7).
      */
-    const val RECTS_PER_WINDOW = 7
+    const val RECTS_PER_WINDOW = 6
 
     /** The extra time both eye passes take with [windows] curved windows ([mesh] each rectangle). */
     fun extraMs(windows: Int, eyes: Int = 2, mesh: CurveMesh = CurveMesh()): Double =
@@ -364,8 +349,10 @@ object CurveControl {
      * 1.6.28 (Crr66: "some buttons are touch (screen near/far) while others are sticky (curvature) and then operated
      * by trackpad. Personally I like less complexity"): a tap on Curve steps the window at once, as Closer and Further
      * do: flat, half, full, then flat again. A slide along the key still curves it by any amount.
+     * Unreleased (Crr66, test 12): the middle step is [PanelCurve.EVEN] (40 %, every part of the window the same
+     * distance away), not half (50 %), so one tap from flat gives it.
      */
-    val TAP_STEPS: List<Float> get() = listOf(0f, 0.5f * PanelCurve.MAX, PanelCurve.MAX)
+    val TAP_STEPS: List<Float> get() = listOf(0f, PanelCurve.EVEN, PanelCurve.MAX)
 
     /** The curve a tap on Curve makes of [curve]: the next of [TAP_STEPS] above it, and flat after full. */
     fun tapStep(curve: Float): Float = TAP_STEPS.firstOrNull { it > curve + SNAP / 2 } ?: 0f

@@ -68,6 +68,7 @@
     <string name="space_task_bluetooth_access">Acceso a Bluetooth</string>
     <string name="space_fit_video_on">Ajustar video: 16:9, diseño del teléfono</string>
     <string name="space_fit_video_off">Ajustar video desactivado</string>
+    <string name="space_fit_video_back_hint">Ajustar video mantiene el reproductor completo. Pulsa Ajustar video otra vez para salir.</string>
     <string name="space_lock_screens_on">Bloquear pantallas está activado</string>
     <string name="space_shape">Forma %1$s</string>
     <string name="space_pick_app_for">Elige una app para %1$s</string>
@@ -167,6 +168,8 @@
     <string name="pad_shape_of">Forma de %1$s</string>
     <string name="pad_side_by_side_in">3D lado a lado en %1$s</string>
     <string name="pad_side_by_side_subtitle">Para un video dividido en dos mitades. Cada ojo ve su mitad.</string>
+    <string name="pad_side_by_side_full">Lado a lado completo</string>
+    <string name="pad_side_by_side_full_subtitle">Para un video SBS completo que se ve estirado: cada mitad conserva su forma</string>
     <string name="pad_swipe_scroll_in">Desplazar deslizando en %1$s</string>
     <string name="pad_swipe_scroll_subtitle">Desplazar arrastra un dedo por la app, para gestos como el minirreproductor de un vídeo o pasar entre pestañas.</string>
     <string name="space_swipe_scroll_on">Desplazar deslizando activado</string>
@@ -257,6 +260,7 @@
     <string name="pad_dev_draw_smoothing">Suavizado de dibujo</string>
     <string name="pad_dev_auto_glasses_view">Cambiar el 3D / 2D de las gafas</string>
     <string name="pad_dev_factory_calibration">Calibración de fábrica</string>
+    <string name="pad_dev_mag_yaw">Retención de rumbo por magnetómetro</string>
     <string name="pad_dev_npu_hands">Manos en la NPU</string>
     <string name="pad_dev_device_windows">Las ventanas siguen activas cuando el teléfono duerme (prueba)</string>
     <string name="pad_dev_native_buffer">Panel táctil a los píxeles propios de la pantalla</string>
@@ -391,6 +395,9 @@
     <string name="pad_auto_glasses_view_off">El 3D / 2D de las gafas queda en su propio control.</string>
     <string name="pad_factory_calibration_on">Calibración de fábrica activada.</string>
     <string name="pad_factory_calibration_off">Calibración de fábrica desactivada.</string>
+    <string name="pad_mag_yaw_on">Retención de rumbo por magnetómetro activada.</string>
+    <string name="pad_mag_yaw_off">Retención de rumbo por magnetómetro desactivada.</string>
+    <string name="head_glasses_went_quiet">Las gafas dejaron de enviar el seguimiento de la cabeza. Desconéctalas y vuelve a conectarlas.</string>
     <string name="pad_distance_correction_on">Cada ojo centrado para la distancia 3D de las gafas.</string>
     <string name="pad_distance_correction_off">Corrección de distancia desactivada.</string>
     <string name="pad_phone_not_locked">El teléfono no está bloqueado.</string>
@@ -573,7 +580,7 @@
     </plurals>
     <string name="hands_could_not_save">No se pudo guardar el modelo</string>
     <string name="hands_download_failed">Error en la descarga: %1$s</string>
-    <string name="hands_no_camera">Estas gafas no tienen cámara para el seguimiento de manos (las XREAL Aura sí). El panel táctil y el Ratón espacial funcionan como siempre.</string>
+    <string name="hands_no_camera">Estas gafas no tienen cámara para el seguimiento de manos (las XREAL Aura sí, igual que unas XREAL One con XREAL Eye y las VITURE Luma Pro, Luma Ultra y Beast). El panel táctil y el Ratón espacial funcionan como siempre.</string>
     <string name="hands_needs_camera_permission">Permiso de cámara (Android lo exige antes de dar acceso a una cámara USB)</string>
     <string name="hands_needs_usb_access">Acceso USB a %1$s</string>
     <string name="hands_needs_model">Descargar el modelo de manos de MediaPipe (unos 7,5 MB, una sola vez)</string>
@@ -859,6 +866,8 @@
     <string name="core_settings_home">Abrir Ajustes</string>
     <string name="core_settings_home_hint">Ve a Dispositivos conectados, Samsung DeX, actívalo y vuelve aquí.</string>
     <string name="core_mirror_message_other">Las gafas están en modo espejo, así que las apps no pueden abrirse en ellas. Tu teléfono tiene que extender su pantalla a las gafas en lugar de copiarla: los pasos están abajo.</string>
+    <string name="mirror_only_title">Pocket XR no puede abrirse en estas gafas</string>
+    <string name="core_mirror_only_no_dex">Este teléfono solo duplica su pantalla en las gafas. Android no deja abrir ninguna app en ellas, ni siquiera con el asistente de Pocket XR. Pocket XR necesita Samsung DeX o un teléfono que pueda extender su pantalla a las gafas.</string>
     <string name="core_settings_developer">Abrir Opciones para desarrolladores</string>
     <string name="core_settings_developer_hint">En Opciones para desarrolladores, activa \"Force desktop mode\", \"Enable freeform windows\", \"Force activities to be resizable\", y \"Enable desktop experience features\" si aparece. Después reinicia el teléfono y conecta las gafas. Tu teléfono puede llamarlas de forma un poco distinta.</string>
     <string name="core_settings_home_other_hint">Busca los ajustes de pantalla externa o de modo escritorio y cambia las gafas de duplicar a extender. Si no los hay, activa Opciones para desarrolladores y usa los interruptores indicados allí.</string>
@@ -870,6 +879,12 @@
     <string name="home_desktop_shizuku_not_running">Shizuku no se está ejecutando. Abre Shizuku, inícialo y vuelve a intentarlo.</string>
     <string name="home_desktop_shizuku_permission">Permite Pocket XR en el aviso de Shizuku y vuelve a intentarlo.</string>
     <string name="home_desktop_shizuku_failed">No se pudieron cambiar los ajustes: %1$s</string>
+    <string name="home_desktop_shizuku_casting">Mientras estén activados, la proyección propia del teléfono a las gafas deja de funcionar, incluso tras reiniciar. Puedes desactivarlos aquí.</string>
+    <string name="home_desktop_mode_title">El modo escritorio de las gafas está activado</string>
+    <string name="home_desktop_mode_on">Las apps pueden abrirse en las gafas, pero la proyección propia del teléfono a las gafas y sus modos siguen desactivados hasta que lo desactives. Necesita Shizuku.</string>
+    <string name="home_desktop_mode_working">Desactivando</string>
+    <string name="home_desktop_mode_off_button">Desactivar con Shizuku</string>
+    <string name="home_desktop_mode_off_done">Desactivado. Reinicia el teléfono y conecta las gafas. Volverán a copiar la pantalla del teléfono.</string>
     <string name="core_display_type_unknown">tipo desconocido</string>
     <string name="core_display_type_internal">integrada</string>
     <string name="core_display_type_external">externa por cable (USB-C DisplayPort o HDMI)</string>
@@ -883,18 +898,21 @@
     <string name="core_display_kind_type">%1$s, %2$s (%3$s)</string>
     <string name="core_display_summary">%1$s, %2$dx%3$d a %4$d Hz (pantalla %5$d)</string>
     <string name="core_glasses_ready_notification">Pocket XR está listo para tus gafas</string>
+    <string name="core_open_on_plug_in">Abrir en las gafas al conectarlas</string>
+    <string name="core_open_on_plug_in_subtitle">Desactivado: Pocket XR no se abre al conectar las gafas, así muestran el teléfono o su propio modo de gafas. Ábrelo tú cuando lo quieras.</string>
     <string name="core_shizuku_not_installed">Shizuku no está instalado</string>
     <string name="core_shizuku_not_running">Shizuku está instalado, pero no en marcha</string>
     <string name="core_shizuku_no_permission">Shizuku está en marcha, pero Pocket XR aún no tiene permiso</string>
     <string name="core_shizuku_ready">Shizuku está listo</string>
     <string name="core_send_logs">Enviar registros a Mike</string>
     <string name="core_send_logs_what">Envía a Mike por correo un zip con los registros de Pocket XR y el diagnóstico del seguimiento de cabeza, con tu versión de la app, teléfono, versión de Android y gafas. Se quitan los correos, la cuenta, los nombres de dispositivos Wi-Fi y Bluetooth y las direcciones IP. No se envía nada hasta que tocas Enviar.</string>
-    <string name="core_testers_title">Ayuda a que Pocket XR llegue a Google Play</string>
-    <string name="core_testers_body">Únete a los testers en dos toques. Tendrás que desinstalar esta copia antes de instalar desde Play: primero guarda tus ajustes (Ayuda y más, Guardar ajustes en un archivo) y luego restáuralos en la versión de Play.</string>
-    <string name="core_testers_join">Unirme</string>
-    <string name="core_testers_open_play">Abrir invitación de Play</string>
-    <string name="core_testers_not_now">Ahora no</string>
-    <string name="core_testers_already_joined">Ya me uní</string>
+    <string name="core_play_move_title">Pocket XR está en Google Play</string>
+    <string name="core_play_move_body">Recibe las actualizaciones por Play y deja allí una reseña. Primero guarda tus ajustes (Ayuda y más, Guardar ajustes en un archivo), desinstala esta copia y luego restáuralos en la versión de Play.</string>
+    <string name="core_play_move_open">Abrir Google Play</string>
+    <string name="core_play_move_not_now">Ahora no</string>
+    <string name="core_play_move_hide">No volver a mostrar</string>
+    <string name="core_review_row">Valorar Pocket XR en Google Play</string>
+    <string name="core_review_row_subtitle">Unas palabras ayudan a otros a encontrarlo</string>
     <string name="core_support_label">Invítame a una cerveza</string>
     <string name="core_support_description">Invítame a una cerveza en Ko-fi. Abre ko-fi.com en el navegador.</string>
     <string name="core_support_description_play">Invítame a una cerveza: una propina única a través de Google Play.</string>
@@ -1198,6 +1216,8 @@
     <string name="spatial_sbs_mono_notice">3D lado a lado: cambia las gafas a 3D para ver la profundidad</string>
     <string name="spatial_sbs_switching_notice">3D lado a lado: cambiando las gafas a 3D</string>
     <string name="spatial_sbs_off_notice">3D lado a lado desactivado</string>
+    <string name="spatial_sbs_half_notice">Lado a lado a media anchura: cada mitad ocupa toda la ventana</string>
+    <string name="spatial_sbs_full_notice">Lado a lado completo: cada mitad conserva su forma</string>
     <string name="spatial_panel_display_stopped">Android detuvo la pantalla del panel %1$d</string>
     <string name="spatial_panel_opening">Abriendo %1$s</string>
     <string name="spatial_panel_opening_try">Abriendo %1$s (intento %2$d de %3$d)</string>
@@ -1283,9 +1303,11 @@
     <string name="tour_shizuku">Shizuku</string>
     <string name="tour_shizuku_what">Una app gratuita que Pocket XR usa para dar a cada app su propia ventana flotante. Sin ella, las apps se abren como ventanas de escritorio normales.</string>
     <string name="tour_shizuku_not_installed">Aún no está instalado.</string>
-    <string name="tour_shizuku_not_running">Instalado, pero no en marcha. Abre Shizuku e inícialo; su propia app explica cómo. Cuando el teléfono se reinicie, inícialo otra vez.</string>
+    <string name="tour_shizuku_not_running">Instalado, pero no en marcha. La primera vez, inícialo con Depuración inalámbrica así.</string>
     <string name="tour_shizuku_no_permission">En marcha. Ahora permite que Pocket XR lo use.</string>
     <string name="tour_shizuku_ready">Listo.</string>
+    <string name="tour_shizuku_root">En marcha como root. En esta versión de Android root no puede abrir ventanas de apps, así que inicia Shizuku con Depuración inalámbrica.</string>
+    <string name="tour_shizuku_root_start">Abre Shizuku y toca Iniciar en Iniciar mediante depuración inalámbrica, no el Iniciar para dispositivos rooteados.</string>
     <string name="tour_shizuku_get">Obtener Shizuku</string>
     <string name="tour_shizuku_open">Abrir Shizuku</string>
     <string name="tour_shizuku_allow">Permitir Pocket XR</string>

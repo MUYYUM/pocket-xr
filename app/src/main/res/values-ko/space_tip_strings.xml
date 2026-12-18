@@ -10,4 +10,8 @@
     <string name="space_tip_wide_view">와이드 보기: 가로 화면</string>
     <string name="space_tip_fit_video">동영상 맞춤: 16:9</string>
     <string name="space_tip_immersive">몰입: 시야 가득 채우기</string>
+    <string name="space_tip_full_screen">안경에서 전체 화면</string>
+    <string name="space_tip_depth_on">SBS 3D</string>
+    <string name="space_tip_depth_off">SBS 3D 끄기</string>
+    <string name="space_full_screen_own_window">전체 화면은 앱용입니다. Pocket XR 자체 창은 창으로 남습니다.</string>
 </resources>

@@ -10,4 +10,8 @@
     <string name="space_tip_wide_view">Vista larga: horizontal</string>
     <string name="space_tip_fit_video">Ajustar vídeo: 16:9</string>
     <string name="space_tip_immersive">Imersivo: encher a vista</string>
+    <string name="space_tip_full_screen">Ecrã inteiro nos óculos</string>
+    <string name="space_tip_depth_on">3D lado a lado</string>
+    <string name="space_tip_depth_off">Desligar 3D lado a lado</string>
+    <string name="space_full_screen_own_window">O ecrã inteiro é para apps. As janelas do próprio Pocket XR continuam janelas.</string>
 </resources>

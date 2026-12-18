@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unreleased (built-in helper, stage 2): the tour's setup step for Pocket XR's own helper. English only for now. -->
+<resources>
+    <string name="tour_helper">Pocket XR helper</string>
+    <string name="tour_helper_what">Pocket XR starts its own helper to give each app its own floating window. Set it up once here. Nothing else to install.</string>
+    <string name="tour_helper_not_paired">Not set up yet</string>
+    <string name="tour_helper_stopped">Paired, not running</string>
+    <string name="tour_helper_starting">Starting…</string>
+    <string name="tour_helper_running">Running</string>
+
+    <string name="tour_helper_use_shizuku">Already use Shizuku?</string>
+    <string name="tour_helper_use_own">Use Pocket XR\'s own helper instead</string>
+    <string name="tour_helper_done_remaining">Set up the Pocket XR helper, for floating windows.</string>
+</resources>

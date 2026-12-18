@@ -297,6 +297,7 @@ object GlassesNetwork {
             runCatching { input.close() }
         }
 
+        // Unreleased (built-in helper, stage 2): its errors, shown on the head tracking screen, say "shell helper", not Shizuku.
         /** Sends [c] and waits up to [headerMs] for the answer. */
         private fun ask(c: HeadShellCommand.Connect, headerMs: Int): HeadShellHeader.Parsed {
             tries++
@@ -306,12 +307,12 @@ object GlassesNetwork {
             val deadline = SystemClock.elapsedRealtime() + headerMs
             while (true) {
                 val left = (deadline - SystemClock.elapsedRealtime()).toInt()
-                if (left <= 0) throw SocketTimeoutException("the Shizuku helper said nothing in ${headerMs / 1000} s${stderr(err)}")
+                if (left <= 0) throw SocketTimeoutException("the shell helper said nothing in ${headerMs / 1000} s${stderr(err)}")
                 if (fd != null && !readable(fd, left)) continue
                 val b = input.read()
-                if (b < 0) throw IOException("the Shizuku helper ended before answering${exit(process)}${stderr(err)}")
+                if (b < 0) throw IOException("the shell helper ended before answering${exit(process)}${stderr(err)}")
                 if (b == '\n'.code) break
-                if (line.size() > HeadShellHeader.MAX_LENGTH) throw IOException("the Shizuku helper printed something else: ${line.toString(Charsets.UTF_8.name()).take(200)}")
+                if (line.size() > HeadShellHeader.MAX_LENGTH) throw IOException("the shell helper printed something else: ${line.toString(Charsets.UTF_8.name()).take(200)}")
                 line.write(b)
             }
             return HeadShellHeader.parse(line.toString(Charsets.UTF_8.name()))
@@ -352,11 +353,11 @@ object GlassesNetwork {
                     is HeadShellHeader.Parsed.Ok -> ShellLink(helper.process, readTimeoutMs, "shell helper, ${parsed.detail}", helper.input, helper.fd, helper.stdin)
                     is HeadShellHeader.Parsed.Failed -> {
                         if (fresh) helper.destroy() else keep(helper)
-                        throw IOException("Shizuku helper: ${parsed.error}")
+                        throw IOException("shell helper: ${parsed.error}")
                     }
                     is HeadShellHeader.Parsed.Garbled -> {
                         helper.destroy()
-                        throw IOException("the Shizuku helper printed something else: ${parsed.line.take(200)}")
+                        throw IOException("the shell helper printed something else: ${parsed.line.take(200)}")
                     }
                 }
             }

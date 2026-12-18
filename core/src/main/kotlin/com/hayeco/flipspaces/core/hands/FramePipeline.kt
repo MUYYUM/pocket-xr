@@ -23,6 +23,9 @@ class LatestFrameMailbox<T : Any>(private val discard: (T) -> Unit = {}) {
     val dropped: Long get() = lock.withLock { droppedCount }
     val isClosed: Boolean get() = lock.withLock { closed }
 
+    /** Whether an item not yet taken waits in the slot and [test] holds for it. */
+    fun holds(test: (T) -> Boolean): Boolean = lock.withLock { slot?.let(test) ?: false }
+
     /** Puts [item] in the slot, replacing any item not yet taken. Returns false once closed. */
     fun offer(item: T): Boolean {
         val stale: T?

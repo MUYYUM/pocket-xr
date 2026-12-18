@@ -250,6 +250,11 @@ object LogBundle {
          * interfaces and the display modes) and the newest motion recording.
          */
         extras: List<Pair<String, String>> = emptyList(),
+        /**
+         * Bridge test 6 (Crr66: "Sending logs takes quite long. So long that I whish there were a progress screen"): called
+         * with how many of [logs] are done and how many there are, before each and once at the end.
+         */
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
     ): Written {
         // One for the whole zip: a device is the same <bt-device-N> in every file.
         val bt = BtNames(btNames)
@@ -268,7 +273,8 @@ object LogBundle {
                 w.flush()
                 zip.closeEntry()
             }
-            for (f in logs) {
+            for ((i, f) in logs.withIndex()) {
+                onProgress?.invoke(i, logs.size)
                 if (counted.count >= maxBytes) {
                     leftOut += f.name
                     continue
@@ -286,6 +292,7 @@ object LogBundle {
                 }.isSuccess
                 if (ok) included += f.name else leftOut += f.name
             }
+            onProgress?.invoke(logs.size, logs.size)
             zip.putNextEntry(ZipEntry("about.txt"))
             // The glasses line can carry a device's name too, so about.txt goes through the same scrub.
             w.write(LogScrub.text(about(info, included, leftOut, extras.map { it.first }), secrets, bt))

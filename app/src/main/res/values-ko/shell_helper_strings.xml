@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="shell_helper_title">Pocket XR 도우미</string>
+    <string name="home_shell_helper">Pocket XR 도우미</string>
+    <string name="home_shell_helper_running">실행 중</string>
+    <string name="home_shell_helper_starting">시작하는 중…</string>
+    <string name="home_shell_helper_stopped">페어링됨, 실행 중 아님</string>
+    <string name="home_shell_helper_not_set_up">설정 안 됨</string>
+    <string name="home_shell_helper_shizuku">Shizuku 사용 중</string>
+    <string name="shell_helper_tried">Galaxy Z Flip 7에서 테스트했어요. 문제가 생기면 로그 보내기를 탭하세요.</string>
+    <string name="shell_helper_stop">중지</string>
+    <string name="shell_helper_forget">페어링 삭제</string>
+    <string name="shell_helper_problem">마지막 문제</string>
+    <string name="shell_helper_send_logs">로그 보내기</string>
+    <string name="shell_helper_shizuku_hint">이미 Shizuku를 사용 중인가요?</string>
+    <string name="shell_helper_use_shizuku">대신 Shizuku 사용</string>
+    <string name="shell_helper_using_shizuku">Pocket XR이 Shizuku를 사용하고 있어요. 자체 도우미는 사용하지 않아요.</string>
+    <string name="shell_helper_use_helper">대신 Pocket XR 도우미 사용</string>
+    <string name="shell_helper_channel">Pocket XR 도우미 페어링</string>
+    <string name="shell_helper_notif_searching_title">페어링 코드를 기다리는 중</string>
+    <string name="shell_helper_notif_searching_text">무선 디버깅에서 \"페어링 코드로 기기 페어링\"을 탭하세요.</string>
+    <string name="shell_helper_notif_found_title">페어링 코드를 찾았어요</string>
+    <string name="shell_helper_notif_found_text">코드 입력을 탭하고 무선 디버깅에 표시된 6자리 코드를 입력하세요.</string>
+    <string name="shell_helper_notif_reply">코드 입력</string>
+    <string name="shell_helper_notif_code_label">6자리 코드</string>
+    <string name="shell_helper_notif_bad_code">6자리 코드가 아니에요. 다시 시도하세요.</string>
+    <string name="shell_helper_notif_pairing">페어링하는 중…</string>
+    <string name="shell_helper_notif_paired_title">Pocket XR이 페어링됐어요</string>
+    <string name="shell_helper_notif_failed_title">페어링하지 못했어요</string>
+</resources>

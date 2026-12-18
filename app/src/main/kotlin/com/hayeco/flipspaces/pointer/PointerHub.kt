@@ -78,6 +78,11 @@ object PointerHub {
         _connected.value = true
     }
 
+    /** Exit Pocket XR began or ended ([com.hayeco.flipspaces.AppExit]): the cursor window leaves or may come back. Any thread. */
+    fun exitChanged() {
+        main.post { session?.exitChanged() }
+    }
+
     /** It went off, or the add-on went away. Main thread. */
     internal fun addonOff() {
         session?.stop()

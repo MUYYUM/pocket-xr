@@ -72,7 +72,10 @@ object MouseRoute {
         // A mouse connected after the window took focus: the first event it sends uncaptured asks for the capture.
         if (!captured) views.mapNotNull { it.get() }.forEach(::capture)
         mouse.speed = SpaceSession.padCursorSpeed
-        mouse.report(report).forEach(::submit)
+        val signals = mouse.report(report)
+        // Set before the press reaches the Space, which reads it on its own thread as it takes the press.
+        holding = mouse.pressed
+        signals.forEach(::submit)
         if (mouse.scrolling) {
             main.removeCallbacks(wheelTick)
             main.postDelayed(wheelTick, mouse.wheelIdleMs)
@@ -84,7 +87,16 @@ object MouseRoute {
     fun cancel() {
         main.removeCallbacks(wheelTick)
         mouse.cancel().forEach(::submit)
+        holding = false
     }
+
+    /**
+     * The mouse's left button is down over the Space: a click or a drag is under way. The Space gives a window's display
+     * top focus only once it is up ([com.hayeco.flipspaces.spatial.SpaceRenderer]): that focus takes Android's focus from
+     * the Space's window, which ends the pointer capture, and the press would be cancelled halfway. Any thread.
+     */
+    @Volatile var holding = false
+        private set
 
     private fun submit(signal: PointerSignal) {
         if (SpaceSession.routesToSpace) SpaceSession.submit(signal)

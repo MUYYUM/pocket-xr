@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.75 (a YouTube viewer could not find how to start the Space; Mike: wallpapers far easier to find): the
+     trackpad's Open the Space prompt and tile, and Wallpaper on the Menu and at the top of Pocket XR Settings. -->
+<resources>
+    <string name="find_space_ready">글래스가 연결되었습니다.</string>
+    <string name="find_plug_in">스페이스를 시작하려면 글래스를 연결하세요.</string>
+    <string name="find_open_space_description">글래스에서 스페이스 열기</string>
+    <string name="find_wallpaper_description">배경: 창 뒤에 보일 것을 고르세요</string>
+    <string name="find_wallpaper_detail">밤하늘, 해질녘, 오로라, 스튜디오 또는 내 사진을 창 뒤에</string>
+    <string name="find_wallpaper_intro">스페이스에서 창 뒤에 보이는 것을 고르세요.</string>
+    <string name="find_own_picture">내 사진</string>
+    <string name="find_own_panorama">내 360° 파노라마</string>
+    <string name="find_choose_photo">탭하여 사진 선택</string>
+</resources>

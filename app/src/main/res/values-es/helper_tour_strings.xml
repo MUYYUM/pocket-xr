@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="tour_helper">Asistente de Pocket XR</string>
+    <string name="tour_helper_what">Pocket XR inicia su propio asistente para dar a cada app su propia ventana flotante. Configúralo aquí una vez. No hay que instalar nada más.</string>
+    <string name="tour_helper_not_paired">Aún sin configurar</string>
+    <string name="tour_helper_stopped">Vinculado, no está en marcha</string>
+    <string name="tour_helper_starting">Iniciando…</string>
+    <string name="tour_helper_running">En marcha</string>
+    <string name="tour_helper_use_shizuku">¿Ya usas Shizuku?</string>
+    <string name="tour_helper_use_own">Usar el propio asistente de Pocket XR en su lugar</string>
+    <string name="tour_helper_done_remaining">Configura el asistente de Pocket XR para las ventanas flotantes.</string>
+</resources>

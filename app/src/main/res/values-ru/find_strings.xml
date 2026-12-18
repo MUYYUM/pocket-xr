@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.6.75 (a YouTube viewer could not find how to start the Space; Mike: wallpapers far easier to find): the
+     trackpad's Open the Space prompt and tile, and Wallpaper on the Menu and at the top of Pocket XR Settings. -->
+<resources>
+    <string name="find_space_ready">Очки подключены.</string>
+    <string name="find_plug_in">Подключите очки, чтобы запустить Пространство.</string>
+    <string name="find_open_space_description">Открыть Пространство в очках</string>
+    <string name="find_wallpaper_description">Обои: выберите, что будет за вашими окнами</string>
+    <string name="find_wallpaper_detail">Ночное небо, сумерки, полярное сияние, студия или ваше изображение за окнами</string>
+    <string name="find_wallpaper_intro">Выберите, что будет видно за окнами в Пространстве.</string>
+    <string name="find_own_picture">Своё изображение</string>
+    <string name="find_own_panorama">Своя панорама 360°</string>
+    <string name="find_choose_photo">Нажмите, чтобы выбрать фото</string>
+</resources>

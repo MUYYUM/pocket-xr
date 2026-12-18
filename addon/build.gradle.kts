@@ -16,8 +16,8 @@ android {
         applicationId = "com.hayeco.flipspaces.addon"
         minSdk = 30
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.3.3"
+        versionCode = 8
+        versionName = "1.3.4"
     }
 
     // Signed like the app (app/build.gradle.kts): the release key for an official build, else the debug key. The app

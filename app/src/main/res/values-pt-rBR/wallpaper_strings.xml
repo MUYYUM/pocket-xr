@@ -8,9 +8,11 @@
     <string name="wallpaper_dusk">Crepúsculo</string>
     <string name="wallpaper_aurora">Aurora</string>
     <string name="wallpaper_studio">Estúdio</string>
+    <string name="wallpaper_ringed_planet">Planeta com anéis</string>
     <string name="wallpaper_picture">Sua imagem</string>
     <string name="wallpaper_brightness">Brilho: %1$d %%</string>
     <string name="wallpaper_picture_width">Largura da imagem: %1$d°</string>
+    <string name="wallpaper_turn">Rotação: %1$d°</string>
     <string name="wallpaper_picture_help">Um panorama de 360° (duas vezes mais largo do que alto) fica ao seu redor. Qualquer outra imagem é uma tela grande à frente, iluminada pelas próprias cores.</string>
     <string name="wallpaper_choose">Escolher uma imagem</string>
     <string name="wallpaper_change">Escolher outra imagem</string>
@@ -18,4 +20,9 @@
     <string name="wallpaper_saved_panorama">Panorama pronto: %1$d × %2$d, ao seu redor</string>
     <string name="wallpaper_not_saved">Não foi possível abrir essa imagem</string>
     <string name="wallpaper_chosen">%1$s, escolhido</string>
+    <!-- Unreleased: the lenses' dimming film darkened behind a wallpaper (XREAL Aura and others with one) -->
+    <string name="wallpaper_darken">Escurecer as lentes</string>
+    <string name="wallpaper_darken_help">Nos óculos compatíveis, as lentes escurecem para a cena cobrir o ambiente. Desligado, você vê o ambiente através dela.</string>
+    <string name="wallpaper_motion">Movimento</string>
+    <string name="wallpaper_motion_help">A aurora, as estrelas, as nuvens e a poeira se movem devagar. Desligado, a cena fica parada.</string>
 </resources>

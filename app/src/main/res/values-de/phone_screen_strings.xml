@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">Dieses Handy</string>
+    <string name="phone_screen_on_phone">Dieses Fenster zeigt den Bildschirm deines Handys in der Brille. Öffne es im Space auf deiner Brille.</string>
+    <string name="phone_screen_no_service">Der Bildschirm deines Handys kann noch nicht gezeigt werden: Der Panel-Dienst ist nicht verbunden. Öffne zuerst den Space auf deiner Brille.</string>
+    <string name="phone_screen_refused">Android wollte den Bildschirm deines Handys hier nicht zeigen: %1$s</string>
+</resources>

@@ -25,8 +25,11 @@ sealed interface PanelState {
     /** Attempt [attempt] failed with [error]; the next one starts at [retryAtMs]. */
     data class RetryWait(val attempt: Int, val error: String, val retryAtMs: Long) : PanelState
 
-    /** Every attempt failed. A press on the panel starts again from attempt 1. */
-    data class Failed(val attempts: Int, val error: String) : PanelState
+    /**
+     * Every attempt failed. A press on the panel starts again from attempt 1. 1.6.78 (issue #273): [permanent] is a
+     * failure no retry can mend (Shizuku as root on Android 13, [PanelCaller]); it shows its reason alone.
+     */
+    data class Failed(val attempts: Int, val error: String, val permanent: Boolean = false) : PanelState
 }
 
 /** Android's callbacks for a virtual display (`IVirtualDisplayCallback`), 0.4.1. */
@@ -52,10 +55,13 @@ object PanelRecovery {
         else -> 1
     }
 
-    /** After attempt [attempt] failed with [error] at [nowMs]: wait and retry, or give up. */
-    fun afterFailure(attempt: Int, error: String, nowMs: Long): PanelState =
-        if (attempt >= MAX_ATTEMPTS) {
-            PanelState.Failed(attempt, error)
+    /**
+     * After attempt [attempt] failed with [error] at [nowMs]: wait and retry, or give up. 1.6.78 (issue #273): a
+     * [permanent] failure gives up at once.
+     */
+    fun afterFailure(attempt: Int, error: String, nowMs: Long, permanent: Boolean = false): PanelState =
+        if (permanent || attempt >= MAX_ATTEMPTS) {
+            PanelState.Failed(attempt, error, permanent)
         } else {
             PanelState.RetryWait(attempt, error, nowMs + backoffMs(attempt + 1))
         }
@@ -102,6 +108,6 @@ object PanelRecovery {
             else -> state.warning ?: UiText.format("spatial_panel_showing", "Showing %1\$s (display %2\$d)", app, state.displayId)
         }
         is PanelState.RetryWait -> UiText.format("spatial_panel_try_failed", "Try %1\$d of %2\$d failed: %3\$s. Retrying.", state.attempt, MAX_ATTEMPTS, state.error)
-        is PanelState.Failed -> UiText.format("spatial_panel_failed", "Failed after %1\$d tries: %2\$s. Pinch to try again.", state.attempts, state.error)
+        is PanelState.Failed -> if (state.permanent) state.error else UiText.format("spatial_panel_failed", "Failed after %1\$d tries: %2\$s. Pinch to try again.", state.attempts, state.error)
     }
 }

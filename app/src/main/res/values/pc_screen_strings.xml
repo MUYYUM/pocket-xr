@@ -41,7 +41,7 @@
     <string name="pc_screen_setup_running">Setup is running on %1$s: answer its questions there. Then tap your PC below.</string>
     <string name="pc_screen_setup_refused">%1$s did not say yes. Tap Set up my PC to ask again.</string>
     <string name="wake_relay_title">PC wake relay</string>
-    <string name="wake_relay_row_subtitle">Use this phone at home to wake your PC from away</string>
+    <string name="wake_relay_why">Wakes your sleeping PC when you connect from away. Keep it on, on a spare phone left at home on your Wi-Fi.</string>
     <string name="wake_relay_explain">A sleeping PC can only be woken from its own home network. Leave this phone at home on the Wi-Fi, plugged in, with this switched on and Tailscale on (signed in to the same account as your PC and your other phone). Then Pocket XR on your other phone wakes the PC through it from anywhere. Open a PC screen on your other phone once at home so it finds this phone.</string>
     <string name="wake_relay_turn_on">Turn on the wake relay</string>
     <string name="wake_relay_turn_off">Turn off the wake relay</string>
@@ -79,6 +79,7 @@
     <string name="pc_screen_trouble_permission">Apollo is blocking this phone. On the PC, open %1$s, go to Clients, and turn on Launch apps, Mouse and Keyboard for this phone. Then tap Connect.</string>
     <string name="pc_screen_trouble_unpaired">The PC no longer knows this phone. Tap your PC below to pair again.</string>
     <string name="pc_screen_connect">Connect</string>
+    <string name="pc_screen_stop_connecting">Stop and show settings</string>
     <string name="pc_screen_enter_pin">Enter PIN %1$s on the PC, in Sunshine\'s or Apollo\'s web page (PIN tab). Apollo: then give this device the Launch apps, mouse and keyboard permissions there.</string>
     <string name="pc_screen_paired_with">Paired with %1$s. Connect to stream its screen.</string>
     <string name="pc_screen_pair_failed">Pairing failed: %1$s</string>

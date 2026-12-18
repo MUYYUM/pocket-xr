@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_screen_tile">這部手機</string>
+    <string name="phone_screen_on_phone">此視窗會在眼鏡中顯示手機螢幕。請從眼鏡上的空間開啟它。</string>
+    <string name="phone_screen_no_service">暫時無法顯示手機螢幕：面板服務未連線。請先在眼鏡上開啟空間。</string>
+    <string name="phone_screen_refused">Android 無法在這裡顯示手機螢幕：%1$s</string>
+</resources>

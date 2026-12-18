@@ -10,4 +10,8 @@
     <string name="space_tip_wide_view">ワイド表示：横向き</string>
     <string name="space_tip_fit_video">動画に合わせる：16:9</string>
     <string name="space_tip_immersive">没入：視界いっぱいに</string>
+    <string name="space_tip_full_screen">グラスで全画面</string>
+    <string name="space_tip_depth_on">3D サイドバイサイド</string>
+    <string name="space_tip_depth_off">3D サイドバイサイドをオフ</string>
+    <string name="space_full_screen_own_window">全画面はアプリ用です。Pocket XR 自身のウィンドウはウィンドウのままです。</string>
 </resources>

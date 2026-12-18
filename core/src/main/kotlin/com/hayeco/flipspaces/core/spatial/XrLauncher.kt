@@ -153,9 +153,14 @@ object LauncherGrid {
     const val PINNED_TOP = 350f
     const val PIN_LIMIT = 10
 
-    /** The keyboard focus' rounded cell. */
+    /**
+     * The keyboard focus' rounded cell. 1.6.78 (Vladyslav, issue #313: the selection is "very faint and barely
+     * noticeable"): near-black (0xFF0B0E13) on the launcher's clear background is see-through on the glasses, so it
+     * showed as nothing. Now a light tile with a bright rim, and the focused icon rises and glows as a hovered one does.
+     */
     const val FOCUS_RADIUS = 16f
-    const val FOCUS_COLOR = 0xFF0B0E13.toInt()
+    const val FOCUS_COLOR = 0x40FFFFFF
+    const val FOCUS_RIM = 0xF2FFFFFF.toInt()
 
     val widthM: Float get() = PANEL_W / DP_PER_M
     val heightM: Float get() = PANEL_H / DP_PER_M
@@ -346,6 +351,9 @@ enum class LauncherButton(private val key: String, private val english: String) 
 
     /** The button's tooltip, in the phone's language. */
     val label: String get() = UiText.get(key, english)
+
+    /** 1.6.86 (issue #273): a press only changes the view, so the launcher stays open after it. */
+    val keepsLauncherOpen: Boolean get() = this == RECENTRE || this == STEADY
 }
 
 /** 0.5.25: one thing on a launcher page: an app (All apps, or pinned on the home tray) or a round button. */
@@ -986,8 +994,15 @@ class XrLauncher {
                     listOf(XrLauncherAction.Launch(item.app, at), XrLauncherAction.Closed("${labelOf(item.app)} launched"))
                 }
                 is LauncherItem.Button -> {
-                    close(nowMs)
-                    listOf(XrLauncherAction.Button(item.button), XrLauncherAction.Closed("${item.button.label} pressed"))
+                    // 1.6.86 (issue #273: "pressing recenter makes the main menu disappear"): Recentre and Steady only
+                    // change the view, so the launcher stays open (Recentre then brings it in front). The buttons that
+                    // open something (PC VR, PC screen, Notifications, Control panel) and 3D / 2D still close it.
+                    if (item.button.keepsLauncherOpen) {
+                        listOf(XrLauncherAction.Button(item.button))
+                    } else {
+                        close(nowMs)
+                        listOf(XrLauncherAction.Button(item.button), XrLauncherAction.Closed("${item.button.label} pressed"))
+                    }
                 }
             }
             is LauncherHit.Dot -> {

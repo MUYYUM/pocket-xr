@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="shell_helper_title">Asistente de Pocket XR</string>
+    <string name="home_shell_helper">Asistente de Pocket XR</string>
+    <string name="home_shell_helper_running">En marcha</string>
+    <string name="home_shell_helper_starting">Iniciando…</string>
+    <string name="home_shell_helper_stopped">Vinculado, no está en marcha</string>
+    <string name="home_shell_helper_not_set_up">Sin configurar</string>
+    <string name="home_shell_helper_shizuku">Usando Shizuku</string>
+    <string name="shell_helper_tried">Probado en un Galaxy Z Flip 7. Si algo falla, toca Enviar registros.</string>
+    <string name="shell_helper_stop">Detener</string>
+    <string name="shell_helper_forget">Olvidar vinculación</string>
+    <string name="shell_helper_problem">Último problema</string>
+    <string name="shell_helper_send_logs">Enviar registros</string>
+    <string name="shell_helper_shizuku_hint">¿Ya usas Shizuku?</string>
+    <string name="shell_helper_use_shizuku">Usar Shizuku en su lugar</string>
+    <string name="shell_helper_using_shizuku">Pocket XR está usando Shizuku. Su propio asistente no se usa.</string>
+    <string name="shell_helper_use_helper">Usar el asistente de Pocket XR en su lugar</string>
+    <string name="shell_helper_channel">Vinculación del asistente de Pocket XR</string>
+    <string name="shell_helper_notif_searching_title">Esperando el código de vinculación</string>
+    <string name="shell_helper_notif_searching_text">En Depuración inalámbrica, toca \"Vincular dispositivo con código de vinculación\".</string>
+    <string name="shell_helper_notif_found_title">Código de vinculación encontrado</string>
+    <string name="shell_helper_notif_found_text">Toca Introducir código y escribe el código de 6 dígitos que muestra Depuración inalámbrica.</string>
+    <string name="shell_helper_notif_reply">Introducir código</string>
+    <string name="shell_helper_notif_code_label">Código de 6 dígitos</string>
+    <string name="shell_helper_notif_bad_code">Eso no es un código de 6 dígitos. Inténtalo de nuevo.</string>
+    <string name="shell_helper_notif_pairing">Vinculando…</string>
+    <string name="shell_helper_notif_paired_title">Pocket XR está vinculado</string>
+    <string name="shell_helper_notif_failed_title">La vinculación no funcionó</string>
+</resources>

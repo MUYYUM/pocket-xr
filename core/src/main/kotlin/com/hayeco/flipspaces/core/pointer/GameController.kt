@@ -172,7 +172,8 @@ enum class GameControllerMode(private val labelKey: String, private val labelEng
 
     companion object {
         val MENU_ROW: String get() = UiText.get("core_game_controller", "Game controller")
-        val GAMEPAD_SUBTITLE: String get() = UiText.get("core_game_controller_gamepad_subtitle", "A gamepad games see as real (needs Shizuku)")
+        // Unreleased (built-in helper, stage 2): names the helper while it is the backend.
+        val GAMEPAD_SUBTITLE: String get() = com.hayeco.flipspaces.core.shell.ShellWording.get("core_game_controller_gamepad_subtitle", "A gamepad games see as real (needs Shizuku)", "A gamepad games see as real (needs the Pocket XR helper)")
         val TOUCH_SUBTITLE: String get() = UiText.get("core_game_controller_touch_subtitle", "Presses the game's own on-screen controls")
         val OFF_SUBTITLE: String get() = UiText.get("core_game_controller_off_subtitle", "A stick and buttons on the phone, as a gamepad or on the game's on-screen controls")
     }

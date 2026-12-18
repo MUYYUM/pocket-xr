@@ -96,6 +96,18 @@ object SteadyMode {
     /** Glasses whose menu settings are read and put right on every link. Others only once Steady mode has been used. */
     fun managedOn(model: GlassesModel?): Boolean = model == GlassesModel.AURA
 
+    /**
+     * Whether the glasses' Spatial Anchor, read on ([anchor] 1) as a link opens, is turned off: it moves the picture as
+     * Pocket XR's own head tracking does, so both together move it twice. Not while a Steady mode change runs
+     * ([steadyChanging]) or Steady mode in 6DoF holds the canvas ([sixDofHold]), and only on [managed] glasses (the Aura).
+     *
+     * Unreleased (Mike, 13 December 2026, README): not with Pocket XR's Head tracking off either. Then the anchor is
+     * the user's way to 6DoF in the normal Space (Head tracking and 3D off, Spatial Anchor on in the glasses' menu; Mike's
+     * Aura, 10 November 2026, docs/6DOF-PLAN.md 2.2), and turning it off at the next re-plug undid it.
+     */
+    fun anchorAutoOff(anchor: Int?, steadyChanging: Boolean, managed: Boolean, sixDofHold: Boolean, headTracking: Boolean): Boolean =
+        anchor == 1 && !steadyChanging && managed && !sixDofHold && headTracking
+
     private const val SIZE_SAME = 0.005f
 
     /**

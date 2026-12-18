@@ -21,7 +21,10 @@ class GlassesEntryActivity : Activity() {
         super.onCreate(savedInstanceState)
         val id = display?.displayId ?: Display.DEFAULT_DISPLAY
         val target = DisplayMonitor(this).snapshot().firstOrNull { it.id == id }
-        if (id == Display.DEFAULT_DISPLAY || target == null) {
+        if (AppExit.exited) {
+            // Unreleased (Crr66, test 12): after Exit Pocket XR, Android starting the glasses' home opens nothing.
+            Log.i(TAG, "secondary home started on display $id: Pocket XR was exited; nothing opened until it is opened again")
+        } else if (id == Display.DEFAULT_DISPLAY || target == null) {
             Log.i(TAG, "secondary home started on display $id: not the glasses, nothing to open")
         } else {
             SpaceRouting.openOnGlasses(this, target, "secondary home")?.let { Log.w(TAG, it) }

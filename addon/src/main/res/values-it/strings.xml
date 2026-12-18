@@ -5,6 +5,7 @@
     <string name="pointer_service_description">Ti permette di controllare i tuoi occhiali XR con le mani o con lo schermo del telefono in Pocket XR. Disegna un cursore sugli occhiali, legge dove si trovano le finestre delle app sul display degli occhiali (posizione, dimensione e titolo della finestra) e le etichette dei pulsanti nelle barre del titolo delle finestre DeX, ed esegue lì tocchi e trascinamenti così puoi fare clic, spostare e ridimensionare le finestre. Non fa nulla sullo schermo del telefono, non legge ciò che scrivi né il contenuto delle finestre delle app e non invia nulla fuori dal telefono.</string>
     <string name="addon_link_permission_label">Collegamento componente aggiuntivo Pocket XR</string>
     <string name="addon_setup_intro">Due servizi facoltativi per Pocket XR. Ognuno resta disattivato finché non accetti qui sotto e lo attivi nelle impostazioni di Android.</string>
+    <string name="addon_back">Indietro</string>
     <string name="addon_setup_it_reads">Legge:</string>
     <string name="addon_setup_on">Attivo. Puoi disattivarlo in qualsiasi momento nelle impostazioni di Android.</string>
     <string name="addon_setup_open_settings">Apri impostazioni</string>

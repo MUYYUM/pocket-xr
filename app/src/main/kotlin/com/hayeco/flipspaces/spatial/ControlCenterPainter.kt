@@ -16,6 +16,7 @@ import com.hayeco.flipspaces.core.spatial.ControlCenterState
 import com.hayeco.flipspaces.core.spatial.ControlItem
 import com.hayeco.flipspaces.core.spatial.ControlZone
 import com.hayeco.flipspaces.core.spatial.FollowMode
+import com.hayeco.flipspaces.core.spatial.TextFit
 
 /**
  * 0.5.37 (Mike: "the Control Panel design looks ugly, greatly improve it"): the Control Center card, painted with Android's
@@ -67,7 +68,12 @@ internal object ControlCenterPainter {
             text.textSize = if (title) 40f else 24f
             text.color = if (title) WHITE else if (hd.message) white(0.78f) else white(0.55f)
             text.letterSpacing = if (title || hd.message) 0f else 0.04f
-            c.drawText(hd.text, hd.x, hd.baseline, text)
+            // 1.6.80: up to the next control or heading on its line (the title stops before Record), else the card's edge.
+            val size = text.textSize
+            val next = (l.zones.filter { it.left > hd.x && it.top <= hd.baseline && it.bottom >= hd.baseline - size }.map { it.left } +
+                l.headings.filter { it !== hd && it.x > hd.x && kotlin.math.abs(it.baseline - hd.baseline) < size }.map { it.x })
+                .minOrNull()?.let { it - ControlCenterLayout.GAP } ?: (w - ControlCenterLayout.PAD)
+            fitted(c, hd.text, hd.x, hd.baseline, size, next - hd.x, text.color, text.typeface)
         }
         text.letterSpacing = 0f
 
@@ -83,11 +89,24 @@ internal object ControlCenterPainter {
 
     private fun rect(z: ControlZone, inset: Float = 0f) = RectF(z.left + inset, z.top + inset, z.right - inset, z.bottom - inset)
 
-    private fun centred(c: Canvas, s: String, cx: Float, baseline: Float, size: Float, color: Int, face: Typeface = bold) {
+    private fun centred(c: Canvas, s: String, cx: Float, baseline: Float, size: Float, color: Int, face: Typeface = bold, maxW: Float = Float.MAX_VALUE) =
+        fitted(c, s, cx, baseline, size, maxW, color, face, centre = true)
+
+    /**
+     * 1.6.80 (a vivo X300 Ultra in Russian: text went past the frames' edges): [s] drawn no wider than [maxW], smaller or
+     * cut if it must be ([TextFit]), from [x] or centred on it. A smaller line is moved up so its middle stays put.
+     */
+    private fun fitted(c: Canvas, s: String, x: Float, baseline: Float, size: Float, maxW: Float, color: Int, face: Typeface, centre: Boolean = false) {
+        val f = TextFit.fit(s, size, maxW) { line, sz ->
+            text.typeface = face
+            text.textSize = sz
+            text.measureText(line)
+        }
         text.typeface = face
-        text.textSize = size
+        text.textSize = f.size
         text.color = color
-        c.drawText(s, cx - text.measureText(s) / 2f, baseline, text)
+        val lineW = text.measureText(f.text)
+        c.drawText(f.text, if (centre) x - lineW / 2f else x, baseline - (size - f.size) * 0.36f, text)
     }
 
     private fun paintZone(c: Canvas, z: ControlZone, s: ControlCenterState, hot: Boolean, l: ControlCenterLayout.Layout) {
@@ -117,8 +136,9 @@ internal object ControlCenterPainter {
                     c.drawRoundRect(pill, 36f, 36f, fill)
                 }
                 val fg = if (selected) Color.rgb(18, 20, 28) else white(0.9f * dim)
-                centred(c, item.mode.label, cx, cy - 2f, 26f, fg)
-                centred(c, if (item.mode == FollowMode.SPACE_LOCKED && !item.mode.available) t(R.string.space_cc_6dof_unavailable) else item.mode.dof, cx, cy + 26f, 19f, if (selected) Color.argb(160, 18, 20, 28) else white(0.5f * dim), regular)
+                val segW = pill.width() - 16f
+                centred(c, item.mode.label, cx, cy - 2f, 26f, fg, maxW = segW)
+                centred(c, if (item.mode == FollowMode.SPACE_LOCKED && !item.mode.available) t(R.string.space_cc_6dof_unavailable) else item.mode.dof, cx, cy + 26f, 19f, if (selected) Color.argb(160, 18, 20, 28) else white(0.5f * dim), regular, maxW = segW)
             }
             is ControlItem.Arrange -> {
                 fill.color = if (hot) ACCENT else white(0.08f)
@@ -126,10 +146,7 @@ internal object ControlCenterPainter {
                 // A small drawing of the layout at the left, the name beside it.
                 val icon = RectF(r.left + 20f, r.top + 16f, r.left + 20f + 56f, r.bottom - 16f)
                 drawLayoutGlyph(c, item.kind, icon, if (hot) WHITE else white(0.75f))
-                text.typeface = bold
-                text.textSize = 25f
-                text.color = WHITE
-                c.drawText(item.label, icon.right + 20f, cy + 9f, text)
+                fitted(c, item.label, icon.right + 20f, cy + 9f, 25f, r.right - 16f - (icon.right + 20f), WHITE, bold)
             }
             ControlItem.SpatialMouse, ControlItem.Hands, ControlItem.CursorFollowsHead, ControlItem.Snap, ControlItem.Wifi, ControlItem.Bluetooth -> {
                 val on = when (item) {
@@ -160,10 +177,8 @@ internal object ControlCenterPainter {
                     ControlItem.Bluetooth -> t(R.string.space_bluetooth)
                     else -> t(R.string.space_cc_snap_windows)
                 }
-                text.typeface = bold
-                text.textSize = 25f
-                text.color = white(dim)
-                c.drawText(name, bx + 42f, cy - 3f, text)
+                val nameRight = if (item == ControlItem.Wifi || item == ControlItem.Bluetooth) r.right - 48f else r.right - 16f
+                fitted(c, name, bx + 42f, cy - 3f, 25f, nameRight - (bx + 42f), white(dim), bold)
                 text.typeface = regular
                 text.textSize = 21f
                 text.color = white(0.65f * dim)
@@ -240,7 +255,7 @@ internal object ControlCenterPainter {
             ControlItem.Recentre -> {
                 fill.color = if (hot) white(0.20f) else white(0.10f)
                 c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
-                centred(c, t(R.string.space_cc_recenter_view), cx, cy + 9f, 25f, WHITE)
+                centred(c, t(R.string.space_cc_recenter_view), cx, cy + 9f, 25f, WHITE, maxW = r.width() - 32f)
             }
             // 0.5.99: a red dot and Record; while recording, a red pill with a white square and Stop.
             ControlItem.Record -> {
@@ -259,7 +274,9 @@ internal object ControlCenterPainter {
                     fill.color = Color.rgb(235, 64, 64)
                     c.drawCircle(mx, cy, 11f, fill)
                 }
-                centred(c, if (rec) t(R.string.space_cc_stop) else t(R.string.space_cc_record), cx + r.height() * 0.22f, cy + 9f, 25f, WHITE)
+                // 1.6.80: between the mark and the pill's right end, centred where it always was.
+                val tx = cx + r.height() * 0.22f
+                centred(c, if (rec) t(R.string.space_cc_stop) else t(R.string.space_cc_record), tx, cy + 9f, 25f, WHITE, maxW = 2f * minOf(tx - (mx + 22f), r.right - 18f - tx))
             }
             ControlItem.PageBack -> {
                 fill.color = if (hot) white(0.22f) else white(0.10f)
@@ -368,10 +385,7 @@ internal object ControlCenterPainter {
                 text.textSize = 25f
                 text.color = WHITE
                 c.drawText(ellipsized(item.name, r.right - gx - 70f), gx + 40f, cy - 3f, text)
-                text.typeface = regular
-                text.textSize = 20f
-                text.color = if (on) Look.ACCENT else white(0.55f)
-                c.drawText(if (on) t(R.string.space_cc_connected) else t(R.string.space_cc_paired), gx + 40f, cy + 24f, text)
+                fitted(c, if (on) t(R.string.space_cc_connected) else t(R.string.space_cc_paired), gx + 40f, cy + 24f, 20f, r.right - gx - 70f, if (on) Look.ACCENT else white(0.55f), regular)
             }
             is ControlItem.Preset -> {
                 // 0.5.45: a saved preset, its name; a press opens its windows.
@@ -392,7 +406,7 @@ internal object ControlCenterPainter {
                 stroke.color = white(0.35f * dim)
                 stroke.strokeWidth = 2.5f
                 c.drawRoundRect(rect(z, 1.5f), 26f, 26f, stroke)
-                centred(c, if (s.presets.isEmpty()) t(R.string.space_cc_save_windows) else t(R.string.space_cc_save_current), cx, cy + 9f, 25f, white(dim))
+                centred(c, if (s.presets.isEmpty()) t(R.string.space_cc_save_windows) else t(R.string.space_cc_save_current), cx, cy + 9f, 25f, white(dim), maxW = r.width() - 32f)
             }
         }
     }
@@ -402,7 +416,7 @@ internal object ControlCenterPainter {
         val r = rect(z)
         fill.color = if (hot && z.enabled) ACCENT_HOT else ACCENT
         c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
-        centred(c, label, r.centerX(), r.centerY() + 9f, 25f, WHITE)
+        centred(c, label, r.centerX(), r.centerY() + 9f, 25f, WHITE, maxW = r.width() - 40f)
     }
 
     /** 0.5.46: an outlined pill with [label]. */
@@ -415,9 +429,7 @@ internal object ControlCenterPainter {
         stroke.color = white(0.35f)
         stroke.strokeWidth = 2.5f
         c.drawRoundRect(rect(z, 1.5f), r.height() / 2f, r.height() / 2f, stroke)
-        text.typeface = bold
-        text.textSize = 24f
-        centred(c, ellipsized(label, r.width() - 40f), r.centerX(), r.centerY() + 9f, 24f, WHITE)
+        centred(c, label, r.centerX(), r.centerY() + 9f, 24f, WHITE, maxW = r.width() - 40f)
     }
 
     private fun chevron(c: Canvas, x: Float, y: Float, color: Int) {

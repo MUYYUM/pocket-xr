@@ -23,8 +23,14 @@ import java.lang.ref.WeakReference
  * tracking, head tracking and its Shizuku helper, stops the glasses ready service and its notification, then finishes
  * every Pocket XR screen.
  *
- * After Exit the plug-in watcher opens nothing ([exited]) until Pocket XR is opened again from its icon or the phone
- * restarts (boot starts the ready service again, as before).
+ * After Exit the plug-in watcher opens nothing ([exited]) until Pocket XR is opened again from its icon.
+ * 1.6.80: a restart no longer ends it, as the ready service no longer starts at boot ([com.hayeco.flipspaces.core.GlassesReady]).
+ * Unreleased (Crr66, Discussion #24): an update no longer ends it either ([com.hayeco.flipspaces.core.AfterUpdate]).
+ *
+ * Unreleased (Crr66, test 12: after Exit, plugging the glasses in showed black with the pointer ring, not the phone's
+ * mirror): Exit also takes the cursor window off the glasses and keeps it off ([com.hayeco.flipspaces.core.AfterExit]),
+ * and the Space is not opened by Android's own start of the glasses' home ([GlassesEntryActivity]). [exited] is kept on
+ * disk, so a process Android starts again meanwhile (it keeps an accessibility service that is on running) stays quiet.
  */
 object AppExit {
     private const val TAG = "FlipSpaces/Mode"
@@ -32,6 +38,24 @@ object AppExit {
     /** True from Exit until a Pocket XR screen is opened again ([reopened]). */
     @Volatile var exited = false
         private set
+
+    private const val PREFS = "app_exit"
+    private const val KEY_EXITED = "exited"
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun keep(context: Context, value: Boolean) {
+        exited = value
+        prefs(context).edit().putBoolean(KEY_EXITED, value).apply()
+    }
+
+    /** A Pocket XR screen ends an Exit ([com.hayeco.flipspaces.core.AfterExit.clearedBy]); an update no longer does. */
+    fun cleared(context: Context, from: com.hayeco.flipspaces.core.GlassesReady.From) {
+        if (!com.hayeco.flipspaces.core.AfterExit.clearedBy(from) || !exited) return
+        keep(context, false)
+        Log.i(TAG, "Exit Pocket XR ended by ${from.name.lowercase()}: watching for the glasses again")
+        com.hayeco.flipspaces.pointer.PointerHub.exitChanged()
+    }
 
     private val activities = mutableListOf<WeakReference<Activity>>()
 
@@ -44,6 +68,8 @@ object AppExit {
 
     /** Keeps a list of the open Pocket XR screens, so Exit can finish each one. Once, from the Application. */
     fun track(app: Application) {
+        exited = prefs(app).getBoolean(KEY_EXITED, false)
+        if (exited) Log.i(TAG, "Pocket XR was exited before this process started: nothing goes on the glasses until it is opened again")
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 synchronized(activities) {
@@ -67,8 +93,9 @@ object AppExit {
     /** A Pocket XR screen was opened by the user after Exit: the watcher and the ready service come back. */
     fun reopened(context: Context) {
         if (!exited) return
-        exited = false
+        keep(context, false)
         Log.i(TAG, "Pocket XR opened again after Exit: watching for the glasses again")
+        com.hayeco.flipspaces.pointer.PointerHub.exitChanged()
         GlassesReadyService.start(context, GlassesReady.From.PHONE_SCREEN)
     }
 
@@ -77,7 +104,8 @@ object AppExit {
         val app = context.applicationContext
         main.post {
             Log.i(TAG, "Exit Pocket XR ($from): closing the Space, hands, head tracking and the ready service")
-            exited = true
+            keep(app, true)
+            com.hayeco.flipspaces.pointer.PointerHub.exitChanged()
             SpaceActivity.alive()?.let { space ->
                 SpaceSession.active = false
                 space.finishAndRemoveTask()

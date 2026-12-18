@@ -6,6 +6,7 @@ import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import com.hayeco.flipspaces.Log
@@ -28,13 +29,19 @@ import com.hayeco.flipspaces.core.AddonSetup
 import com.hayeco.flipspaces.core.DisplaySelector
 import com.hayeco.flipspaces.core.GlassesState
 import com.hayeco.flipspaces.core.ShizukuStatus
+import com.hayeco.flipspaces.core.shell.HelperStatus
+import com.hayeco.flipspaces.core.shell.HelperTour
+import com.hayeco.flipspaces.core.shell.ShellBackend
 import com.hayeco.flipspaces.core.hands.GlassesUsb
 import com.hayeco.flipspaces.core.spatial.GlassesModel
 import com.hayeco.flipspaces.core.spatial.GlassesSetup
 import com.hayeco.flipspaces.core.tutorial.Tour
 import com.hayeco.flipspaces.platform.AddonInstaller
 import com.hayeco.flipspaces.platform.DisplayMonitor
+import com.hayeco.flipspaces.platform.ShellAccess
 import com.hayeco.flipspaces.platform.ShizukuBridge
+import com.hayeco.flipspaces.platform.helper.BuiltInShell
+import com.hayeco.flipspaces.platform.helper.HelperSetup
 import com.hayeco.flipspaces.spatial.SpaceStore
 import com.hayeco.flipspaces.ui.FlipSpacesTheme
 import com.hayeco.flipspaces.ui.tour.TourScreen
@@ -89,6 +96,26 @@ class TourActivity : ComponentActivity() {
                     onDispose { AddonInstaller.unlisten(changed) }
                 }
                 val shizuku = remember(asked) { debugShizuku() ?: ShizukuBridge.status(this@TourActivity) }
+                // 1.6.79 (issue #273): Shizuku as root is not Ready where root can open no window.
+                val shizukuRoot = remember(asked, shizuku) {
+                    debugShizukuRoot() ?: (shizuku == ShizukuStatus.READY && Tour.shizukuRootBlocks(ShizukuBridge.uid(), Build.VERSION.SDK_INT))
+                }
+                LaunchedEffect(shizukuRoot) { if (shizukuRoot) Log.i(TAG, "tour: Shizuku runs as root on Android ${Build.VERSION.SDK_INT}, so no window can open") }
+                // Unreleased (built-in helper, stage 2): with Pocket XR's own helper as the backend the setup step guides
+                // its pairing here instead of sending people to install Shizuku. Its status is asked again with the rest,
+                // and Developer options and Wireless debugging are read from Android's settings where they can be.
+                val builtIn = remember(asked) { debugHelper() != null || ShellAccess.builtIn(this@TourActivity) }
+                val helperStatus by BuiltInShell.statusFlow.collectAsStateWithLifecycle()
+                LaunchedEffect(asked) { BuiltInShell.refresh(this@TourActivity) }
+                val helper = remember(asked, helperStatus, builtIn) {
+                    if (!builtIn) null
+                    else HelperTour.Facts(
+                        developerOptions = HelperSetup.developerOptions(this@TourActivity),
+                        wirelessDebugging = HelperSetup.globalFlag(this@TourActivity, HelperSetup.ADB_WIFI_ENABLED),
+                        status = debugHelper() ?: helperStatus,
+                        notificationsBlocked = HelperSetup.notificationsBlocked(this@TourActivity),
+                    )
+                }
                 val addon = remember(asked) { AddonInstaller.step(this@TourActivity) }
                 val model = remember(asked, glasses?.display?.id) { debugModel() ?: knownModel() }
                 // This copy's own Space on the glasses, asked again with the rest: another copy's Space does not count.
@@ -106,6 +133,8 @@ class TourActivity : ComponentActivity() {
                     glassesName = glasses?.display?.kindLabel.takeIf { debugConnected() != false },
                     model = model,
                     shizuku = shizuku,
+                    shizukuRoot = shizukuRoot,
+                    helper = helper,
                     spaceUp = spaceUp,
                     addon = addon,
                     spatialMouse = spatialMouse,
@@ -131,6 +160,7 @@ class TourActivity : ComponentActivity() {
                         if (failure == null) openedOn = glasses?.display?.id
                         asked++
                     },
+                    onHelper = { action -> helperAction(action); asked++ },
                 )
             }
         }
@@ -156,6 +186,28 @@ class TourActivity : ComponentActivity() {
         }
     }
 
+    private fun helperAction(action: HelperTour.Action) {
+        Log.i(TAG, "tour: helper $action")
+        when (action) {
+            // Unreleased (built-in helper, stage 2): one button, the next missing step done for the user (HelperSetup).
+            HelperTour.Action.SET_UP -> if (!HelperSetup.askFirst(this, NOTIFICATION_REQUEST)) HelperSetup.go(this, "tour")
+            HelperTour.Action.USE_SHIZUKU -> ShellAccess.choose(this, ShellBackend.SHIZUKU)
+            HelperTour.Action.USE_HELPER -> ShellAccess.choose(this, ShellBackend.BUILT_IN)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NOTIFICATION_REQUEST) HelperSetup.go(this, "tour")
+    }
+
+    override fun onDestroy() {
+        // Closed for good: nothing waits on Settings for the tour any more. Not on a rotation.
+        if (isFinishing && !isChangingConfigurations) HelperSetup.stopWatching("tour closed")
+        super.onDestroy()
+    }
+
     private fun open(intent: Intent) {
         try {
             startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -165,8 +217,14 @@ class TourActivity : ComponentActivity() {
     }
 
     // The tour's states for a screenshot on an emulator, where there are no glasses and no Shizuku. Debug builds only.
+    private fun debugShizukuRoot(): Boolean? =
+        if (BuildConfig.DEBUG && intent?.hasExtra("debug_shizuku_root") == true) intent.getBooleanExtra("debug_shizuku_root", false) else null
+
     private fun debugShizuku(): ShizukuStatus? =
         if (BuildConfig.DEBUG) intent?.getStringExtra("debug_shizuku")?.let { name -> ShizukuStatus.entries.firstOrNull { it.name == name } } else null
+
+    private fun debugHelper(): HelperStatus? =
+        if (BuildConfig.DEBUG) intent?.getStringExtra("debug_helper")?.let { name -> HelperStatus.entries.firstOrNull { it.name == name } } else null
 
     private fun debugModel(): GlassesModel? =
         if (BuildConfig.DEBUG) intent?.getStringExtra("debug_model")?.let { name -> GlassesModel.entries.firstOrNull { it.name == name } } else null
@@ -180,6 +238,7 @@ class TourActivity : ComponentActivity() {
     companion object {
         private const val TAG = "FlipSpaces/Tour"
         private const val POLL_MS = 800L
+        private const val NOTIFICATION_REQUEST = 4110
 
         /** Shizuku's own download page, which the README's setup links to. */
         const val SHIZUKU_PAGE = "https://shizuku.rikka.app/download/"

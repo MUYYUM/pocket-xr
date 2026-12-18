@@ -12,7 +12,18 @@
      never asks, so the Gen1 reader could not open them at all. 1.6.18 (Crr66, a VITURE Luma on a Galaxy S20): the plug-in
      prompt did not offer Pocket XR for them. -->
 <!-- 1.6.21: RayNeo glasses (TCL), vendor 0x1BBB: the Air 4 Pro and Air 3S Pro on product 0xAF50, head tracking on USB HID. 1.6.23: the RayNeo GT, vendor 0x3941, same product. -->
+<!-- XREAL Eye test build 3 (MrPopkorn's One with the Eye, 1 December 2026): the One series (One Pro 0x0435 and 0x0436,
+     One 0x0437 and 0x0438, 1S 0x043D and 0x043E, One Pro+ 0x0444) only while their Eye camera is on USB (class 14, video:
+     Android matches it against the device's interfaces). Without them Android offered only a USB camera app when the Eye
+     came on, opened it, and it took the camera from Pocket XR. Plugging in a One with the camera off offers nothing new. -->
 <resources>
+    <usb-device vendor-id="13080" product-id="1077" class="14" />
+    <usb-device vendor-id="13080" product-id="1078" class="14" />
+    <usb-device vendor-id="13080" product-id="1079" class="14" />
+    <usb-device vendor-id="13080" product-id="1080" class="14" />
+    <usb-device vendor-id="13080" product-id="1085" class="14" />
+    <usb-device vendor-id="13080" product-id="1086" class="14" />
+    <usb-device vendor-id="13080" product-id="1092" class="14" />
     <usb-device vendor-id="13080" product-id="1088" />
     <usb-device vendor-id="13080" product-id="1090" />
     <usb-device vendor-id="13770" product-id="4625" />

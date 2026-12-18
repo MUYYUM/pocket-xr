@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">La configuration est en cours sur %1$s : répondez à ses questions là-bas. Puis touchez votre PC ci-dessous.</string>
     <string name="pc_screen_setup_refused">%1$s n\'a pas dit oui. Touchez « Configurer mon PC » pour redemander.</string>
     <string name="wake_relay_title">Relais de réveil du PC</string>
-    <string name="wake_relay_row_subtitle">Ce téléphone, resté à la maison, réveille votre PC quand vous êtes loin</string>
+    <string name="wake_relay_why">Réveille votre PC en veille quand vous vous connectez à distance. Laissez-le activé sur un téléphone de rechange resté à la maison sur votre Wi-Fi.</string>
     <string name="wake_relay_explain">Un PC en veille ne peut être réveillé que depuis son propre réseau domestique. Laissez ce téléphone à la maison sur le Wi-Fi, branché, avec cet interrupteur activé et Tailscale activé (connecté au même compte que votre PC et votre autre téléphone). Pocket XR sur votre autre téléphone réveille alors le PC par son intermédiaire, où que vous soyez. Ouvrez une fois un écran PC sur votre autre téléphone à la maison pour qu\'il trouve ce téléphone.</string>
     <string name="wake_relay_turn_on">Activer le relais de réveil</string>
     <string name="wake_relay_turn_off">Désactiver le relais de réveil</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">Apollo bloque ce téléphone. Sur le PC, ouvrez %1$s, allez dans Clients et activez Lancer des apps, Souris et Clavier pour ce téléphone. Puis touchez « Connecter ».</string>
     <string name="pc_screen_trouble_unpaired">Le PC ne connaît plus ce téléphone. Touchez votre PC ci-dessous pour l\'associer à nouveau.</string>
     <string name="pc_screen_connect">Connecter</string>
+    <string name="pc_screen_stop_connecting">Arrêter et afficher les réglages</string>
     <string name="pc_screen_enter_pin">Saisissez le PIN %1$s sur le PC, dans la page web de Sunshine ou d\'Apollo (onglet PIN). Avec Apollo, donnez ensuite à cet appareil les autorisations Lancer des apps, souris et clavier.</string>
     <string name="pc_screen_paired_with">Associé à %1$s. Connectez-vous pour diffuser son écran.</string>
     <string name="pc_screen_pair_failed">Échec de l\'association : %1$s</string>

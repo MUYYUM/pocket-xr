@@ -39,9 +39,10 @@ object LaunchDisplay {
 
     /**
      * A root task on the phone's screen: its id and the package of its top (else base) activity. 1.6.43: [owner], the
-     * packages (comma separated) that started the task and its child tasks, when the shell gave them.
+     * packages (comma separated) that started the task and its child tasks, when the shell gave them. Unreleased: [visible],
+     * whether Android shows the root task now, null when the shell did not say.
      */
-    data class PhoneTask(val taskId: Int, val packageName: String, val owner: String? = null, val children: List<Int> = emptyList()) {
+    data class PhoneTask(val taskId: Int, val packageName: String, val owner: String? = null, val children: List<Int> = emptyList(), val visible: Boolean? = null) {
         /**
          * 1.6.45: the tasks that hold activities: the child tasks of a root that holds others (DeX's Desk), else the root
          * itself. A root's list may name the root too; that is the root.
@@ -64,10 +65,12 @@ object LaunchDisplay {
 
     /**
      * The shell's line for one phone task ([parse]'s input): "taskId package", then the owners' packages when known, then
-     * (1.6.45) its child task ids joined by ";", with "-" for none.
+     * (1.6.45) its child task ids joined by ";", with "-" for none, then (unreleased) "v" when the task is shown or "h"
+     * when it is hidden, if known.
      */
-    fun line(taskId: Int, packageName: String, owner: String? = null, children: List<Int> = emptyList()): String =
+    fun line(taskId: Int, packageName: String, owner: String? = null, children: List<Int> = emptyList(), visible: Boolean? = null): String =
         "$taskId $packageName" + when {
+            visible != null -> " ${owner ?: "-"} ${children.joinToString(";").ifEmpty { "-" }} ${if (visible) "v" else "h"}"
             children.isNotEmpty() -> " ${owner ?: "-"} ${children.joinToString(";")}"
             owner != null -> " $owner"
             else -> ""
@@ -82,6 +85,11 @@ object LaunchDisplay {
             id, pkg,
             parts.getOrNull(2)?.takeIf { it.isNotEmpty() && it != "-" },
             parts.getOrNull(3)?.split(';')?.mapNotNull { it.toIntOrNull() }.orEmpty(),
+            when (parts.getOrNull(4)) {
+                "v" -> true
+                "h" -> false
+                else -> null
+            },
         )
     }
 

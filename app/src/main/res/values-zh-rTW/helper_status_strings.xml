@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="core_shizuku_not_installed_helper">Pocket XR 小幫手未設定</string>
+    <string name="core_shizuku_not_running_helper">Pocket XR 小幫手未執行</string>
+    <string name="core_shizuku_no_permission_helper">Pocket XR 小幫手尚未獲得允許</string>
+    <string name="core_shizuku_ready_helper">Pocket XR 小幫手已就緒</string>
+    <string name="spatial_fix_open_shizuku_helper">啟動小幫手</string>
+    <string name="spatial_fix_allow_shizuku_helper">設定小幫手</string>
+    <string name="spatial_fix_get_shizuku_helper">設定小幫手</string>
+    <string name="spatial_flat_not_running_helper">平面模式：Pocket XR 小幫手未執行</string>
+    <string name="spatial_flat_not_running_reason_helper">應用程式面板需要 Pocket XR 小幫手。手機重新開機後它會停止，因此請輕觸「啟動小幫手」。必須開啟 Wi-Fi 和「無線偵錯」。</string>
+    <string name="spatial_flat_not_installed_helper">平面模式：Pocket XR 小幫手未設定</string>
+    <string name="spatial_flat_not_installed_reason_helper">應用程式面板需要 Pocket XR 小幫手。透過「無線偵錯」設定一次即可。</string>
+    <string name="helper_fix_starting">正在啟動 Pocket XR 小幫手…</string>
+    <string name="helper_fix_started">Pocket XR 小幫手正在執行。</string>
+    <string name="spatial_mode_needs_shizuku_helper">%1$s。應用程式面板需要它來建立虛擬顯示器。</string>
+    <string name="spatial_route_shell_next_helper">接著會嘗試 Pocket XR 小幫手</string>
+    <string name="spatial_route_start_shizuku_helper">%1$s：請啟動它，讓它改為進行連線</string>
+    <string name="spatial_wifi_needs_shizuku_helper">要在空間中讀取和變更 Wi-Fi，Pocket XR 小幫手必須正在執行。</string>
+    <string name="core_game_controller_gamepad_subtitle_helper">遊戲會視為真正遊戲手把的虛擬手把 (需要 Pocket XR 小幫手)</string>
+    <string name="home_shizuku_failed_too_helper">Pocket XR 小幫手也無法開啟 %1$s：%2$s</string>
+    <string name="home_refused_trying_shizuku_helper">Android 拒絕在眼鏡上開啟 %1$s (%2$s)。正在透過 Pocket XR 小幫手再試一次。</string>
+    <string name="home_opened_in_slot_shizuku_helper">已透過 Pocket XR 小幫手在眼鏡的位置 %2$s 開啟 %1$s。</string>
+    <string name="home_opened_full_screen_shizuku_helper">由於自由形式視窗已關閉，%1$s 透過 Pocket XR 小幫手在眼鏡上以全螢幕開啟。</string>
+    <string name="home_refused_start_shizuku_helper">Android 拒絕在眼鏡上開啟 %1$s。%2$s 啟動 Pocket XR 小幫手後，Pocket XR 就能以 shell 權限開啟它。手機重新開機後小幫手會停止。請在開啟 Wi-Fi 和「無線偵錯」的情況下，到 Pocket XR &gt;「設定」&gt;「Pocket XR 小幫手」重新啟動它。</string>
+    <string name="home_refused_setup_shizuku_helper">Android 拒絕在眼鏡上開啟 %1$s。%2$s 設定 Pocket XR 小幫手後，Pocket XR 就能以 shell 權限開啟它。它位於 Pocket XR &gt;「設定」&gt;「Pocket XR 小幫手」。</string>
+    <string name="sys_shizuku_not_running_helper">Pocket XR 小幫手未執行</string>
+    <string name="panel_shizuku_would_not_start_helper">Pocket XR 小幫手無法啟動面板服務：%1$s</string>
+    <string name="panel_service_not_connected_shizuku_helper">面板服務未連線 (Pocket XR 小幫手)</string>
+    <string name="space_waiting_shizuku_helper">正在等待 Pocket XR 小幫手</string>
+    <string name="space_shizuku_setup_helper">%1$s。請在手機上開啟 Pocket XR &gt;「設定」&gt;「Pocket XR 小幫手」。</string>
+    <string name="pad_shizuku_start_helper">Pocket XR 小幫手未執行。請啟動它以使用應用程式視窗。必須開啟 Wi-Fi 和「無線偵錯」。</string>
+    <string name="pad_shizuku_start_action_helper">輕觸這裡啟動</string>
+    <string name="head_usb_ethernet_helper">透過 Pocket XR 小幫手的 USB 乙太網路 (eth0、eth1)：</string>
+    <string name="head_routes_order_helper">路徑 (依嘗試順序：應用程式本身的 socket，然後是 Pocket XR 小幫手)：</string>
+    <string name="home_shizuku_setup_title_helper">一次性設定：Pocket XR 小幫手</string>
+    <string name="home_shizuku_why_helper">應用程式面板需要 Pocket XR 小幫手。有了它，Pocket XR 才能建立應用程式執行的虛擬顯示器、在其中啟動應用程式，並將你的點擊傳給應用程式。在此之前，應用程式會以平面 DeX 視窗開啟。不需要安裝任何東西。只要透過「無線偵錯」配對一次。</string>
+    <string name="home_shizuku_after_reboot_helper">手機重新開機後小幫手會停止。請在這裡或在「設定」&gt;「Pocket XR 小幫手」中輕觸「啟動小幫手」。必須開啟 Wi-Fi 和「無線偵錯」。</string>
+    <string name="home_secure_note_helper">受保護的影片在面板上會顯示為黑色。將視窗標示為安全的應用程式 (FLAG_SECURE、Netflix 等 DRM 影片、部分銀行應用程式) 無法擷取到面板中，即使使用 Pocket XR 小幫手也一樣。請在平面 DeX 模式中開啟這些應用程式。</string>
+    <string name="home_plain_display_help_helper">Pocket XR 小幫手執行時，連接眼鏡後會在空間工作階段期間關閉 DeX，讓空間填滿眼鏡。每項變更過的設定都會記錄下來，並在空間關閉或眼鏡拔除時還原。如果幾秒內沒有成功，DeX 會恢復，空間也會像以前一樣開啟。</string>
+    <string name="home_spatial_windows_detail_helper">螢幕大小、3D、眼距、視窗光暈和顏色、手部指標；Pocket XR 小幫手</string>
+    <string name="home_desktop_shizuku_note_helper">找不到嗎？Pocket XR 可以透過 Pocket XR 小幫手為你開啟相同的設定。</string>
+    <string name="home_desktop_shizuku_button_helper">透過 Pocket XR 小幫手開啟</string>
+    <string name="home_desktop_shizuku_not_running_helper">Pocket XR 小幫手未執行。請在「設定」&gt;「Pocket XR 小幫手」中啟動它。</string>
+    <string name="home_desktop_shizuku_permission_helper">Pocket XR 小幫手尚未就緒。請開啟「設定」&gt;「Pocket XR 小幫手」，然後再試一次。</string>
+    <string name="home_desktop_mode_on_helper">應用程式可以在眼鏡上開啟，但在你關閉這個選項之前，手機本身投放到眼鏡的功能及其模式都會保持關閉。需要 Pocket XR 小幫手。</string>
+    <string name="home_desktop_mode_off_button_helper">透過 Pocket XR 小幫手關閉</string>
+
+    <!-- The setup screen and the tour: one button that does the next missing step itself (stage 2). -->
+    <string name="helper_setup_intro">Pocket XR 會為空間及其應用程式視窗啟動自己的小幫手，不需要安裝任何東西。輕觸按鈕，Pocket XR 會帶你前往需要的每項設定。</string>
+    <string name="helper_setup_status_not_paired">尚未設定。</string>
+    <string name="helper_setup_status_stopped">已配對。小幫手未執行。</string>
+    <string name="helper_setup_status_starting">正在啟動小幫手…</string>
+    <string name="helper_setup_ready">已就緒。Pocket XR 小幫手正在執行。</string>
+    <string name="helper_setup_after_restart">手機重新啟動後，輕觸一次「啟動小幫手」即可。需要開啟 Wi-Fi。不需要重新配對。</string>
+    <string name="helper_setup_check_developer">開發人員選項已開啟</string>
+    <string name="helper_setup_check_wireless">無線偵錯已開啟</string>
+    <string name="helper_setup_check_paired">已與 Pocket XR 配對</string>
+    <string name="helper_setup_next_developer">「設定」會開啟「關於手機」。輕觸「版本號碼」7 次。三星手機上它在「軟體資訊」裡。之後 Pocket XR 會自動繼續。</string>
+    <string name="helper_setup_next_pair_wireless_off">「設定」會開啟「無線偵錯」。開啟它，輕觸「無線偵錯」這幾個字，再輕觸「使用配對碼配對裝置」。在 Pocket XR 的通知中輸入代碼。</string>
+    <string name="helper_setup_next_pair">「設定」會開啟「無線偵錯」。輕觸「無線偵錯」這幾個字，再輕觸「使用配對碼配對裝置」。在 Pocket XR 的通知中輸入代碼。</string>
+    <string name="helper_setup_next_wireless">「設定」會開啟「無線偵錯」。開啟後，小幫手會自動啟動。</string>
+    <string name="helper_setup_next_start">小幫手將在幾秒內啟動。需要開啟 Wi-Fi。</string>
+    <string name="helper_setup_wireless_off">小幫手無法連上「無線偵錯」。請在手機連上 Wi-Fi 時開啟它，小幫手會自動啟動。</string>
+    <string name="helper_setup_notif_paired_text">正在啟動小幫手。準備就緒後會回到 Pocket XR。</string>
+    <string name="helper_setup_notif_timeout">3 分鐘內沒有收到配對碼。在 Pocket XR 中輕觸「設定小幫手」重試。</string>
+    <string name="helper_setup_button_pair">使用配對碼配對</string>
+    <string name="helper_setup_button_notifications">允許通知</string>
+    <string name="helper_setup_pair_again">重新配對</string>
+    <string name="helper_setup_next_notifications">Pocket XR 的通知已關閉。配對碼需在通知中輸入，請開啟通知後回到這裡。</string>
+</resources>

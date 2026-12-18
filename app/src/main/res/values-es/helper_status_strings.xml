@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="core_shizuku_not_installed_helper">El asistente de Pocket XR no está configurado</string>
+    <string name="core_shizuku_not_running_helper">El asistente de Pocket XR no está en marcha</string>
+    <string name="core_shizuku_no_permission_helper">El asistente de Pocket XR aún no está permitido</string>
+    <string name="core_shizuku_ready_helper">El asistente de Pocket XR está listo</string>
+    <string name="spatial_fix_open_shizuku_helper">Iniciar asistente</string>
+    <string name="spatial_fix_allow_shizuku_helper">Configurar asistente</string>
+    <string name="spatial_fix_get_shizuku_helper">Configurar asistente</string>
+    <string name="spatial_flat_not_running_helper">Modo plano: el asistente de Pocket XR no está en marcha</string>
+    <string name="spatial_flat_not_running_reason_helper">Los paneles de apps necesitan el asistente de Pocket XR. Se detiene cuando el teléfono se reinicia, así que toca Iniciar asistente. El Wi-Fi y Depuración inalámbrica deben estar activados.</string>
+    <string name="spatial_flat_not_installed_helper">Modo plano: el asistente de Pocket XR no está configurado</string>
+    <string name="spatial_flat_not_installed_reason_helper">Los paneles de apps necesitan el asistente de Pocket XR. Configúralo una vez con Depuración inalámbrica.</string>
+    <string name="helper_fix_starting">Iniciando el asistente de Pocket XR…</string>
+    <string name="helper_fix_started">El asistente de Pocket XR está en marcha.</string>
+    <string name="spatial_mode_needs_shizuku_helper">%1$s. Los paneles de apps lo necesitan para crear sus pantallas virtuales.</string>
+    <string name="spatial_route_shell_next_helper">se probará después el asistente de Pocket XR</string>
+    <string name="spatial_route_start_shizuku_helper">%1$s: inícialo para que pueda conectarse en su lugar</string>
+    <string name="spatial_wifi_needs_shizuku_helper">Para leer y cambiar el Wi-Fi desde el Espacio, el asistente de Pocket XR debe estar en marcha.</string>
+    <string name="core_game_controller_gamepad_subtitle_helper">Un mando que los juegos ven como real (necesita el asistente de Pocket XR)</string>
+    <string name="home_shizuku_failed_too_helper">El asistente de Pocket XR tampoco pudo abrir %1$s: %2$s</string>
+    <string name="home_refused_trying_shizuku_helper">Android rechazó %1$s en las gafas (%2$s). Reintentando a través del asistente de Pocket XR.</string>
+    <string name="home_opened_in_slot_shizuku_helper">%1$s se abrió en el hueco %2$s de las gafas a través del asistente de Pocket XR.</string>
+    <string name="home_opened_full_screen_shizuku_helper">%1$s se abrió a pantalla completa en las gafas a través del asistente de Pocket XR porque las ventanas libres están desactivadas.</string>
+    <string name="home_refused_start_shizuku_helper">Android rechazó %1$s en las gafas.%2$s Inicia el asistente de Pocket XR y Pocket XR podrá abrirla con permisos de shell. El asistente se detiene cuando el teléfono se reinicia. Vuelve a iniciarlo en Pocket XR, Ajustes, Asistente de Pocket XR, con el Wi-Fi y Depuración inalámbrica activados.</string>
+    <string name="home_refused_setup_shizuku_helper">Android rechazó %1$s en las gafas.%2$s Configura el asistente de Pocket XR y Pocket XR podrá abrirla con permisos de shell. Lo encontrarás en Pocket XR, Ajustes, Asistente de Pocket XR.</string>
+    <string name="sys_shizuku_not_running_helper">El asistente de Pocket XR no está en marcha</string>
+    <string name="panel_shizuku_would_not_start_helper">El asistente de Pocket XR no pudo iniciar el servicio de paneles: %1$s</string>
+    <string name="panel_service_not_connected_shizuku_helper">El servicio de paneles no está conectado (asistente de Pocket XR)</string>
+    <string name="space_waiting_shizuku_helper">Esperando al asistente de Pocket XR</string>
+    <string name="space_shizuku_setup_helper">%1$s. En el teléfono, abre Pocket XR, Ajustes, Asistente de Pocket XR.</string>
+    <string name="pad_shizuku_start_helper">El asistente de Pocket XR no está en marcha. Inícialo para las ventanas de apps. El Wi-Fi y Depuración inalámbrica deben estar activados.</string>
+    <string name="pad_shizuku_start_action_helper">Toca aquí para iniciarlo</string>
+    <string name="head_usb_ethernet_helper">Ethernet USB (eth0, eth1) a través del asistente de Pocket XR:</string>
+    <string name="head_routes_order_helper">Rutas, en el orden en que se prueban (el socket propio de la app y luego el asistente de Pocket XR):</string>
+    <string name="home_shizuku_setup_title_helper">Configuración única: asistente de Pocket XR</string>
+    <string name="home_shizuku_why_helper">Los paneles de apps necesitan el asistente de Pocket XR. Permite que Pocket XR cree las pantallas virtuales donde se ejecutan las apps, las inicie allí y les pase tus clics. Hasta entonces, las apps se abren como ventanas planas de DeX. No hay nada que instalar. Lo vinculas una vez con Depuración inalámbrica.</string>
+    <string name="home_shizuku_after_reboot_helper">El asistente se detiene cuando el teléfono se reinicia. Toca Iniciar asistente aquí o en Ajustes, Asistente de Pocket XR. El Wi-Fi y Depuración inalámbrica deben estar activados.</string>
+    <string name="home_secure_note_helper">Los vídeos protegidos se ven en negro en los paneles. Las apps que marcan sus ventanas como seguras (FLAG_SECURE, vídeo con DRM como Netflix, algunas apps de bancos) no se pueden capturar en un panel, ni siquiera con el asistente de Pocket XR. Ábrelas en el modo plano de DeX.</string>
+    <string name="home_plain_display_help_helper">Con el asistente de Pocket XR en marcha, DeX se desactiva durante la sesión del Espacio al conectar las gafas, para que el Espacio pueda llenarlas. Cada ajuste cambiado se registra y se restaura cuando el Espacio se cierra o se desconectan las gafas. Si no funciona en unos segundos, DeX vuelve y el Espacio se abre como antes.</string>
+    <string name="home_spatial_windows_detail_helper">Tamaño de pantalla, 3D, distancia entre ojos, brillo y color de ventanas, puntero de mano; asistente de Pocket XR</string>
+    <string name="home_desktop_shizuku_note_helper">¿No los encuentras? Pocket XR puede activar esos mismos ajustes por ti a través del asistente de Pocket XR.</string>
+    <string name="home_desktop_shizuku_button_helper">Activar con el asistente de Pocket XR</string>
+    <string name="home_desktop_shizuku_not_running_helper">El asistente de Pocket XR no está en marcha. Inícialo en Ajustes, Asistente de Pocket XR.</string>
+    <string name="home_desktop_shizuku_permission_helper">El asistente de Pocket XR aún no está listo. Abre Ajustes, Asistente de Pocket XR, y vuelve a intentarlo.</string>
+    <string name="home_desktop_mode_on_helper">Las apps pueden abrirse en las gafas, pero la transmisión propia del teléfono a las gafas y sus modos siguen desactivados hasta que desactives esto. Necesita el asistente de Pocket XR.</string>
+    <string name="home_desktop_mode_off_button_helper">Desactivar con el asistente de Pocket XR</string>
+
+    <!-- The setup screen and the tour: one button that does the next missing step itself (stage 2). -->
+    <string name="helper_setup_intro">Pocket XR inicia su propio asistente para el Space y sus ventanas de apps. No hay nada que instalar. Toca el botón y Pocket XR te lleva a cada ajuste que necesita.</string>
+    <string name="helper_setup_status_not_paired">Aún no está configurado.</string>
+    <string name="helper_setup_status_stopped">Vinculado. El asistente no está en marcha.</string>
+    <string name="helper_setup_status_starting">Iniciando el asistente…</string>
+    <string name="helper_setup_ready">Listo. El asistente de Pocket XR está en marcha.</string>
+    <string name="helper_setup_after_restart">Cuando el teléfono se reinicie, toca Iniciar asistente una vez. El Wi-Fi tiene que estar activado. No hace falta vincular de nuevo.</string>
+    <string name="helper_setup_check_developer">Opciones de desarrollador activadas</string>
+    <string name="helper_setup_check_wireless">Depuración inalámbrica activada</string>
+    <string name="helper_setup_check_paired">Vinculado con Pocket XR</string>
+    <string name="helper_setup_next_developer">Ajustes se abre en Acerca del teléfono. Toca Número de compilación 7 veces. En Samsung está dentro de Información de software. Pocket XR sigue solo.</string>
+    <string name="helper_setup_next_pair_wireless_off">Ajustes se abre en Depuración inalámbrica. Actívala, toca las palabras Depuración inalámbrica y luego \"Vincular dispositivo con código de vinculación\". Escribe el código en la notificación de Pocket XR.</string>
+    <string name="helper_setup_next_pair">Ajustes se abre en Depuración inalámbrica. Toca las palabras Depuración inalámbrica y luego \"Vincular dispositivo con código de vinculación\". Escribe el código en la notificación de Pocket XR.</string>
+    <string name="helper_setup_next_wireless">Ajustes se abre en Depuración inalámbrica. Actívala y el asistente se inicia solo.</string>
+    <string name="helper_setup_next_start">El asistente se inicia en unos segundos. El Wi-Fi tiene que estar activado.</string>
+    <string name="helper_setup_wireless_off">El asistente no pudo llegar a Depuración inalámbrica. Actívala, con el teléfono en Wi-Fi, y el asistente se inicia solo.</string>
+    <string name="helper_setup_notif_paired_text">Iniciando el asistente. Pocket XR vuelve cuando esté listo.</string>
+    <string name="helper_setup_notif_timeout">No llegó ningún código de vinculación en 3 minutos. Toca Configurar asistente en Pocket XR para intentarlo de nuevo.</string>
+    <string name="helper_setup_button_pair">Vincular con código</string>
+    <string name="helper_setup_button_notifications">Permitir notificaciones</string>
+    <string name="helper_setup_pair_again">Vincular de nuevo</string>
+    <string name="helper_setup_next_notifications">Las notificaciones de Pocket XR están desactivadas. El código de vinculación se escribe en una notificación. Actívalas y vuelve aquí.</string>
+</resources>

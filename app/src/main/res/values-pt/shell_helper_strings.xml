@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="shell_helper_title">Auxiliar do Pocket XR</string>
+    <string name="home_shell_helper">Auxiliar do Pocket XR</string>
+    <string name="home_shell_helper_running">Em execução</string>
+    <string name="home_shell_helper_starting">A iniciar…</string>
+    <string name="home_shell_helper_stopped">Sincronizado, não está em execução</string>
+    <string name="home_shell_helper_not_set_up">Não configurado</string>
+    <string name="home_shell_helper_shizuku">A usar o Shizuku</string>
+    <string name="shell_helper_tried">Testado num Galaxy Z Flip 7. Se algo falhar, toque em Enviar registos.</string>
+    <string name="shell_helper_stop">Parar</string>
+    <string name="shell_helper_forget">Esquecer sincronização</string>
+    <string name="shell_helper_problem">Último problema</string>
+    <string name="shell_helper_send_logs">Enviar registos</string>
+    <string name="shell_helper_shizuku_hint">Já usa o Shizuku?</string>
+    <string name="shell_helper_use_shizuku">Usar o Shizuku em vez disso</string>
+    <string name="shell_helper_using_shizuku">O Pocket XR está a usar o Shizuku. O auxiliar próprio não é usado.</string>
+    <string name="shell_helper_use_helper">Usar o auxiliar do Pocket XR em vez disso</string>
+    <string name="shell_helper_channel">Pareamento do auxiliar do Pocket XR</string>
+    <string name="shell_helper_notif_searching_title">A aguardar o código de sincronização</string>
+    <string name="shell_helper_notif_searching_text">Na Depuração sem fios, toque em \"Sincronizar dispositivo com código de sincronização\".</string>
+    <string name="shell_helper_notif_found_title">Código de sincronização encontrado</string>
+    <string name="shell_helper_notif_found_text">Toque em Introduzir código e escreva o código de 6 dígitos que a Depuração sem fios mostra.</string>
+    <string name="shell_helper_notif_reply">Introduzir código</string>
+    <string name="shell_helper_notif_code_label">Código de 6 dígitos</string>
+    <string name="shell_helper_notif_bad_code">Isso não é um código de 6 dígitos. Tente novamente.</string>
+    <string name="shell_helper_notif_pairing">A sincronizar…</string>
+    <string name="shell_helper_notif_paired_title">O Pocket XR está sincronizado</string>
+    <string name="shell_helper_notif_failed_title">A sincronização não funcionou</string>
+</resources>

@@ -47,9 +47,13 @@ class CornerHandle1115Test {
         }
         assertEquals(PanelZone.CORNER, aimed(edgeYaw, edgePitch).hover?.zone)
         assertEquals(PanelZone.CORNER, aimed(panel.widthDeg / 2f + 1f, -panel.heightDeg / 2f - 1f).hover?.zone)
-        // The drawn handle is caught where it is drawn.
-        for (r in PanelCurve.cornerBracket(panel)) {
-            assertEquals(PanelZone.CORNER, PanelHitTester.hit(Ray(Vec3.ZERO, PanelCurve.vertex(r, 0f, 0f).normalized()), panel)?.zone)
+        // The drawn handle is caught where it is drawn (1.6.64: the corner arc, at rest and on the handle).
+        for (shape in listOf(CornerArc.shape(panel, 0f, 0f, 0f), CornerArc.shape(panel, 1f, 1f, 1f))) {
+            for (t in listOf(0f, 0.5f, 1f)) {
+                val (u, v) = CornerArc.pathPoint(panel, shape, t)
+                val at = PanelCurve.point(panel, u - 0.5f, 0.5f - v)
+                assertEquals(PanelZone.CORNER, PanelHitTester.hit(Ray(Vec3.ZERO, at.normalized()), panel)?.zone)
+            }
         }
     }
 

@@ -2,7 +2,7 @@
 
 Pocket XR runs with powerful permissions:
 - an accessibility service that taps on the glasses' display;
-- shell access through Shizuku, to create windows and start apps;
+- shell access through its own helper, started over Wireless debugging, to create windows and start apps;
 - access to the glasses' camera and their USB network.
 
 Please report anything that could let another app or person misuse those permissions **privately**, not in a public

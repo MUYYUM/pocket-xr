@@ -8,9 +8,11 @@
     <string name="wallpaper_dusk">夕暮れ</string>
     <string name="wallpaper_aurora">オーロラ</string>
     <string name="wallpaper_studio">スタジオ</string>
+    <string name="wallpaper_ringed_planet">環のある惑星</string>
     <string name="wallpaper_picture">自分の画像</string>
     <string name="wallpaper_brightness">明るさ: %1$d %%</string>
     <string name="wallpaper_picture_width">画像の幅: %1$d°</string>
+    <string name="wallpaper_turn">回転: %1$d°</string>
     <string name="wallpaper_picture_help">360°パノラマ（幅が高さの2倍）はあなたの周り全体に広がります。それ以外の画像は前方の大きなスクリーンになり、画像自身の色で周りを照らします。</string>
     <string name="wallpaper_choose">画像を選ぶ</string>
     <string name="wallpaper_change">別の画像を選ぶ</string>
@@ -18,4 +20,9 @@
     <string name="wallpaper_saved_panorama">パノラマの準備完了: %1$d × %2$d、周り全体に</string>
     <string name="wallpaper_not_saved">その画像を開けませんでした</string>
     <string name="wallpaper_chosen">%1$s、選択中</string>
+    <!-- Unreleased: the lenses' dimming film darkened behind a wallpaper (XREAL Aura and others with one) -->
+    <string name="wallpaper_darken">レンズを暗くする</string>
+    <string name="wallpaper_darken_help">対応しているグラスでは、レンズが暗くなり、シーンが部屋を覆います。オフにすると、シーン越しに部屋が見えます。</string>
+    <string name="wallpaper_motion">動き</string>
+    <string name="wallpaper_motion_help">オーロラ、星、雲、ちりがゆっくり動きます。オフにすると、シーンは止まったままです。</string>
 </resources>

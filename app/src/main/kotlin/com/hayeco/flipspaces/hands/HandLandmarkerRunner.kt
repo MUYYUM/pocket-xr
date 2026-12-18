@@ -334,6 +334,7 @@ class HandLandmarkerRunner(
             building = npuBuilding,
             failed = npuBuildFailed,
             mediaPipeOnGpu = delegate == "GPU",
+            phoneHasNpu = NpuHandEngine.phoneHasNpu,
         )
         when (step) {
             com.hayeco.flipspaces.core.hands.NpuHandsSwitch.Step.KEEP -> if (!wanted) npuBuildFailed = false

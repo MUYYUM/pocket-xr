@@ -87,6 +87,9 @@ data class UvcCamera(
     val uvcVersion: Int,
     val controlInterface: Int,
     val streaming: List<UvcStreamingInterface>,
+    /** The camera terminal's and the processing unit's ids, for their controls (exposure, backlight); -1 when none. */
+    val cameraTerminalId: Int = -1,
+    val processingUnitId: Int = -1,
 ) {
     val versionLabel: String
         get() = "${uvcVersion shr 8}.${uvcVersion shr 4 and 0xF}" + (uvcVersion and 0xF).let { if (it != 0) "$it" else "" }
@@ -115,6 +118,9 @@ object UvcDescriptorParser {
     private const val SC_VIDEOSTREAMING = 0x02
 
     private const val VC_HEADER = 0x01
+    private const val VC_INPUT_TERMINAL = 0x02
+    private const val VC_PROCESSING_UNIT = 0x05
+    private const val ITT_CAMERA = 0x0201
     private const val VS_INPUT_HEADER = 0x01
     private const val VS_FORMAT_UNCOMPRESSED = 0x04
     private const val VS_FRAME_UNCOMPRESSED = 0x05
@@ -126,6 +132,66 @@ object UvcDescriptorParser {
     private const val VS_FRAME_H264 = 0x14
 
     /**
+     * The video control interface's terminals and units with the controls each offers (bmControls as hex, and the
+     * camera terminal and processing unit controls by name), one line each, for the log: what can be set on the
+     * camera (exposure, backlight compensation, gain). 8 December 2026, for the XREAL Eye's dark pictures.
+     */
+    fun videoControlLines(raw: ByteArray): List<String> {
+        val out = mutableListOf<String>()
+        var inControl = false
+        var i = 0
+        while (i + 2 <= raw.size) {
+            val len = u8(raw, i)
+            if (len < 2 || i + len > raw.size) break
+            val type = u8(raw, i + 1)
+            val d = raw.copyOfRange(i, i + len)
+            if (type == DT_INTERFACE && len >= 9) inControl = u8(d, 5) == CC_VIDEO && u8(d, 6) == SC_VIDEOCONTROL
+            if (type == CS_INTERFACE && inControl && len >= 4) {
+                val hex = d.joinToString(" ") { "%02x".format(it.toInt() and 0xFF) }
+                out += when (u8(d, 2)) {
+                    0x02 -> if (len >= 15 && u16(d, 4) == 0x0201) {
+                        val size = u8(d, 14)
+                        "Camera terminal ${u8(d, 3)}: ${bits(d, 15, size, CT_CONTROLS)} [$hex]"
+                    } else "Input terminal ${u8(d, 3)} type ${"%04x".format(u16(d, 4))} [$hex]"
+                    0x05 -> if (len >= 8) {
+                        val size = u8(d, 7)
+                        "Processing unit ${u8(d, 3)}: ${bits(d, 8, size, PU_CONTROLS)} [$hex]"
+                    } else "Processing unit [$hex]"
+                    0x06 -> "Extension unit ${u8(d, 3)} [$hex]"
+                    0x03 -> "Output terminal ${u8(d, 3)} [$hex]"
+                    0x01 -> "Video control header [$hex]"
+                    else -> "Video control descriptor ${u8(d, 2)} [$hex]"
+                }
+            }
+            i += len
+        }
+        return out
+    }
+
+    private fun bits(d: ByteArray, at: Int, size: Int, names: List<String>): String {
+        val on = mutableListOf<String>()
+        for (b in 0 until size * 8) {
+            val byte = at + b / 8
+            if (byte >= d.size) break
+            if ((d[byte].toInt() shr (b % 8)) and 1 == 1) on += names.getOrElse(b) { "bit $b" }
+        }
+        return if (on.isEmpty()) "no controls" else on.joinToString(", ")
+    }
+
+    private val CT_CONTROLS = listOf(
+        "scanning mode", "auto-exposure mode", "auto-exposure priority", "exposure time (absolute)", "exposure time (relative)",
+        "focus (absolute)", "focus (relative)", "iris (absolute)", "iris (relative)", "zoom (absolute)", "zoom (relative)",
+        "pan/tilt (absolute)", "pan/tilt (relative)", "roll (absolute)", "roll (relative)", "bit 15", "bit 16", "focus auto",
+        "privacy", "focus (simple)", "window", "region of interest",
+    )
+    private val PU_CONTROLS = listOf(
+        "brightness", "contrast", "hue", "saturation", "sharpness", "gamma", "white balance temperature",
+        "white balance component", "backlight compensation", "gain", "power line frequency", "hue auto",
+        "white balance temperature auto", "white balance component auto", "digital multiplier", "digital multiplier limit",
+        "analog video standard", "analog video lock status", "contrast auto",
+    )
+
+    /**
      * Parses raw descriptors (as from UsbDeviceConnection.getRawDescriptors: the device
      * descriptor followed by the active configuration). Returns null when there is no video
      * interface. Malformed descriptors end the walk instead of throwing.
@@ -133,6 +199,8 @@ object UvcDescriptorParser {
     fun parse(raw: ByteArray): UvcCamera? {
         var uvcVersion = 0
         var controlInterface = -1
+        var cameraTerminalId = -1
+        var processingUnitId = -1
         val streaming = linkedMapOf<Int, StreamingBuilder>()
         var current: StreamingBuilder? = null
         var currentAlt = 0
@@ -177,6 +245,8 @@ object UvcDescriptorParser {
                     val s = current
                     if (s == null) {
                         if (subtype == VC_HEADER && len >= 5) uvcVersion = u16(d, 3)
+                        if (subtype == VC_INPUT_TERMINAL && len >= 8 && u16(d, 4) == ITT_CAMERA && cameraTerminalId < 0) cameraTerminalId = u8(d, 3)
+                        if (subtype == VC_PROCESSING_UNIT && len >= 4 && processingUnitId < 0) processingUnitId = u8(d, 3)
                     } else {
                         when (subtype) {
                             VS_INPUT_HEADER -> if (len >= 7) s.endpoint = u8(d, 6)
@@ -212,7 +282,7 @@ object UvcDescriptorParser {
         }
         closeFormat()
         if (controlInterface < 0 && streaming.isEmpty()) return null
-        return UvcCamera(uvcVersion, controlInterface, streaming.values.map { it.build() })
+        return UvcCamera(uvcVersion, controlInterface, streaming.values.map { it.build() }, cameraTerminalId, processingUnitId)
     }
 
     private fun frame(d: ByteArray, len: Int, maxFrameAt: Int, defaultAt: Int, typeAt: Int, listAt: Int): UvcFrame {

@@ -98,6 +98,10 @@ def seed_settings(seed_from, dst):
         video[k]["variant"] = "Scale"
         video[k]["Scale"] = 1.0
     video["preferred_fps"] = 60.0
+    # Constant bitrate with filler data, or AMD's encoder sends near-empty frames after a still picture and the glasses
+    # freeze on the last one (5 December 2026).
+    video["encoder_config"]["rate_control_mode"]["variant"] = "Cbr"
+    video["encoder_config"]["filler_data"] = True
     st["headset"]["controllers"]["content"]["hand_tracking_interaction"]["enabled"] = False
     json.dump(s, open(os.path.join(dst, "session.json"), "w", encoding="utf-8"), indent=2)
 

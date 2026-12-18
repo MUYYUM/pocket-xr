@@ -93,10 +93,32 @@ class PanelHostService : IPanelHost.Stub() {
     @Volatile private var events: IPanelEvents? = null
     private val callbackClass: Class<*> by lazy { Class.forName("android.hardware.display.IVirtualDisplayCallback") }
 
+    /**
+     * Unreleased (built-in shell helper): in Pocket XR's own helper this service shares the process with the helper,
+     * so [destroy] releases everything but leaves the process running. Shizuku's user service exits as before.
+     */
+    @Volatile var exitOnDestroy = true
+
+    /** Unreleased (built-in shell helper): the one uid let in besides this process, or -1 for any (Shizuku checks callers itself). */
+    @Volatile var onlyCallerUid = -1
+
+    override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
+        val only = onlyCallerUid
+        if (only >= 0 && code in FIRST_CALL_TRANSACTION..LAST_CALL_TRANSACTION) {
+            val caller = Binder.getCallingUid()
+            if (!com.hayeco.flipspaces.core.shell.HelperCallers.allowed(caller, only, android.os.Process.myUid())) {
+                throw SecurityException("Pocket XR's panel host only answers Pocket XR (call $code from uid $caller)")
+            }
+        }
+        return super.onTransact(code, data, reply, flags)
+    }
+
     override fun destroy() {
         gamepadClose()
         tokens.keys.toList().forEach { releaseDisplay(it) }
-        System.exit(0)
+        if (exitOnDestroy) System.exit(0)
+        // The helper makes a new panel host on the next ask; this one only stops its Joy-Cons.
+        runCatching { joyCons.stop() }
     }
 
     override fun lastError(): String? = error
@@ -309,6 +331,23 @@ class PanelHostService : IPanelHost.Stub() {
         .firstOrNull { it.contains("mPackageName='$SHELL_PACKAGE'") && it.contains(STREAMING_PROFILE) && !it.contains("mRevoked=true") }
         ?.let { Regex("mId=(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }
 
+    /**
+     * 1.6.78 (a tester on a VITURE neckband, issue #273: every window refused with "packageName must match the calling
+     * uid" on Android 13): the package createVirtualDisplay is given, one this process's own uid owns
+     * ([com.hayeco.flipspaces.core.spatial.PanelCaller.packageFor]); the shell's when the uid owns none (root).
+     */
+    private val callerPackage: String by lazy {
+        val uid = android.os.Process.myUid()
+        val owned = runCatching {
+            val pm = service("package", "android.content.pm.IPackageManager")
+            @Suppress("UNCHECKED_CAST")
+            (method(pm, "getPackagesForUid") { it.parameterTypes.size == 1 }.invoke(pm, uid) as? Array<String>)?.toList()
+        }.getOrNull()
+        com.hayeco.flipspaces.core.spatial.PanelCaller.packageFor(owned, SHELL_PACKAGE).also {
+            logI("panel service runs as uid $uid (packages ${owned ?: "none"}); window displays are made in the name of $it")
+        }
+    }
+
     private fun create(name: String, width: Int, height: Int, dpi: Int, flags: Int, surface: Surface, refreshRate: Float, asked: Boolean): Int = guard(-1) {
         // 1.1.1 (an S20 FE on Android 11, a Retroid Nova on 13): panels below Android 14 too. The display goes on the
         // shell's virtual device only on 14 and up; below, it is a plain virtual display, as with the switch off.
@@ -342,13 +381,22 @@ class PanelHostService : IPanelHost.Stub() {
                 when {
                     type == config.javaClass -> config
                     type == callbackClass -> token
-                    type == String::class.java -> SHELL_PACKAGE
+                    type == String::class.java -> callerPackage
                     type == Int::class.javaPrimitiveType -> 0
                     type == Boolean::class.javaPrimitiveType -> false
                     else -> null // IMediaProjection and anything newer
                 }
             }
-            method.invoke(displayManager, *args.toTypedArray()) as Int
+            try {
+                method.invoke(displayManager, *args.toTypedArray()) as Int
+            } catch (e: InvocationTargetException) {
+                // 1.6.78 (issue #273): root owns no package, so Android refuses every window; say so once, plainly.
+                val uid = android.os.Process.myUid()
+                if (!com.hayeco.flipspaces.core.spatial.PanelCaller.rootRefused(uid, e.targetException?.message)) throw e
+                error = com.hayeco.flipspaces.core.spatial.PanelCaller.ROOT_REFUSED
+                logW("$name: ${describe(e)}: ${com.hayeco.flipspaces.core.spatial.PanelCaller.ROOT_REFUSED}; start Shizuku with wireless debugging")
+                return@guard -1
+            }
         }
         if (id < 0) {
             error = "DisplayManager returned display id $id"
@@ -596,6 +644,9 @@ class PanelHostService : IPanelHost.Stub() {
             process.destroy()
             return@guardText "am start did not finish in 10 seconds. Output: $output"
         }
+        // 1.6.84 (issue #273, a VITURE neckband): windows started fine and were empty seconds later; what `am start` said
+        // on success (a "Warning: ... brought to the front" or a plain Starting line) was never kept.
+        logI("am start $packageName on display $displayId (exit ${process.exitValue()}): ${output.trim().lines().joinToString(" | ").take(300)}")
         ShellLaunch.failureIn(process.exitValue(), output)?.message
     }
 
@@ -608,6 +659,20 @@ class PanelHostService : IPanelHost.Stub() {
             process.destroy()
             return@guardText "am start did not finish in 10 seconds. Output: $output"
         }
+        ShellLaunch.failureIn(process.exitValue(), output)?.message
+    }
+
+    /** Bridge test 11: [PanelDisplays.fullScreenCommand], the app full screen on [displayId] from its first frame. */
+    override fun launchFullScreen(displayId: Int, packageName: String, activityName: String): String? = guardText {
+        val process = ProcessBuilder(PanelDisplays.fullScreenCommand(displayId, packageName, activityName))
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().readText()
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            process.destroy()
+            return@guardText "am start did not finish in 10 seconds. Output: $output"
+        }
+        logI("full screen start of $packageName on display $displayId (am start --windowingMode 1): ${output.trim().lines().lastOrNull().orEmpty()}")
         ShellLaunch.failureIn(process.exitValue(), output)?.message
     }
 
@@ -1470,7 +1535,10 @@ class PanelHostService : IPanelHost.Stub() {
             // sign-in picker) fills it.
             // 1.6.45: and its child tasks' ids, so a task the app was seen in is known again under another name.
             val children = (field(r, "childTaskIds") as? IntArray)?.toList().orEmpty()
-            com.hayeco.flipspaces.core.spatial.LaunchDisplay.line(id, pkg, owners(r).joinToString(",").ifEmpty { null }, children)
+            // Unreleased: and whether Android shows it, so an app whose Back sent its task to the back is seen as behind
+            // the Space ([com.hayeco.flipspaces.core.spatial.ProtectedTasks.behind]).
+            val visible = taskField(r, "isVisible") as? Boolean
+            com.hayeco.flipspaces.core.spatial.LaunchDisplay.line(id, pkg, owners(r).joinToString(",").ifEmpty { null }, children, visible)
         }.toTypedArray()
     }
 

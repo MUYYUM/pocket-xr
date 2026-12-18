@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unreleased (built-in helper, stage 2): Translated into every locale (machine-written, not yet reviewed). -->
+<resources>
+    <string name="shell_helper_title">Pocket XR helper</string>
+    <!-- The row in the main Settings list and its one-line status. -->
+    <string name="home_shell_helper">Pocket XR helper</string>
+    <string name="home_shell_helper_running">Running</string>
+    <string name="home_shell_helper_starting">Starting…</string>
+    <string name="home_shell_helper_stopped">Paired, not running</string>
+    <string name="home_shell_helper_not_set_up">Not set up</string>
+    <string name="home_shell_helper_shizuku">Using Shizuku</string>
+    <!-- The setup screen. -->
+    <string name="shell_helper_tried">Tried on a Galaxy Z Flip 7. If something fails, tap Send logs.</string>
+    <string name="shell_helper_stop">Stop</string>
+    <string name="shell_helper_forget">Forget pairing</string>
+    <string name="shell_helper_problem">Last problem</string>
+    <string name="shell_helper_send_logs">Send logs</string>
+    <!-- The choice of backend: the helper by default, Shizuku for someone who already uses it. -->
+    <string name="shell_helper_shizuku_hint">Already use Shizuku?</string>
+    <string name="shell_helper_use_shizuku">Use Shizuku instead</string>
+    <string name="shell_helper_using_shizuku">Pocket XR is using Shizuku. Its own helper isn\'t used.</string>
+    <string name="shell_helper_use_helper">Use Pocket XR\'s helper instead</string>
+    <!-- The pairing notification. -->
+    <string name="shell_helper_channel">Pocket XR helper pairing</string>
+    <string name="shell_helper_notif_searching_title">Waiting for the pairing code</string>
+    <string name="shell_helper_notif_searching_text">In Wireless debugging, tap \"Pair device with pairing code\".</string>
+    <string name="shell_helper_notif_found_title">Pairing code found</string>
+    <string name="shell_helper_notif_found_text">Tap Enter code and type the 6-digit code Wireless debugging shows.</string>
+    <string name="shell_helper_notif_reply">Enter code</string>
+    <string name="shell_helper_notif_code_label">6-digit code</string>
+    <string name="shell_helper_notif_bad_code">That isn\'t a 6-digit code. Try again.</string>
+    <string name="shell_helper_notif_pairing">Pairing…</string>
+    <string name="shell_helper_notif_paired_title">Pocket XR is paired</string>
+    <string name="shell_helper_notif_failed_title">Pairing didn\'t work</string>
+</resources>

@@ -129,7 +129,8 @@ object ControlSheets {
             }
             ControlPage.WIFI -> {
                 if (!s.wifi.available) {
-                    message(UiText.get("spatial_wifi_needs_shizuku", "Wi-Fi needs Shizuku running to be read and changed from the Space."), UiText.get("spatial_wifi_add_in_settings", "Add networks in the phone's Wi-Fi settings, opened here as a window."))
+                    // Unreleased (built-in helper, stage 2): names the helper while it is the backend.
+                    message(com.hayeco.flipspaces.core.shell.ShellWording.get("spatial_wifi_needs_shizuku", "Wi-Fi needs Shizuku running to be read and changed from the Space.", "Wi-Fi needs the Pocket XR helper running to be read and changed from the Space."), UiText.get("spatial_wifi_add_in_settings", "Add networks in the phone's Wi-Fi settings, opened here as a window."))
                     button(ControlItem.WifiAdd, pad, 480f)
                     y += ControlCenterLayout.ROW_H
                 } else {

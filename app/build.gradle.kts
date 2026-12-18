@@ -19,9 +19,9 @@ android {
         resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
         minSdk = 30
         targetSdk = 36
-        // 2.7.0: upgraded AI 3D depth relief (fit-inside UV mapping, crisp guided bounds, 20-step POM stereo, host controls).
-        versionCode = 280
-        versionName = "2.7.0"
+        // 2.8.0 (325): synced upstream v1.6.97 + full-stack power optimizations, AI 3D relief & multi-host wireless streaming.
+        versionCode = 325
+        versionName = "2.8.0"
         // The Flip 7 is arm64; MediaPipe's native code for other ABIs only adds size.
         ndk { abiFilters += "arm64-v8a" }
         // 1.5.2: Google Play requires every native library to load on 16 KB memory pages. NDK r27 still links with 4 KB
@@ -178,12 +178,14 @@ dependencies {
     if ((findProperty("pocketxr.play") as String?) == "true") implementation(project(":addon-play"))
     // 1.6.26: the tip through Google Play (src/playtip/TipJar.kt), in the Play build only. It adds the BILLING permission.
     if ((findProperty("pocketxr.play") as String?) == "true") implementation(libs.billing.ktx)
+    // Unreleased (Mike, 12 Dec 2026): Google Play's in-app rating sheet (src/playtip/ReviewPrompt.kt), in the Play build only.
+    if ((findProperty("pocketxr.play") as String?) == "true") implementation(libs.play.review)
 
     // OpenXR: the Java side of Monado, built from the pocket-xr branch of our Monado fork (docs/OPENXR.md).
     implementation(files("libs/monado/monado-ipc.aar", "libs/monado/monado-auxiliary.aar"))
     // PC VR on an Android XR device (pcvr/PcVrXrActivity): the Khronos OpenXR loader, opened only by that activity's
     // native code (src/main/cpp/pocketxr_pcvr_xr.cpp), to reach the device's own OpenXR runtime.
-    implementation("org.khronos.openxr:openxr_loader_for_android:1.1.49")
+    implementation("org.khronos.openxr:openxr_loader_for_android:1.1.65")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -195,6 +197,11 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    // Unreleased: the built-in shell helper (platform/helper), a second way to the shell user beside Shizuku.
+    // Its Bouncy Castle (bcprov-jdk15to18 1.81) is left out: the app already has bcprov-jdk18on 1.87 (PC screens), the
+    // same classes, newer.
+    implementation(libs.libadb.android) { exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18") }
+    implementation(libs.conscrypt.android)
     implementation(libs.mediapipe.tasks.vision)
     // 0.5.43: the hand models on the Exynos 2500's NPU (NpuHandEngine). The AAR's libLiteRt.so is replaced by our own
     // LiteRT v2.3.2 build in jniLibs, which exports what the Samsung dispatch needs. 0.5.96: the NPU models and that
@@ -212,9 +219,9 @@ dependencies {
     implementation("androidx.fragment:fragment:1.9.1")
     // PC screens: what Moonlight's stream code uses, at moonlight-android's versions: OkHttp for the host's HTTP API and
     // Bouncy Castle for the client certificate that pairing makes.
-    implementation("com.squareup.okhttp3:okhttp:5.5.0")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.85.2")
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
 
     testImplementation(libs.junit)
     // 1.1.14: Send logs to Mike and the Head tracking switch, tested on Robolectric (app/src/test).
@@ -242,4 +249,10 @@ tasks.matching { it.name == "minifyReleaseWithR8" }.configureEach {
             throw GradleException("R8 removed what pairing with a PC needs (proguard-rules.pro): " + removed.joinToString())
         }
     }
+}
+
+// Unreleased (built-in shell helper): conscrypt-android's classes would shadow the desktop Conscrypt Robolectric runs on,
+// and its Android native library does not load on a PC, so the unit tests leave it out.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
 }

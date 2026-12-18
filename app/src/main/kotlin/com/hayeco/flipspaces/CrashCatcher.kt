@@ -68,6 +68,9 @@ object CrashCatcher {
         )
     }
 
+    /** Unreleased: whether a crash report waits to be offered or sent ([ReviewMoment] asks for no review then). */
+    fun pending(context: Context): Boolean = File(File(context.filesDir, DIR), FILE).exists()
+
     /** If the last run crashed, asks once whether to send the report. Safe to call from any onResume. */
     fun offer(activity: Activity) {
         if (offered) return

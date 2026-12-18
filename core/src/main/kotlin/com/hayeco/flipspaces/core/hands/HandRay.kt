@@ -70,11 +70,13 @@ data class CameraModel(
      * plane. Foreshortening only ever shortens a bone in the picture, so the bone that gives the
      * nearest depth is the least foreshortened, and that one is used; clamped to [minM]..[maxM].
      */
-    fun depthOf(hand: HandFrame, minM: Float = 0.2f, maxM: Float = 0.8f): Float {
+    fun depthOf(hand: HandFrame, minM: Float = 0.2f, maxM: Float = 0.8f, adultSize: Boolean = false): Float {
         var best = Float.MAX_VALUE
         for ((i, bone) in PALM_BONES.withIndex()) {
             val (a, b) = bone
-            val real = hand.world?.let { it[a].distance3To(it[b]) }?.takeIf { it > 0.01f } ?: TYPICAL_BONES_M[i]
+            // 5 Dec 2026, [adultSize]: an adult's palm, not MediaPipe's own guess, which made a squashed false hand on a
+            // screen (a few people in a crowd shot) a tiny hand close by.
+            val real = (if (adultSize) null else hand.world?.let { it[a].distance3To(it[b]) }?.takeIf { it > 0.01f }) ?: TYPICAL_BONES_M[i]
             val (ax, ay) = plane(hand[a])
             val (bx, by) = plane(hand[b])
             val seen = hypot(ax - bx, ay - by)

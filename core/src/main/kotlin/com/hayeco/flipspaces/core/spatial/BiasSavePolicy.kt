@@ -34,5 +34,25 @@ object BiasSavePolicy {
         return Save(static, worn, line)
     }
 
+    /**
+     * 1.6.65 (Josh, 5 Dec 2026, an XREAL Aura on a Galaxy S23+, his log): glasses that never lie still on a table have no
+     * static bias, so no worn bias was ever saved, and each session started from 0. His Aura's gyro turns about 0.53 deg/s
+     * by itself (worn bias y -0.0093 rad/s), so every re-plug drifted left for a minute or two until the rested yaw windows
+     * learned it again. In his log the worn bias settled at -0.0091 to -0.0094 after 28 yaw updates, moved under 0.0002
+     * rad/s a minute from then, and came out the same in the next session (-0.0085 and still learning, then -0.0089).
+     *
+     * So with no static bias known, a worn bias is saved as the next session's start once it has [SETTLED_UPDATES] yaw
+     * updates behind it and moved at most [SETTLED_MOVE] rad/s on every axis over the last minute ([minuteAgo]). 0.5.14's
+     * walked bias (0.3 to 0.66 deg/s off) moved far more than that a minute, so it would not have been saved.
+     */
+    const val SETTLED_UPDATES = 15
+    const val SETTLED_MOVE = 0.001f
+
+    fun settled(bias: Vec3, minuteAgo: Vec3?, staticBias: Vec3?, yawUpdates: Int, maxMove: Float = SETTLED_MOVE): Vec3? {
+        if (staticBias != null || minuteAgo == null || yawUpdates < SETTLED_UPDATES) return null
+        val d = bias - minuteAgo
+        return if (abs(d.x) <= maxMove && abs(d.y) <= maxMove && abs(d.z) <= maxMove) bias else null
+    }
+
     private fun fmt(v: Vec3) = "%.5f, %.5f, %.5f".format(java.util.Locale.ROOT, v.x, v.y, v.z)
 }

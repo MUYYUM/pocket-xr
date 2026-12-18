@@ -10,6 +10,8 @@ licence as Pocket XR, and is included with its notices.
 - AndroidX, Jetpack Compose: Apache License 2.0.
 - MediaPipe Tasks Vision (`com.google.mediapipe:tasks-vision`): Apache License 2.0.
 - Shizuku API and provider (`dev.rikka.shizuku`): Apache License 2.0.
+- Conscrypt (`org.conscrypt:conscrypt-android`), by Google: Apache License 2.0. The TLS 1.3 provider the built-in shell
+  helper's ADB pairing needs (unreleased, stage 1).
 - LiteRT (`com.google.ai.edge.litert:litert`), by Google: Apache License 2.0. The app depends on it from Maven to run
   the hand models on the phone's NPU when they are present.
 - MediaPipe hand models, by Google: Apache License 2.0. The hand landmarker (`hand_landmarker.task`) is not in the
@@ -126,3 +128,13 @@ recoloured and resized. Each drawable's header names its symbol.
   1.1.49) and its headers (`app/src/main/cpp/openxr/include/openxr`), from https://github.com/KhronosGroup/OpenXR-SDK:
   Apache License 2.0 (the headers: Apache-2.0 OR MIT), Copyright The Khronos Group Inc. Only PC VR on an Android XR
   device opens it. The licence text ships inside the app as `assets/licenses/OpenXR-Loader.txt`.
+
+## Built-in shell helper (unreleased, stage 1)
+
+- libadb-android (https://github.com/MuntashirAkon/libadb-android, `com.github.MuntashirAkon:libadb-android` 3.1.1,
+  from JitPack), by Muntashir Al-Islam: dual licensed GPL-3.0-or-later or Apache-2.0; Pocket XR uses it under
+  GPL-3.0-or-later, its own licence. It pairs with and connects to the phone's own Wireless debugging. It brings in
+  `com.github.MuntashirAkon.spake2-java:spake2-android` (JitPack) and Bouncy Castle (`org.bouncycastle:bcprov-jdk15to18`,
+  MIT-style Bouncy Castle licence).
+- Shizuku (https://github.com/RikkaApps/Shizuku, Apache-2.0) was read as a reference for how its server hands its
+  binder to apps through a content provider and how it pairs through a notification. No Shizuku code is copied.

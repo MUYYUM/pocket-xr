@@ -40,7 +40,7 @@
     <string name="pc_screen_setup_running">%1$s에서 설정이 진행 중이에요. 그곳의 질문에 답한 다음 아래에서 PC를 탭하세요.</string>
     <string name="pc_screen_setup_refused">%1$s에서 허용하지 않았어요. 다시 요청하려면 ‘내 PC 설정’을 탭하세요.</string>
     <string name="wake_relay_title">PC 깨우기 중계</string>
-    <string name="wake_relay_row_subtitle">집에 둔 이 휴대전화로 밖에서 PC를 깨워요</string>
+    <string name="wake_relay_why">밖에서 연결할 때 잠자는 PC를 깨워요. 집 Wi-Fi에 연결해 둔 여분 휴대전화에서 켜 두세요.</string>
     <string name="wake_relay_explain">절전 중인 PC는 같은 집 네트워크에서만 깨울 수 있어요. 이 휴대전화를 집 Wi-Fi에 연결하고 충전기에 꽂아 두고, 이 스위치와 Tailscale을 켜 두세요 (PC, 다른 휴대전화와 같은 계정으로 로그인). 그러면 다른 휴대전화의 Pocket XR이 어디서든 이 휴대전화를 통해 PC를 깨워요. 다른 휴대전화가 이 휴대전화를 찾을 수 있도록 집에서 한 번 그 휴대전화로 PC 화면을 여세요.</string>
     <string name="wake_relay_turn_on">깨우기 중계 켜기</string>
     <string name="wake_relay_turn_off">깨우기 중계 끄기</string>
@@ -78,6 +78,7 @@
     <string name="pc_screen_trouble_permission">Apollo가 이 휴대전화를 차단하고 있어요. PC에서 %1$s을(를) 열고 클라이언트로 가서 이 휴대전화의 앱 실행, 마우스, 키보드를 켜세요. 그런 다음 ‘연결’을 탭하세요.</string>
     <string name="pc_screen_trouble_unpaired">PC가 더 이상 이 휴대전화를 알지 못해요. 아래에서 PC를 탭해 다시 페어링하세요.</string>
     <string name="pc_screen_connect">연결</string>
+    <string name="pc_screen_stop_connecting">중지하고 설정 보기</string>
     <string name="pc_screen_enter_pin">PC의 Sunshine 또는 Apollo 웹 페이지(PIN 탭)에 PIN %1$s을(를) 입력하세요. Apollo라면 이어서 거기서 이 기기에 앱 실행, 마우스, 키보드 권한을 주세요.</string>
     <string name="pc_screen_paired_with">%1$s와(과) 페어링했어요. 연결하면 화면을 스트리밍해요.</string>
     <string name="pc_screen_pair_failed">페어링 실패: %1$s</string>

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Machine-written translation (built-in helper, stage 2); not yet reviewed by a native speaker. -->
+<resources>
+    <string name="core_shizuku_not_installed_helper">L\'helper di Pocket XR non è configurato</string>
+    <string name="core_shizuku_not_running_helper">L\'helper di Pocket XR non è in esecuzione</string>
+    <string name="core_shizuku_no_permission_helper">L\'helper di Pocket XR non è ancora autorizzato</string>
+    <string name="core_shizuku_ready_helper">L\'helper di Pocket XR è pronto</string>
+    <string name="spatial_fix_open_shizuku_helper">Avvia helper</string>
+    <string name="spatial_fix_allow_shizuku_helper">Configura helper</string>
+    <string name="spatial_fix_get_shizuku_helper">Configura helper</string>
+    <string name="spatial_flat_not_running_helper">Modalità piatta: l\'helper di Pocket XR non è in esecuzione</string>
+    <string name="spatial_flat_not_running_reason_helper">I pannelli delle app hanno bisogno dell\'helper di Pocket XR. Si ferma quando il telefono si riavvia, quindi tocca Avvia helper. Wi-Fi e Debug wireless devono essere attivi.</string>
+    <string name="spatial_flat_not_installed_helper">Modalità piatta: l\'helper di Pocket XR non è configurato</string>
+    <string name="spatial_flat_not_installed_reason_helper">I pannelli delle app hanno bisogno dell\'helper di Pocket XR. Configuralo una volta con Debug wireless.</string>
+    <string name="helper_fix_starting">Avvio dell\'helper di Pocket XR…</string>
+    <string name="helper_fix_started">L\'helper di Pocket XR è in esecuzione.</string>
+    <string name="spatial_mode_needs_shizuku_helper">%1$s. I pannelli delle app ne hanno bisogno per creare i loro display virtuali.</string>
+    <string name="spatial_route_shell_next_helper">poi si prova l\'helper di Pocket XR</string>
+    <string name="spatial_route_start_shizuku_helper">%1$s: avvialo così può connettersi al suo posto</string>
+    <string name="spatial_wifi_needs_shizuku_helper">Per leggere e cambiare il Wi-Fi dallo Spazio, l\'helper di Pocket XR deve essere in esecuzione.</string>
+    <string name="core_game_controller_gamepad_subtitle_helper">Un gamepad che i giochi vedono come reale (richiede l\'helper di Pocket XR)</string>
+    <string name="home_shizuku_failed_too_helper">Neanche l\'helper di Pocket XR è riuscito ad aprire %1$s: %2$s</string>
+    <string name="home_refused_trying_shizuku_helper">Android ha rifiutato %1$s sugli occhiali (%2$s). Nuovo tentativo tramite l\'helper di Pocket XR.</string>
+    <string name="home_opened_in_slot_shizuku_helper">%1$s aperta nello slot %2$s sugli occhiali tramite l\'helper di Pocket XR.</string>
+    <string name="home_opened_full_screen_shizuku_helper">%1$s aperta a schermo intero sugli occhiali tramite l\'helper di Pocket XR perché le finestre in formato libero sono disattivate.</string>
+    <string name="home_refused_start_shizuku_helper">Android ha rifiutato %1$s sugli occhiali.%2$s Avvia l\'helper di Pocket XR e Pocket XR potrà aprirla con i permessi della shell. L\'helper si ferma quando il telefono si riavvia. Riavvialo in Pocket XR, Impostazioni, Helper di Pocket XR, con Wi-Fi e Debug wireless attivi.</string>
+    <string name="home_refused_setup_shizuku_helper">Android ha rifiutato %1$s sugli occhiali.%2$s Configura l\'helper di Pocket XR e Pocket XR potrà aprirla con i permessi della shell. Lo trovi in Pocket XR, Impostazioni, Helper di Pocket XR.</string>
+    <string name="sys_shizuku_not_running_helper">L\'helper di Pocket XR non è in esecuzione</string>
+    <string name="panel_shizuku_would_not_start_helper">L\'helper di Pocket XR non è riuscito ad avviare il servizio pannelli: %1$s</string>
+    <string name="panel_service_not_connected_shizuku_helper">Il servizio pannelli non è connesso (helper di Pocket XR)</string>
+    <string name="space_waiting_shizuku_helper">In attesa dell\'helper di Pocket XR</string>
+    <string name="space_shizuku_setup_helper">%1$s. Sul telefono, apri Pocket XR, Impostazioni, Helper di Pocket XR.</string>
+    <string name="pad_shizuku_start_helper">L\'helper di Pocket XR non è in esecuzione. Avvialo per le finestre delle app. Wi-Fi e Debug wireless devono essere attivi.</string>
+    <string name="pad_shizuku_start_action_helper">Tocca qui per avviarlo</string>
+    <string name="head_usb_ethernet_helper">Ethernet USB (eth0, eth1) tramite l\'helper di Pocket XR:</string>
+    <string name="head_routes_order_helper">Percorsi, nell\'ordine in cui sono provati (il socket dell\'app, poi l\'helper di Pocket XR):</string>
+    <string name="home_shizuku_setup_title_helper">Configurazione una tantum: helper di Pocket XR</string>
+    <string name="home_shizuku_why_helper">I pannelli delle app hanno bisogno dell\'helper di Pocket XR. Permette a Pocket XR di creare i display virtuali su cui girano le app, avviarle lì e passare loro i tuoi clic. Fino ad allora, le app si aprono come finestre DeX piatte. Non c\'è niente da installare. Lo accoppi una volta con Debug wireless.</string>
+    <string name="home_shizuku_after_reboot_helper">L\'helper si ferma quando il telefono si riavvia. Tocca Avvia helper qui, oppure in Impostazioni, Helper di Pocket XR. Wi-Fi e Debug wireless devono essere attivi.</string>
+    <string name="home_secure_note_helper">I video protetti appaiono neri nei pannelli. Le app che segnano le loro finestre come sicure (FLAG_SECURE, video con DRM come Netflix, alcune app bancarie) non possono essere catturate in un pannello, nemmeno con l\'helper di Pocket XR. Aprile in modalità DeX piatta.</string>
+    <string name="home_plain_display_help_helper">Con l\'helper di Pocket XR in esecuzione, DeX viene disattivato per la sessione dello Spazio quando colleghi gli occhiali, così lo Spazio può riempirli. Ogni impostazione modificata viene registrata e ripristinata quando lo Spazio si chiude o gli occhiali vengono scollegati. Se non funziona entro pochi secondi, DeX torna e lo Spazio si apre come prima.</string>
+    <string name="home_spatial_windows_detail_helper">Dimensione schermo, 3D, distanza degli occhi, alone e colore delle finestre, puntatore della mano; helper di Pocket XR</string>
+    <string name="home_desktop_shizuku_note_helper">Non le trovi? Pocket XR può attivare per te le stesse impostazioni tramite l\'helper di Pocket XR.</string>
+    <string name="home_desktop_shizuku_button_helper">Attiva con l\'helper di Pocket XR</string>
+    <string name="home_desktop_shizuku_not_running_helper">L\'helper di Pocket XR non è in esecuzione. Avvialo in Impostazioni, Helper di Pocket XR.</string>
+    <string name="home_desktop_shizuku_permission_helper">L\'helper di Pocket XR non è ancora pronto. Apri Impostazioni, Helper di Pocket XR, poi riprova.</string>
+    <string name="home_desktop_mode_on_helper">Le app possono aprirsi sugli occhiali, ma la trasmissione del telefono agli occhiali e le sue modalità restano disattivate finché non disattivi questa opzione. Richiede l\'helper di Pocket XR.</string>
+    <string name="home_desktop_mode_off_button_helper">Disattiva con l\'helper di Pocket XR</string>
+
+    <!-- The setup screen and the tour: one button that does the next missing step itself (stage 2). -->
+    <string name="helper_setup_intro">Pocket XR avvia un proprio helper per lo Space e le sue finestre delle app. Non c\'è niente da installare. Tocca il pulsante e Pocket XR ti porta a ogni impostazione che serve.</string>
+    <string name="helper_setup_status_not_paired">Non ancora configurato.</string>
+    <string name="helper_setup_status_stopped">Accoppiato. L\'helper non è in esecuzione.</string>
+    <string name="helper_setup_status_starting">Avvio dell\'helper…</string>
+    <string name="helper_setup_ready">Pronto. L\'helper di Pocket XR è in esecuzione.</string>
+    <string name="helper_setup_after_restart">Dopo il riavvio del telefono, tocca una volta Avvia helper. Il Wi-Fi deve essere attivo. Non serve accoppiare di nuovo.</string>
+    <string name="helper_setup_check_developer">Opzioni sviluppatore attive</string>
+    <string name="helper_setup_check_wireless">Debug wireless attivo</string>
+    <string name="helper_setup_check_paired">Accoppiato con Pocket XR</string>
+    <string name="helper_setup_next_developer">Impostazioni si apre su Info sul telefono. Tocca Numero build 7 volte. Su Samsung si trova in Informazioni software. Pocket XR prosegue da solo.</string>
+    <string name="helper_setup_next_pair_wireless_off">Impostazioni si apre su Debug wireless. Attivalo, tocca le parole Debug wireless, poi \"Accoppia dispositivo con codice di accoppiamento\". Scrivi il codice nella notifica di Pocket XR.</string>
+    <string name="helper_setup_next_pair">Impostazioni si apre su Debug wireless. Tocca le parole Debug wireless, poi \"Accoppia dispositivo con codice di accoppiamento\". Scrivi il codice nella notifica di Pocket XR.</string>
+    <string name="helper_setup_next_wireless">Impostazioni si apre su Debug wireless. Attivalo e l\'helper si avvia da solo.</string>
+    <string name="helper_setup_next_start">L\'helper si avvia tra pochi secondi. Il Wi-Fi deve essere attivo.</string>
+    <string name="helper_setup_wireless_off">L\'helper non ha raggiunto Debug wireless. Attivalo, con il telefono sul Wi-Fi, e l\'helper si avvia da solo.</string>
+    <string name="helper_setup_notif_paired_text">Avvio dell\'helper. Pocket XR torna quando è pronto.</string>
+    <string name="helper_setup_notif_timeout">Nessun codice di accoppiamento in 3 minuti. Tocca Configura helper in Pocket XR per riprovare.</string>
+    <string name="helper_setup_button_pair">Accoppia con codice</string>
+    <string name="helper_setup_button_notifications">Consenti notifiche</string>
+    <string name="helper_setup_pair_again">Accoppia di nuovo</string>
+    <string name="helper_setup_next_notifications">Le notifiche di Pocket XR sono disattivate. Il codice di accoppiamento si scrive in una notifica. Attivale e poi torna qui.</string>
+</resources>

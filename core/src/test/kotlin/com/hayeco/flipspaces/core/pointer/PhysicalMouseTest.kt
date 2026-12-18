@@ -57,10 +57,23 @@ class PhysicalMouseTest {
         // Not while the left is held: that would cut the drag short.
         m.report(r(BUTTON_PRIMARY))
         assertTrue(m.report(r(BUTTON_PRIMARY or BUTTON_SECONDARY)).isEmpty())
-        // The middle and Back buttons send nothing here (Android turns Back into the Back key).
+        // The Back button sends nothing here (Android turns Back into the Back key).
         val other = PhysicalMouse()
-        assertTrue(other.report(r(BUTTON_TERTIARY)).isEmpty())
         assertTrue(other.report(r(BUTTON_BACK)).isEmpty())
+    }
+
+    @Test
+    fun theWheelsClickHoldsOrLetsGoOfEveryWindow() {
+        val m = PhysicalMouse()
+        // One toggle a click: on the press, nothing on the release or while it stays down.
+        assertEquals(listOf(PointerSignal.ToggleAllWindows), m.report(r(BUTTON_TERTIARY)))
+        assertTrue(m.report(r(BUTTON_TERTIARY)).isEmpty())
+        assertTrue(m.report(r(0)).isEmpty())
+        assertEquals(listOf(PointerSignal.ToggleAllWindows), m.report(r(BUTTON_TERTIARY)))
+        m.report(r(0))
+        // Not while the left is held: that would cut the drag short.
+        m.report(r(BUTTON_PRIMARY))
+        assertTrue(m.report(r(BUTTON_PRIMARY or BUTTON_TERTIARY)).isEmpty())
     }
 
     @Test

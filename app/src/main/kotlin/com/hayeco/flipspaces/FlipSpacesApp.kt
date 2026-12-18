@@ -22,6 +22,8 @@ class FlipSpacesApp : Application() {
         started = this
         // Core's words in the phone's language: core names a string in strings.xml, read here at the time it is shown.
         com.hayeco.flipspaces.core.UiText.lookup = { key -> appString(key) }
+        // Unreleased (built-in helper, stage 2): core's status and banner words name the backend in use.
+        com.hayeco.flipspaces.core.shell.ShellWording.builtIn = { com.hayeco.flipspaces.platform.ShellAccess.builtIn(this) }
         // 1.0.1: a crash is kept and offered the next time the app opens ([CrashCatcher]); first, so it catches the rest.
         CrashCatcher.install(this)
         // The bundled font, in every process: a PC screen's page uses it too (Mike's glasses, 19 Nov 2026: it showed the
@@ -41,6 +43,8 @@ class FlipSpacesApp : Application() {
         AppExit.track(this)
         // 0.5.28: the app's own rotating log file, before anything logs.
         AppLogFile.start(this)
+        // Unreleased (issue #273): why the last runs ended, and whether Android's system restarted since.
+        com.hayeco.flipspaces.platform.ExitHistory.log(this)
         // 0.5.68: the bundled font, before the Space or the trackpad paints any text: loaded above, for every process.
         GlassesAutoOpen.start(this)
         // Unreleased (the Aura puck): a PC screen window Android XR closed ends its session on the computer.
@@ -56,6 +60,8 @@ class FlipSpacesApp : Application() {
         com.hayeco.flipspaces.spatial.PlainDisplaySession.restoreLeftOver(this)
         // 1.1.15: the GitHub update check at app start and every 12 hours, not only when Settings opens. Never on Play.
         UpdateChecker.start(this)
+        // Unreleased (Mike, 12 Dec 2026): Google Play's rating sheet after a good Space session. Only the Play build.
+        ReviewMoment.start(this)
         // 1.6.38: what Pocket XR was given, kept from start to start, and put back after an update took it.
         com.hayeco.flipspaces.platform.AccessKeeper.start(this)
     }
