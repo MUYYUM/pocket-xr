@@ -1980,14 +1980,20 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // 1.6.25: twice the period (half the rate) while the renderer is missing frames; it comes back by itself when the
         // 120-frame window is clean again.
         val load = if (framesStruggling()) 2L else 1L
+        val basePeriod = com.hayeco.flipspaces.core.spatial.DepthGuard.effectivePeriodMs(
+            com.hayeco.flipspaces.core.spatial.Depth3d.periodMs(store.depthRateLevel),
+            thermalStatus,
+            eco,
+        )
+        val adaptedPeriod = com.hayeco.flipspaces.core.spatial.DepthGuard.motionAdaptivePeriodMs(
+            basePeriod,
+            depth3d.lastShiftPx,
+            depth3d.lastLumaDiff,
+        )
         depth3d.params = PanelDepth.Params(
             fadeMs = fade,
             longSide = detail,
-            periodMs = load * com.hayeco.flipspaces.core.spatial.DepthGuard.effectivePeriodMs(
-                com.hayeco.flipspaces.core.spatial.Depth3d.periodMs(store.depthRateLevel),
-                thermalStatus,
-                eco,
-            ),
+            periodMs = load * adaptedPeriod,
             // 1.6.35: the model's own size follows the detail step too, so "Fast" is a rate step as well as a sharpness one.
             modelW = com.hayeco.flipspaces.core.spatial.Depth3d.modelW(effDetailLevel),
             modelH = com.hayeco.flipspaces.core.spatial.Depth3d.modelH(effDetailLevel),
@@ -5545,7 +5551,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // 0.5.31: a focused window with Fit video on steps down with the heat too.
         // 0.5.56: and to the window's rate by use ([updatePanelRates]): 30 or 15 when it is not in use and not playing video.
         val thermalFps = ThermalGuard.panelFps(thermalStatus, focused = panel.id == focusedPanelId, video = appDensity.isVideo(panel.packageName))
-        val capFps = offHead.capFps(minOf(thermalFps, p.rate?.fps ?: ThermalGuard.FULL_FPS))
+        val unfocusedCap = if (ecoPowerMode && panel.id != focusedPanelId) minOf(thermalFps, 15) else thermalFps
+        val capFps = offHead.capFps(minOf(unfocusedCap, p.rate?.fps ?: ThermalGuard.FULL_FPS))
         // 0.5.17: copied only with a new image (PanelPrepare), counted for the perf line.
         var plan = com.hayeco.flipspaces.core.spatial.PanelPrepare.copy(s.mailbox.hasNew, visible, capFps, nowMs, s.lastCopyMs)
         if (!copyDue && plan == com.hayeco.flipspaces.core.spatial.PanelPrepare.Copy.COPIED) plan = com.hayeco.flipspaces.core.spatial.PanelPrepare.Copy.HELD_TO_CAP
@@ -5665,7 +5672,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 // 1.6.20: the map before this one too, so a new map fades in instead of stepping.
                 val warp = if (store.depth3dOn && !sbs && eyeOffset.x != 0f && panel.id == depthPanelId && !depthApps.isOff(panel.packageName)) depth3d.map(panel.id, nowMs) else null
                 drawOn(
-                    body, viewProj, d.texture.id, a, matrixFor(d), footprint = !mips && store.footprintFilter, round = bodyRounding(panel, p, windowAlpha),
+                    body, viewProj, d.texture.id, a, matrixFor(d), footprint = !ecoPowerMode && !mips && store.footprintFilter, round = bodyRounding(panel, p, windowAlpha),
                     depth = warp?.cur ?: 0, warpK = com.hayeco.flipspaces.core.spatial.Depth3d.strength(store.depthStrengthLevel),
                     eyeSign = if (eyeOffset.x < 0f) -1f else 1f,
                     depthPrev = warp?.prev ?: 0, depthMix = warp?.mix ?: 1f, depthDisp = warp?.disp ?: 0,
@@ -6868,7 +6875,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 GLES30.glUniform1i(prog.depthPrev, 2)
                 mix = depthMix.coerceIn(0f, 1f)
             }
-            GLES30.glUniform4f(prog.warp, 1f, warpK, eyeSign, mix)
+            val pomSteps = com.hayeco.flipspaces.core.spatial.DepthGuard.pomSteps(warpK, ecoPowerMode).toFloat()
+            GLES30.glUniform4f(prog.warp, pomSteps, warpK, eyeSign, mix)
             if (prog.depthConv >= 0) GLES30.glUniform1f(prog.depthConv, depthConv)
             // 1.6.47: the window's centre the map covers; the shader maps the window's uv into it before sampling.
             if (prog.depthCrop >= 0) {

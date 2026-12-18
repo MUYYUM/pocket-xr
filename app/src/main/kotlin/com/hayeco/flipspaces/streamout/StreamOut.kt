@@ -155,7 +155,7 @@ class StreamOut(
     @Volatile private var ecoMode = initialEcoMode
     @Volatile private var currentPredictMs = 18f
     @Volatile private var activeMaxBitrateBps = qualityPreset.maxBps
-    private val adaptiveRs = AdaptiveRsController()
+    private val adaptiveRs = AdaptiveRsController(minLevel = 0)
     private val nackCacheLock = Any()
     private class FrameHistorySlot {
         var id: Int = -1
@@ -895,9 +895,13 @@ class StreamOut(
     ) {
         var blockStart = 0
         var paceCounter = 0
+        val nowMs = System.currentTimeMillis()
         while (blockStart < frags && !closed) {
             val rem = frags - blockStart
             val dataCount = if (rem == Wire.RS_DATA_MAX + 1) Wire.RS_DATA_MAX - 1 else minOf(Wire.RS_DATA_MAX, rem)
+            val parityCount = if (dataCount >= 2) adaptiveRs.parityFor(dataCount, nowMs) else 0
+            val needRs = parityCount > 0 && StreamRs.available
+            if (dataCount >= 8) currentRsParity = if (needRs) parityCount else 0
 
             // 1. 发出本块内全部数据片
             for (d in 0 until dataCount) {
@@ -914,12 +918,14 @@ class StreamOut(
                 txVideoDg.port = Wire.PORT_STREAM
                 runCatching { sock.send(txVideoDg) }
 
-                val sOff = d * Wire.RS_SHARD_SIZE
-                txRsFlat[sOff] = (n and 0xFF).toByte()
-                txRsFlat[sOff + 1] = ((n ushr 8) and 0xFF).toByte()
-                System.arraycopy(frame, fragOffset, txRsFlat, sOff + 2, n)
-                if (n < Wire.MAX_FRAGMENT) {
-                    java.util.Arrays.fill(txRsFlat, sOff + 2 + n, sOff + Wire.RS_SHARD_SIZE, 0.toByte())
+                if (needRs) {
+                    val sOff = d * Wire.RS_SHARD_SIZE
+                    txRsFlat[sOff] = (n and 0xFF).toByte()
+                    txRsFlat[sOff + 1] = ((n ushr 8) and 0xFF).toByte()
+                    System.arraycopy(frame, fragOffset, txRsFlat, sOff + 2, n)
+                    if (n < Wire.MAX_FRAGMENT) {
+                        java.util.Arrays.fill(txRsFlat, sOff + 2 + n, sOff + Wire.RS_SHARD_SIZE, 0.toByte())
+                    }
                 }
 
                 paceCounter++
@@ -928,27 +934,23 @@ class StreamOut(
                 }
             }
 
-            // 2. 原生 nanors Reed-Solomon 自适应编码生成 1~3 个校验分片（零丢包 1 片省带宽，见丢包升 3 片抗突发）
-            if (dataCount >= 2 && !closed) {
-                val parityCount = adaptiveRs.parityFor(dataCount, System.currentTimeMillis())
-                if (parityCount > 0 && StreamRs.encode(dataCount, parityCount, Wire.RS_SHARD_SIZE, txRsFlat)) {
-                    if (dataCount >= 8) currentRsParity = parityCount
-                    val rsPayloadLen = Wire.RS_TAIL + Wire.RS_SHARD_SIZE
-                    for (pIdx in 0 until parityCount) {
-                        Wire.writePacketHeader(txRsPkt, Wire.TYPE_VIDEO_RS, seq.getAndIncrement(), keyframe, rsPayloadLen)
-                        Wire.writeRsHeader(txRsPkt, Wire.HEADER, id, blockStart, dataCount, pIdx, parityCount, frags, ptsMs)
-                        System.arraycopy(
-                            txRsFlat,
-                            (dataCount + pIdx) * Wire.RS_SHARD_SIZE,
-                            txRsPkt,
-                            Wire.HEADER + Wire.RS_TAIL,
-                            Wire.RS_SHARD_SIZE,
-                        )
-                        txRsDg.setData(txRsPkt, 0, Wire.HEADER + rsPayloadLen)
-                        txRsDg.address = addr
-                        txRsDg.port = Wire.PORT_STREAM
-                        runCatching { sock.send(txRsDg) }
-                    }
+            // 2. 原生 nanors Reed-Solomon 自适应编码生成 0~3 个校验分片（零丢包且低RTT自动降为0片省射频与CPU，遇丢包/抖动瞬间升档）
+            if (needRs && !closed && StreamRs.encode(dataCount, parityCount, Wire.RS_SHARD_SIZE, txRsFlat)) {
+                val rsPayloadLen = Wire.RS_TAIL + Wire.RS_SHARD_SIZE
+                for (pIdx in 0 until parityCount) {
+                    Wire.writePacketHeader(txRsPkt, Wire.TYPE_VIDEO_RS, seq.getAndIncrement(), keyframe, rsPayloadLen)
+                    Wire.writeRsHeader(txRsPkt, Wire.HEADER, id, blockStart, dataCount, pIdx, parityCount, frags, ptsMs)
+                    System.arraycopy(
+                        txRsFlat,
+                        (dataCount + pIdx) * Wire.RS_SHARD_SIZE,
+                        txRsPkt,
+                        Wire.HEADER + Wire.RS_TAIL,
+                        Wire.RS_SHARD_SIZE,
+                    )
+                    txRsDg.setData(txRsPkt, 0, Wire.HEADER + rsPayloadLen)
+                    txRsDg.address = addr
+                    txRsDg.port = Wire.PORT_STREAM
+                    runCatching { sock.send(txRsDg) }
                 }
             }
 

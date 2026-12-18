@@ -127,6 +127,7 @@ class AudioOut(
             val redOut = if (enc != null) ByteArray(2 + MAX_OPUS_BYTES * 2) else ByteArray(0)
             var prevLen = 0
             var silentStartMs = 0L
+            var silentStreak = 0
             var agcGain = 1.0f
             while (!closed) {
                 val n = readFullyBlocking(rec, buf, chunkBytes)
@@ -134,18 +135,25 @@ class AudioOut(
                 if (n > 0) {
                     val nowMs = System.currentTimeMillis()
                     if (sendingEnabled) {
-                        if (hasAudioSignal(buf, n)) {
+                        val hasSignal = hasAudioSignal(buf, n)
+                        if (hasSignal) {
                             silentStartMs = 0L
+                            silentStreak = 0
                             if (isSilentWarning) {
                                 isSilentWarning = false
                                 runCatching { onSilenceChanged(false) }
                             }
                         } else {
+                            silentStreak++
                             if (silentStartMs == 0L) silentStartMs = nowMs
                             if (!isSilentWarning && nowMs - silentStartMs >= SILENCE_WARN_MS) {
                                 isSilentWarning = true
                                 runCatching { onSilenceChanged(true) }
                             }
+                        }
+                        if (shouldSuppressSilence(hasSignal, silentStreak)) {
+                            prevLen = 0
+                            continue
                         }
                         agcGain = if (antiLeakGainEnabled) applyAntiLeakGain(buf, n, agcGain) else 1.0f
                         val pts = System.nanoTime() / 1_000_000L
@@ -169,6 +177,7 @@ class AudioOut(
                         }
                     } else {
                         silentStartMs = 0L
+                        silentStreak = 0
                         if (isSilentWarning) {
                             isSilentWarning = false
                             runCatching { onSilenceChanged(false) }
@@ -217,6 +226,11 @@ class AudioOut(
         private const val TAG = "StreamAudioOut"
         private const val MAX_OPUS_BYTES = 800
         private const val SILENCE_WARN_MS = 5_000L
+        internal const val DTX_SILENT_FRAMES = 25
+
+        /** 2.9.0 Audio DTX: suppress Opus CPU & UDP TX once 250ms of trailing silence has cleared AudioIn. */
+        internal fun shouldSuppressSilence(hasSignal: Boolean, silentStreak: Int): Boolean =
+            !hasSignal && silentStreak >= DTX_SILENT_FRAMES
 
         internal fun hasAudioSignal(pcmLe16: ByteArray, length: Int): Boolean {
             val end = minOf(length, pcmLe16.size) and 1.inv()

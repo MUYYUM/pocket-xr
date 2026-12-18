@@ -8,6 +8,7 @@ package com.hayeco.flipspaces.streamlink
  */
 internal class AdaptiveRsController(
     private val holdMs: Long = 5_000L,
+    private val minLevel: Int = 1,
 ) {
     private var level: Int = 1
     private var lastBumpMs: Long = 0L
@@ -16,7 +17,7 @@ internal class AdaptiveRsController(
     @Synchronized
     fun onLoss(lostCount: Int, nowMs: Long) {
         if (lostCount <= 0) return
-        val next = if (lostCount >= 2) Wire.RS_PARITY_MAX else (level + 1).coerceAtMost(Wire.RS_PARITY_MAX)
+        val next = if (lostCount >= 2) Wire.RS_PARITY_MAX else maxOf(1, level + 1).coerceAtMost(Wire.RS_PARITY_MAX)
         level = maxOf(level, next)
         lastBumpMs = nowMs
     }
@@ -26,12 +27,20 @@ internal class AdaptiveRsController(
         if (rttMs >= 25f && level < 2) {
             level = 2
             lastBumpMs = nowMs
+        } else if (rttMs >= 20f && level < 1) {
+            level = 1
+            lastBumpMs = nowMs
         }
     }
 
     @Synchronized
     fun parityFor(dataCount: Int, nowMs: Long): Int {
-        if (level > 1 && nowMs - lastBumpMs >= holdMs && nowMs - lastStepDownMs >= holdMs) {
+        val floor = minLevel.coerceIn(0, 1)
+        if (lastStepDownMs == 0L && lastBumpMs == 0L) {
+            lastBumpMs = nowMs
+        }
+        val decayHold = if (level == 1 && floor == 0) holdMs * 2L else holdMs
+        if (level > floor && nowMs - lastBumpMs >= decayHold && nowMs - lastStepDownMs >= holdMs) {
             level--
             lastStepDownMs = nowMs
         }

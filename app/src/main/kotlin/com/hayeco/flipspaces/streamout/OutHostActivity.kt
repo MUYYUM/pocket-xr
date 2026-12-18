@@ -356,7 +356,7 @@ class OutHostActivity : Activity() {
             setPadding(0, 0, 0, px(8))
         }
         ecoSwitch = Switch(this).apply {
-            text = "续航省电模式 (Eco)（静止 12fps · 码率≤14M · AI 3D 降载）"
+            text = "续航省电模式 (Eco)（静止 12→5fps · 码率≤14M · AI 3D 限频降载）"
             isChecked = savedEcoMode
             setTextColor(Color.parseColor("#E8EEF5"))
             setPadding(0, px(2), 0, px(2))
@@ -925,7 +925,11 @@ class OutHostActivity : Activity() {
             s.audioCodec == LinkSession.CODEC_AUDIO_OPUS -> " | 音频:OPUS-RED"
             else -> " | 音频:PCM"
         }
-        val fecLabel = if (!s.fecOn) "关" else if (s.fecMode == LinkSession.FEC_RS) "RS(16+${s.rsParity})" else "交错XOR×${s.fecStride}"
+        val fecLabel = if (!s.fecOn) "关" else if (s.fecMode == LinkSession.FEC_RS) {
+            if (s.rsParity == 0) "RS(16+0·零冗余省电)" else "RS(16+${s.rsParity})"
+        } else {
+            "交错XOR×${s.fecStride}"
+        }
         val nackTag = if (s.nackRetransmitted > 0) " | NACK补片 ${s.nackRetransmitted}" else ""
         val depthTag = if (s.bitDepth == 10) " 10bit" else ""
         liveStatsView.setTextColor(Color.parseColor(if (s.audioSilentWarning) "#F6AD55" else if (s.standby) "#FBBF24" else "#2DD4BF"))
@@ -948,7 +952,7 @@ class OutHostActivity : Activity() {
                 null -> "检测中…"
             }
             diagView.text = buildString {
-                val ecoLabel = if (st.ecoMode) "Eco续航(12fps静止/≤14M)" else "标准动态降频(20fps静止)"
+                val ecoLabel = if (st.ecoMode) "Eco续航(12→5fps深度休眠/≤14M)" else "动态降频(20→8fps静止)"
                 append("渲染通路：${s.renderPath}（VBR + 3s IDR + $ecoLabel + 预测+${"%.0f".format(s.wirelessPredictMs)}ms）\n")
                 append("HEVC 3D：${capText(st.hevc3dSupported)} | 2D：${capText(st.hevc2dSupported)} | 10-bit：${capText(st.hevc10BitSupported)}\n")
                 append("WiFi 低延迟锁：${if (st.wifiLockHeld) "已锁定" else "未锁定（串流后开启）"} | 姿态：${if (s.poseDirect) "VITURE 四元数直传(TYPE_POSE)" else "IMU(TYPE_IMU)"}\n")

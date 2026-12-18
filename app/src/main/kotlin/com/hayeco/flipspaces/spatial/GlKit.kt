@@ -145,6 +145,8 @@ highp float shiftAt(highp float z, highp float hold) {
 }
 vec2 warped(vec2 uv) {
     if (uWarp.x < 0.5) return uv;
+    int steps = clamp(int(uWarp.x + 0.5), 8, 20);
+    highp float invSteps = 1.0 / float(max(steps - 1, 1));
     highp vec2 dispOff = vec2(0.0);
     if (uDispTexel.x > 0.0) {
         highp vec4 mo = texture(uDepthDisp, uv);
@@ -157,7 +159,8 @@ vec2 warped(vec2 uv) {
     highp float prevD = 0.0;
     bool hit = false;
     for (int i = 0; i < 20; i++) {
-        highp float z = 1.0 - float(i) * (1.0 / 19.0);
+        if (i >= steps) break;
+        highp float z = 1.0 - float(i) * invSteps;
         highp float su = clamp(uv.x + uWarp.z * shiftAt(z, hold), 0.0, 1.0);
         highp float dScene = sampleDepthAt(vec2(su, uv.y), dispOff);
         if (dScene >= z) {
@@ -194,14 +197,16 @@ vec2 warped(vec2 uv) {
     }
     if (!hit) zHit = prevD;
     highp float x = clamp(uv.x + uWarp.z * shiftAt(zHit, hold), 0.0, 1.0);
-    // 2.7.0: 陡峭景深边缘背景侧轻量防拉丝偏置
-    highp float eps = max(uDispTexel.x * 0.5, 0.0022);
-    highp float dL = sampleDepthAt(vec2(clamp(x - eps, 0.0, 1.0), uv.y), dispOff);
-    highp float dR = sampleDepthAt(vec2(clamp(x + eps, 0.0, 1.0), uv.y), dispOff);
-    highp float cliff = abs(dL - dR);
-    if (cliff > 0.16 && zHit < 0.48 * (dL + dR)) {
-        highp float bgDir = dL > dR ? 1.0 : -1.0;
-        x = clamp(x + bgDir * eps * 1.85, 0.0, 1.0);
+    // 2.7.0 / 2.9.0: steep cliff offset only on background fragments outside Eco step cap.
+    if (steps > 10 && zHit < 0.65) {
+        highp float eps = max(uDispTexel.x * 0.5, 0.0022);
+        highp float dL = sampleDepthAt(vec2(clamp(x - eps, 0.0, 1.0), uv.y), dispOff);
+        highp float dR = sampleDepthAt(vec2(clamp(x + eps, 0.0, 1.0), uv.y), dispOff);
+        highp float cliff = abs(dL - dR);
+        if (cliff > 0.16 && zHit < 0.48 * (dL + dR)) {
+            highp float bgDir = dL > dR ? 1.0 : -1.0;
+            x = clamp(x + bgDir * eps * 1.85, 0.0, 1.0);
+        }
     }
     return vec2(x, uv.y);
 }

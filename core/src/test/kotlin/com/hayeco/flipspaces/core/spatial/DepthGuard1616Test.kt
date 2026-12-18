@@ -63,4 +63,18 @@ class DepthGuard1616Test {
         assertNull(DepthGuard.holdReason(ThermalGuard.NONE, DepthGuard.ECO_STILL_MS, ecoMode = false))
         assertEquals("heat", DepthGuard.holdReason(ThermalGuard.SEVERE, 0L, ecoMode = true))
     }
+
+    @Test
+    fun adaptivePomStepsAndMotionAdaptivePeriodWork() {
+        assertEquals(10, DepthGuard.pomSteps(0.032f, ecoMode = true))
+        assertEquals(10, DepthGuard.pomSteps(0.075f, ecoMode = true))
+        assertEquals(14, DepthGuard.pomSteps(0.032f, ecoMode = false))
+        assertEquals(18, DepthGuard.pomSteps(0.045f, ecoMode = false))
+
+        // Slow-moving scene doubles inference period (lets 60Hz motion field carry depth)
+        assertEquals(166L, DepthGuard.motionAdaptivePeriodMs(83L, shiftPx = 0.1f, lumaDiff = 0.01f))
+        // Active scene or cut keeps base period
+        assertEquals(83L, DepthGuard.motionAdaptivePeriodMs(83L, shiftPx = 0.6f, lumaDiff = 0.01f))
+        assertEquals(83L, DepthGuard.motionAdaptivePeriodMs(83L, shiftPx = 0.1f, lumaDiff = 0.05f))
+    }
 }

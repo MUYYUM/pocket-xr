@@ -8,6 +8,7 @@ import com.hayeco.depthcore.DepthLite
 import com.hayeco.depthcore.DepthModel
 import com.hayeco.depthcore.DepthRefine
 import com.hayeco.flipspaces.Log
+import com.hayeco.flipspaces.core.spatial.DepthGuard
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
@@ -317,6 +318,11 @@ internal class PanelDepth(private val context: Context) {
     private var lastMotionAtMs = 0L
     private var motionTex = 0
     private var lastMotionCopiesSeen = -1L
+    private var lastDepthChangeMs = 0L
+
+    /** 2.9.0: mean normalized pixel luma change from the latest motion PBO step (1f when unknown/reset). */
+    @Volatile var lastLumaDiff = 1f
+        private set
 
     /** Accumulated motion since stream start and the base captured for the currently shown map. */
     private val totalX = FloatArray(COLS * ROWS)
@@ -363,6 +369,13 @@ internal class PanelDepth(private val context: Context) {
         // 1.6.34 / 1.7.0: 双缓冲 PBO 异步回读运动场与深度图，消除 GL 线程同步等待 GPU 冲刷造成的卡顿。
         sampleMotion(texId, surfaceW, surfaceH, nowMs, copiesSeen, ecoMode)
         if (depthPboPending) drainDepthPbo(panelId)
+        if (busy) return
+        if (haveLuma && lastLumaDiff < DepthGuard.LOW_CHANGE_THRESHOLD &&
+            (nowMs - lastDepthChangeMs) >= DepthGuard.effectiveStillMs(ecoMode) &&
+            latest?.panelId == panelId
+        ) {
+            return
+        }
         if (nowMs - lastSubmitMs < p.periodMs) return
         lastSubmitMs = nowMs
         // 2.7.0: 用 Fit-Inside 将整幅画面（含竖屏/超宽屏）完整送入模型并用 CLAMP_TO_EDGE 延拓边缘，
@@ -500,6 +513,8 @@ internal class PanelDepth(private val context: Context) {
             // 1.6.34: another window (or a new texture): nothing accumulated here means anything for it.
             motionTex = texId
             lastMotionCopiesSeen = -1L
+            lastLumaDiff = 1f
+            lastDepthChangeMs = nowMs
             haveLuma = false
             motionPboPending = false
             totalX.fill(0f)
@@ -564,19 +579,36 @@ internal class PanelDepth(private val context: Context) {
             lumaPrev = ByteArray(n)
             haveLuma = false
         }
+        var diffSum = 0L
+        val checkDiff = haveLuma
         // Rows bottom first, as the readback's own (v = 0 first) and the depth map's: no flip for y anywhere.
         for (i in 0 until n) {
             val o = i * 4
             val r = buf.get(o).toInt() and 0xFF
             val g = buf.get(o + 1).toInt() and 0xFF
             val b = buf.get(o + 2).toInt() and 0xFF
-            luma[i] = ((r * 77 + g * 151 + b * 28) shr 8).toByte()
+            val yVal = (r * 77 + g * 151 + b * 28) shr 8
+            luma[i] = yVal.toByte()
+            if (checkDiff) diffSum += kotlin.math.abs(yVal - (lumaPrev[i].toInt() and 0xFF))
         }
         GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
-        if (!haveLuma) {
+        if (!checkDiff) {
             haveLuma = true
             luma.copyInto(lumaPrev)
+            lastLumaDiff = 1f
+            lastDepthChangeMs = SystemClock.uptimeMillis()
+            return
+        }
+        val meanDiff = diffSum.toFloat() / (n * 255f)
+        lastLumaDiff = meanDiff
+        if (meanDiff >= DepthGuard.LOW_CHANGE_THRESHOLD) {
+            lastDepthChangeMs = SystemClock.uptimeMillis()
+        }
+        if (meanDiff < 0.002f) {
+            lastShiftPx = 0f
+            lastMatched = COLS * ROWS
+            lastMotionUs = 0L
             return
         }
         val t0 = System.nanoTime()
@@ -885,6 +917,8 @@ internal class PanelDepth(private val context: Context) {
         dispTex = 0
         dispDirty = false
         motionTex = 0
+        lastMotionCopiesSeen = -1L
+        lastLumaDiff = 1f
         haveLuma = false
         lastMotionAtMs = 0L
         crop = floatArrayOf(0f, 0f, 1f, 1f)

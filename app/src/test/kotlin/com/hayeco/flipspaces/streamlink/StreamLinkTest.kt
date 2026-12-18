@@ -1055,6 +1055,8 @@ class StreamLinkTest {
         assertEquals(1_000_000_000L / 60, StreamPowerPolicy.effectiveFramePeriodNs(60, idleMs = 0L, ecoMode = false))
         assertEquals(1_000_000_000L / 20, StreamPowerPolicy.effectiveFramePeriodNs(60, idleMs = StreamPowerPolicy.IDLE_THRESHOLD_MS, ecoMode = false))
         assertEquals(1_000_000_000L / 12, StreamPowerPolicy.effectiveFramePeriodNs(120, idleMs = StreamPowerPolicy.IDLE_THRESHOLD_MS, ecoMode = true))
+        assertEquals(1_000_000_000L / 8, StreamPowerPolicy.effectiveFramePeriodNs(60, idleMs = StreamPowerPolicy.DEEP_IDLE_THRESHOLD_MS, ecoMode = false))
+        assertEquals(1_000_000_000L / 5, StreamPowerPolicy.effectiveFramePeriodNs(60, idleMs = StreamPowerPolicy.DEEP_IDLE_THRESHOLD_MS, ecoMode = true))
         assertEquals(1_000_000_000L / 15, StreamPowerPolicy.effectiveFramePeriodNs(10, idleMs = 0L, ecoMode = false))
 
         assertEquals(30_000_000, StreamPowerPolicy.effectiveBitrateBps(30_000_000, ecoMode = false))
@@ -1073,5 +1075,25 @@ class StreamLinkTest {
         assertFalse(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = false, headTrackingEnabled = true, hasVisibleSlots = true, sceneDirty = false, anySlotDirty = false))
         assertTrue(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = false, headTrackingEnabled = true, hasVisibleSlots = true, sceneDirty = false, anySlotDirty = true))
         assertTrue(StreamPowerPolicy.shouldRenderWallFrame(isWall3d = false, headTrackingEnabled = true, hasVisibleSlots = true, sceneDirty = true, anySlotDirty = false))
+
+        // Zero-alloc POSE coalescing: 125 Hz when rotating, 20 Hz when stationary
+        assertFalse(StreamPowerPolicy.shouldTransmitPose(elapsedNs = 4_000_000L, gyroMagRadS = 0.5f, quatDot = 0.9999f))
+        assertTrue(StreamPowerPolicy.shouldTransmitPose(elapsedNs = 8_000_000L, gyroMagRadS = 0.5f, quatDot = 0.9999f))
+        assertFalse(StreamPowerPolicy.shouldTransmitPose(elapsedNs = 20_000_000L, gyroMagRadS = 0.002f, quatDot = 1.0f))
+        assertTrue(StreamPowerPolicy.shouldTransmitPose(elapsedNs = 50_000_000L, gyroMagRadS = 0.002f, quatDot = 1.0f))
+
+        // AdaptiveRsController(minLevel=0) decays to 0 parity after 10s clean link, snaps up on loss or RTT >= 20ms
+        val ecoRs = AdaptiveRsController(holdMs = 5_000L, minLevel = 0)
+        assertEquals(1, ecoRs.parityFor(16, 1_000L))
+        assertEquals(0, ecoRs.parityFor(16, 11_100L))
+        ecoRs.onRtt(22f, 12_000L)
+        assertEquals(1, ecoRs.parityFor(16, 12_100L))
+        ecoRs.onLoss(2, 13_000L)
+        assertEquals(3, ecoRs.parityFor(16, 13_100L))
+
+        // Audio DTX suppresses silence after 250ms (25 consecutive 10ms silent frames) and wakes immediately on signal
+        assertFalse(com.hayeco.flipspaces.streamout.AudioOut.shouldSuppressSilence(hasSignal = false, silentStreak = 24))
+        assertTrue(com.hayeco.flipspaces.streamout.AudioOut.shouldSuppressSilence(hasSignal = false, silentStreak = 25))
+        assertFalse(com.hayeco.flipspaces.streamout.AudioOut.shouldSuppressSilence(hasSignal = true, silentStreak = 30))
     }
 }

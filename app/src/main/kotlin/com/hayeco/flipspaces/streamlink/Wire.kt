@@ -312,6 +312,29 @@ object Wire {
         return ImuSample(ts, gx, gy, gz, ax, ay, az, subUs)
     }
 
+    fun writePosePayload(
+        dst: ByteArray,
+        offset: Int,
+        tsUs: Long,
+        qw: Float,
+        qx: Float,
+        qy: Float,
+        qz: Float,
+        gx: Float,
+        gy: Float,
+        gz: Float,
+    ) {
+        putIntLE(dst, offset, (tsUs and 0xFFFF_FFFFL).toInt())
+        putIntLE(dst, offset + 4, (tsUs ushr 32).toInt())
+        putIntLE(dst, offset + 8, java.lang.Float.floatToRawIntBits(qw))
+        putIntLE(dst, offset + 12, java.lang.Float.floatToRawIntBits(qx))
+        putIntLE(dst, offset + 16, java.lang.Float.floatToRawIntBits(qy))
+        putIntLE(dst, offset + 20, java.lang.Float.floatToRawIntBits(qz))
+        putIntLE(dst, offset + 24, java.lang.Float.floatToRawIntBits(gx))
+        putIntLE(dst, offset + 28, java.lang.Float.floatToRawIntBits(gy))
+        putIntLE(dst, offset + 32, java.lang.Float.floatToRawIntBits(gz))
+    }
+
     /** 直接融合姿态载荷（36 字节）：tsUs(8) + qw,qx,qy,qz(16) + gx,gy,gz(12)。 */
     fun posePayload(
         tsUs: Long,

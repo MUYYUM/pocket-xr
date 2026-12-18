@@ -185,6 +185,13 @@ class StreamIn(
     @Volatile private var negotiatedAudioCodecName = LinkSession.CODEC_AUDIO_PCM
     @Volatile private var activeAudioOn = false
     private var prevImuSent = 0L
+    private val txPosePkt = ByteArray(Wire.HEADER + Wire.POSE_PAYLOAD_BYTES)
+    private val txPoseDg = DatagramPacket(txPosePkt, txPosePkt.size)
+    private var lastPoseTxNs = 0L
+    private var lastPoseQw = 1f
+    private var lastPoseQx = 0f
+    private var lastPoseQy = 0f
+    private var lastPoseQz = 0f
 
     var listener: Listener? = null
 
@@ -1160,7 +1167,8 @@ class StreamIn(
         val sock = socket ?: return
         val addr = slot.udpAddr ?: return
         val now = System.currentTimeMillis()
-        if (lost <= 0 && now - slot.feedbackMs < 100L) return
+        val minGapMs = if (lost <= 0 && queue < 3) 250L else 0L
+        if (minGapMs > 0L && now - slot.feedbackMs < minGapMs) return
         slot.feedbackMs = now
         val payload = Wire.feedbackPayload(queue.coerceIn(0, 255), lost.coerceIn(0, 255), readBatteryCached(now))
         val pkt = Wire.packet(Wire.TYPE_FEEDBACK, 0, false, payload)
@@ -1194,7 +1202,8 @@ class StreamIn(
         val addr = peer ?: return
         val port = peerPort
         val now = System.currentTimeMillis()
-        if (lost <= 0 && now - feedbackMs < 100L) return
+        val minGapMs = if (lost <= 0 && queue < 3) 250L else 0L
+        if (minGapMs > 0L && now - feedbackMs < minGapMs) return
         feedbackMs = now
         val payload = Wire.feedbackPayload(queue.coerceIn(0, 255), lost.coerceIn(0, 255), readBatteryCached(now))
         val pkt = Wire.packet(Wire.TYPE_FEEDBACK, 0, false, payload)
@@ -1209,29 +1218,57 @@ class StreamIn(
         val addr = activeSlot?.udpAddr ?: peer ?: return
         val port = activeSlot?.udpPort ?: peerPort
         val baseNs = System.nanoTime()
-        for ((idx, r) in reports.withIndex()) {
+
+        // Zero-alloc coalescing for pre-fused VITURE POSE packets: max 125 Hz when rotating, 20 Hz when stationary.
+        var latestPoseReport: ImuReport? = null
+        var hasRawImu = false
+        for (i in reports.indices) {
+            val r = reports[i]
             if (r.type != ImuReportType.IMU) continue
-            val sampleNs = baseNs + idx * 1_000L
-            val q = r.orientation
-            val pkt = if (q != null) {
-                poseDirectActive = true
-                val payload = Wire.posePayload(
-                    tsUs = sampleNs / 1_000L,
+            if (r.orientation != null) latestPoseReport = r else hasRawImu = true
+        }
+        latestPoseReport?.let { r ->
+            val q = r.orientation!!
+            poseDirectActive = true
+            val gyroMag = kotlin.math.sqrt(r.gyro.x * r.gyro.x + r.gyro.y * r.gyro.y + r.gyro.z * r.gyro.z)
+            val dot = lastPoseQw * q.w + lastPoseQx * q.x + lastPoseQy * q.y + lastPoseQz * q.z
+            val elapsedNs = if (lastPoseTxNs == 0L) Long.MAX_VALUE else (baseNs - lastPoseTxNs)
+            if (com.hayeco.flipspaces.streamlink.StreamPowerPolicy.shouldTransmitPose(elapsedNs, gyroMag, dot)) {
+                lastPoseTxNs = baseNs
+                lastPoseQw = q.w
+                lastPoseQx = q.x
+                lastPoseQy = q.y
+                lastPoseQz = q.z
+                Wire.writePacketHeader(txPosePkt, Wire.TYPE_POSE, 0, false, Wire.POSE_PAYLOAD_BYTES)
+                Wire.writePosePayload(
+                    txPosePkt, Wire.HEADER,
+                    tsUs = baseNs / 1_000L,
                     qw = q.w, qx = q.x, qy = q.y, qz = q.z,
                     gx = r.gyro.x, gy = r.gyro.y, gz = r.gyro.z,
                 )
-                Wire.packet(Wire.TYPE_POSE, 0, false, payload)
-            } else {
-                val tsMs = sampleNs / 1_000_000L
-                val subUs = ((sampleNs / 1_000L) % 1_000L).toInt().coerceIn(0, 999)
-                val payload = Wire.imuPayload(
-                    tsMs,
-                    r.gyro.x, r.gyro.y, r.gyro.z,
-                    r.accel.x, r.accel.y, r.accel.z,
-                    subMsUs = subUs,
-                )
-                Wire.packet(Wire.TYPE_IMU, 0, false, payload)
+                txPoseDg.setData(txPosePkt, 0, Wire.HEADER + Wire.POSE_PAYLOAD_BYTES)
+                txPoseDg.address = addr
+                txPoseDg.port = port
+                runCatching {
+                    sock.send(txPoseDg)
+                    imuSentTotal.incrementAndGet()
+                }
             }
+        }
+        if (!hasRawImu) return
+
+        for ((idx, r) in reports.withIndex()) {
+            if (r.type != ImuReportType.IMU || r.orientation != null) continue
+            val sampleNs = baseNs + idx * 1_000L
+            val tsMs = sampleNs / 1_000_000L
+            val subUs = ((sampleNs / 1_000L) % 1_000L).toInt().coerceIn(0, 999)
+            val payload = Wire.imuPayload(
+                tsMs,
+                r.gyro.x, r.gyro.y, r.gyro.z,
+                r.accel.x, r.accel.y, r.accel.z,
+                subMsUs = subUs,
+            )
+            val pkt = Wire.packet(Wire.TYPE_IMU, 0, false, payload)
             runCatching {
                 sock.send(DatagramPacket(pkt, pkt.size, addr, port))
                 imuSentTotal.incrementAndGet()

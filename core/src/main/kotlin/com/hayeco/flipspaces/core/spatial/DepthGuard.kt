@@ -14,6 +14,22 @@ object DepthGuard {
     const val ECO_MIN_PERIOD_MS = 83L
     const val ECO_STILL_MS = 800L
 
+    /** 2.9.0: low-change luma thresholds & motion-adaptive AI 3D period scaling. */
+    const val LOW_CHANGE_THRESHOLD = 0.004f
+    const val SLOW_MOTION_SHIFT_PX = 0.35f
+    const val SLOW_MOTION_LUMA_DIFF = 0.025f
+
+    /** Adaptive POM raymarch step count (passed via uWarp.x; capped at 10 in Eco mode). */
+    fun pomSteps(warpK: Float, ecoMode: Boolean): Int = when {
+        ecoMode -> 10
+        warpK < 0.045f -> 14
+        else -> 18
+    }
+
+    /** Doubles inference period on slow-moving scenes where the 60 Hz motion field already tracks edges cleanly. */
+    fun motionAdaptivePeriodMs(basePeriodMs: Long, shiftPx: Float, lumaDiff: Float): Long =
+        if (shiftPx < SLOW_MOTION_SHIFT_PX && lumaDiff < SLOW_MOTION_LUMA_DIFF) basePeriodMs * 2L else basePeriodMs
+
     /** How often to ask for a map at [thermal] heat: the setting itself below moderate, half as often from moderate. */
     fun periodMs(baseMs: Long, thermal: Int): Long = if (thermal >= ThermalGuard.MODERATE) baseMs * 2 else baseMs
 
