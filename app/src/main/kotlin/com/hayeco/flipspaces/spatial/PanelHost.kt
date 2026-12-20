@@ -899,6 +899,17 @@ object PanelHost {
         }
     }
 
+    /** gpuprobe1: what the phone is doing while the Space slides (see IPanelHost.gpuProbe). */
+    fun gpuProbe(full: Boolean, packages: List<String>, done: (String) -> Unit) {
+        val service = host
+        reads.execute {
+            val reply = service?.let { h ->
+                runCatching { h.gpuProbe(full, packages.toTypedArray()) }.getOrElse { "unknown: ${it.javaClass.simpleName}: ${it.message}" }
+            } ?: "unknown: the panel service is not connected"
+            done(reply)
+        }
+    }
+
     /** 0.5.21 (Wide view): the display's part of `dumpsys activity activities` (see IPanelHost.appShape). */
     fun appShape(displayId: Int, done: (String) -> Unit) {
         val service = host

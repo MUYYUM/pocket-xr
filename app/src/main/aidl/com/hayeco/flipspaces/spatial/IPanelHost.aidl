@@ -223,4 +223,11 @@ interface IPanelHost {
      * Null when started, else why not.
      */
     String launchFullScreen(int displayId, String packageName, String activityName) = 47;
+
+    /**
+     * Test build gpuprobe1: what the phone is doing while the Space slides behind a busy GPU, as log lines (GpuProbe in
+     * core). Light: the GPU's load files, temperatures, busiest threads. [full] adds SurfaceFlinger's composition, the
+     * layer and frame times of [packages], the video decoders and the displays' rates. Read only.
+     */
+    String gpuProbe(boolean full, in String[] packages) = 48;
 }

@@ -1333,6 +1333,57 @@ class PanelHostService : IPanelHost.Stub() {
         if (gone.isEmpty()) "" else "; leftover empty Space task ${gone.joinToString()} deleted"
     }.getOrElse { "; leftover check failed (${describe(it)})" }
 
+    /**
+     * gpuprobe1 (Crr66, Galaxy S20 + VITURE Luma XR): the reads behind [com.hayeco.flipspaces.core.spatial.GpuProbe], in
+     * the shell's process, which may read the GPU's sysfs files and dump SurfaceFlinger. Read only.
+     */
+    override fun gpuProbe(full: Boolean, packages: Array<String>?): String = try {
+        val out = ArrayList<String>()
+        val values = LinkedHashMap<String, String?>()
+        val refused = ArrayList<String>()
+        for (path in com.hayeco.flipspaces.core.spatial.GpuProbe.GPU_FILES) {
+            val f = java.io.File(path)
+            if (!f.exists()) continue
+            try {
+                values[path] = f.readText()
+            } catch (e: Throwable) {
+                refused += path
+            }
+        }
+        out += com.hayeco.flipspaces.core.spatial.GpuProbe.gpuLine(values, refused)
+        out += com.hayeco.flipspaces.core.spatial.GpuProbe.thermalLine(runCatching { dumpsys("thermalservice") }.getOrNull())
+        out += com.hayeco.flipspaces.core.spatial.GpuProbe.topLines(runCatching { shellRead("top", "-b", "-n", "1", "-m", "12") }.getOrNull())
+        if (full) {
+            runCatching { java.io.File("/sys/kernel/gpu").list()?.sorted()?.joinToString(" ") }.getOrNull()?.let { out += "gpu files: /sys/kernel/gpu holds $it" }
+            val sf = runCatching { dumpsys("SurfaceFlinger") }.getOrDefault("")
+            out += com.hayeco.flipspaces.core.spatial.GpuProbe.compositionLine(com.hayeco.flipspaces.core.spatial.HwcComposition.parse(sf))
+            com.hayeco.flipspaces.core.spatial.GpuProbe.displayHeaders(sf).forEach { out += "sf: $it" }
+            val list = runCatching { dumpsys("SurfaceFlinger", "--list") }.getOrDefault("")
+            for (pkg in packages.orEmpty().distinct().take(3)) {
+                val layers = list.lines().map { it.trim() }.filter { it.contains(pkg) }.sortedByDescending { it.contains("SurfaceView") }.take(2)
+                if (layers.isEmpty()) out += "layer $pkg: none in dumpsys SurfaceFlinger --list"
+                for (line in layers) {
+                    val layer = SurfaceFlingerLayers.latencyName(line)
+                    out += com.hayeco.flipspaces.core.spatial.GpuProbe.layerLine(layer, runCatching { dumpsys("SurfaceFlinger", "--latency", layer) }.getOrNull())
+                }
+                out += com.hayeco.flipspaces.core.spatial.GpuProbe.gfxinfoLine(pkg, runCatching { dumpsys("gfxinfo", pkg) }.getOrNull())
+            }
+            out += com.hayeco.flipspaces.core.spatial.GpuProbe.codecLines(runCatching { dumpsys("media.metrics") }.getOrNull())
+            out += com.hayeco.flipspaces.core.spatial.GpuProbe.displayRateLines(runCatching { dumpsys("display") }.getOrNull())
+        }
+        out.joinToString("\n")
+    } catch (e: Throwable) {
+        "unknown: ${describe(e)}"
+    }
+
+    /** gpuprobe1: a read-only shell command's output (5 s at most). */
+    private fun shellRead(vararg args: String): String {
+        val process = ProcessBuilder(args.toList()).redirectErrorStream(true).start()
+        val text = process.inputStream.bufferedReader().readText()
+        process.waitFor(5, TimeUnit.SECONDS)
+        return text
+    }
+
     private fun dumpsys(vararg args: String): String {
         val process = ProcessBuilder(listOf("dumpsys") + args).redirectErrorStream(true).start()
         val text = process.inputStream.bufferedReader().readText()

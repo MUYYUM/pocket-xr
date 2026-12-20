@@ -979,6 +979,56 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     private val spaceGpuGuard = com.hayeco.flipspaces.core.spatial.SpaceGpuGuard()
 
+    /** gpuprobe1 (Crr66, S20 + Luma XR): when to read what the phone is doing while the Space slides. */
+    private val gpuProbe = com.hayeco.flipspaces.core.spatial.GpuProbeSchedule()
+    @Volatile private var gpuProbeRunning = false
+    private var gpuProbeHeaderLogged = false
+
+    /** Each window's images taken at the last timing line, and when, for the probe's app rate. */
+    private val offeredAtLine = HashMap<Int, Long>()
+    private var offeredLineNs = 0L
+
+    /** The most frames a second a visible window's app sent since the last call, and the visible windows' packages. Render thread. */
+    private fun appRates(): Pair<Double, List<String>> {
+        val now = System.nanoTime()
+        val seconds = if (offeredLineNs > 0L) (now - offeredLineNs) / 1e9 else 0.0
+        offeredLineNs = now
+        var fastest = 0.0
+        val packages = ArrayList<String>()
+        for ((id, p) in panels) {
+            val offered = p.src.mailbox.offered
+            val before = offeredAtLine.put(id, offered)
+            if (!p.wasVisible) continue
+            packages += p.panel.packageName
+            if (before != null && seconds > 0.5) fastest = maxOf(fastest, (offered - before) / seconds)
+        }
+        offeredAtLine.keys.retainAll(panels.keys)
+        return fastest to packages
+    }
+
+    /** gpuprobe1: one timing line's probe, if due; its lines go to the log as `gpu probe`. Render thread. */
+    private fun probeGpu(missShare: Double, waitP90Ms: Double) {
+        val (fastest, packages) = appRates()
+        val read = gpuProbe.next(missShare, waitP90Ms, fastest)
+        if (read == com.hayeco.flipspaces.core.spatial.GpuProbeSchedule.Read.NONE || gpuProbeRunning) return
+        if (!gpuProbeHeaderLogged) {
+            gpuProbeHeaderLogged = true
+            Log.i("FlipSpaces/GpuProbe", "gpu probe: phone ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, board ${android.os.Build.BOARD}, hardware ${android.os.Build.HARDWARE}" +
+                (if (android.os.Build.VERSION.SDK_INT >= 31) ", SoC ${android.os.Build.SOC_MANUFACTURER} ${android.os.Build.SOC_MODEL}" else "") + ", Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+        }
+        val full = read == com.hayeco.flipspaces.core.spatial.GpuProbeSchedule.Read.FULL
+        val why = String.format(java.util.Locale.ROOT, "%s read, Space missed %.1f %% waiting %.1f ms (p90) for other GPU work, fastest window app %.0f frames a second, windows %s",
+            if (full) "full" else "light", missShare * 100, waitP90Ms, fastest, packages.joinToString(",").ifEmpty { "none" })
+        gpuProbeRunning = true
+        val asked = android.os.SystemClock.uptimeMillis()
+        PanelHost.gpuProbe(full, packages) { text ->
+            gpuProbeRunning = false
+            val took = android.os.SystemClock.uptimeMillis() - asked
+            Log.i("FlipSpaces/GpuProbe", "gpu probe: $why (took $took ms)")
+            text.lineSequence().filter { it.isNotBlank() }.forEach { Log.i("FlipSpaces/GpuProbe", "gpu probe: $it") }
+        }
+    }
+
     /** When a hand was last seen in the Space (uptime ms), for [spaceGpuGuard]. */
     @Volatile private var lastHandSeenMs = Long.MIN_VALUE / 2
     private var pacingLoggedNs = 0L
@@ -2667,6 +2717,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     com.hayeco.flipspaces.core.spatial.SpaceGpuGuard.Act.RETURN -> SpaceSession.handsBackToGpu = true
                 }
             }
+            // gpuprobe1: what the phone is doing while the Space slides behind a busy GPU.
+            probeGpu(late.budget.missShare, waitP90)
         }
         compositionProbe.maybeRun(stereo == StereoMode.SIDE_BY_SIDE)
         SpaceSession.timingLine = t
