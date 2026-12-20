@@ -51,6 +51,9 @@ internal class CopyToken(val sync: Long, val eglImage: EGLImageKHR?, val buffer:
  * until its watchdog reset the phone's graphics.
  */
 internal class PanelSource(width: Int, height: Int, val decoded: Boolean = false) {
+    /** fencetest1: copy a window picture only once it is finished drawing ([com.hayeco.flipspaces.core.spatial.PanelReadyGate]). Render thread. */
+    val ready = com.hayeco.flipspaces.core.spatial.PanelReadyGate()
+
     /**
      * PC screens: for a decoded source, how long each picture took from going into the PC screen's decoder (its
      * timestamp, System.nanoTime there, the same clock here) to the Space copying it, logged every 5 s. Render thread.
@@ -262,6 +265,17 @@ internal object PanelImport {
         }.onFailure { Log.w(TAG, "panel copy dump: ${it.message}") }
     }
 
+    /**
+     * fencetest1: whether [image] is finished drawing: its fence has signalled, or it has none. Asks, never waits.
+     * Before Android 13 an image's fence can't be read, so it counts as finished (as before).
+     */
+    private fun finished(image: android.media.Image): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 33) return true
+        return runCatching {
+            image.fence.use { f -> !f.isValid || f.signalTime != android.hardware.SyncFence.SIGNAL_TIME_PENDING }
+        }.getOrDefault(true)
+    }
+
     /** Frees what the GPU is done with (and the orphans of a shed). Every frame, every panel. */
     fun reap(drain: PanelDrain) {
         while (true) (drain.orphans.poll() as? CopyToken ?: break).free()
@@ -281,10 +295,17 @@ internal object PanelImport {
         // PC screens: a decoded stream takes the newest picture at once, as Moonlight shows each as soon as it is decoded.
         // The latch holds a picture back by its pictures' slowest recent arrival to keep video's rhythm even; for the
         // stream that was the decode time and more, 44 ms p50 from decoder in to copy on Mike's phone (18 Nov 2026).
-        val image = (if (presentNs > 0L && !s.decoded) s.mailbox.lease { waiting ->
-            val stamps = waiting.map { runCatching { it.timestamp }.getOrDefault(0L) }
-            synchronized(s.latch) { s.latch.pick(stamps, presentNs, latchNs) }
-        } else s.mailbox.lease()) ?: return false
+        // fencetest1: an app window's picture is copied only once it is finished drawing ([finished]); the decoder's
+        // pictures for a PC screen are taken as before.
+        val image = (when {
+            s.decoded -> s.mailbox.lease()
+            presentNs > 0L -> s.mailbox.lease { waiting ->
+                val stamps = waiting.map { runCatching { it.timestamp }.getOrDefault(0L) }
+                val want = synchronized(s.latch) { s.latch.pick(stamps, presentNs, latchNs) }
+                s.ready.choose(want) { finished(waiting[it]) }
+            }
+            else -> s.mailbox.lease { waiting -> s.ready.choose(waiting.size - 1) { finished(waiting[it]) } }
+        }) ?: return false
         if (s.decoded) runCatching { image.timestamp }.getOrNull()?.takeIf { it > 0 }?.let { s.decodedAge((latchNs - it) / 1e6f) }
         var buffer: HardwareBuffer? = null
         var eglImage: EGLImageKHR? = null
