@@ -654,6 +654,10 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     /** 0.5.3: when the last frame was finished, for the watchdog; and the watchdog itself. */
     @Volatile private var lastFrameEndMs = SystemClock.uptimeMillis()
+    /** sfrate1: end of the previous onDrawFrame (ns), to measure time spent outside onDrawFrame (eglSwapBuffers). */
+    private var lastFrameEndNs = 0L
+    private val swapWaitsMs = ArrayList<Float>()
+    private var cleanSurfaceRateTicks = 0
     @Volatile private var watchdog: SpaceWatchdog? = null
 
     /** Displays the watchdog released in a stall; their panels reopen when it says frames run again. */
@@ -1009,6 +1013,24 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     /** gpuprobe1: one timing line's probe, if due; its lines go to the log as `gpu probe`. Render thread. */
     private fun probeGpu(missShare: Double, waitP90Ms: Double) {
         val (fastest, packages) = appRates()
+        // sfrate1: tell SurfaceFlinger to composite 60 fps app VirtualDisplays at 30 Hz while the Space is sliding.
+        if (missShare >= 0.20 && fastest >= 45.0) {
+            cleanSurfaceRateTicks = 0
+            for (p in panels.values) {
+                if (p.state is PanelState.Showing && !p.src.decoded && p.src.surfaceRateHz != 30f) {
+                    p.src.setSurfaceFrameRate(30f, "${p.panel.id} ${p.panel.label}")
+                }
+            }
+        } else if (missShare < 0.05) {
+            cleanSurfaceRateTicks++
+            if (cleanSurfaceRateTicks >= 4) {
+                for (p in panels.values) {
+                    if (p.state is PanelState.Showing && !p.src.decoded && p.src.surfaceRateHz != 0f) {
+                        p.src.setSurfaceFrameRate(0f, "${p.panel.id} ${p.panel.label}")
+                    }
+                }
+            }
+        }
         val read = gpuProbe.next(missShare, waitP90Ms, fastest)
         if (read == com.hayeco.flipspaces.core.spatial.GpuProbeSchedule.Read.NONE || gpuProbeRunning) return
         if (!gpuProbeHeaderLogged) {
@@ -1041,6 +1063,15 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         Log.i(tag, refreshPacing.line() + "; trackpad moves every %.1f ms, spread over the refreshes%s".format(
             java.util.Locale.ROOT, moveSpreader.inputPeriodNs / 1e6, if (gpuWatcher.refused == null) "; frame fences watched off the render thread" else "",
         ))
+        if (swapWaitsMs.isNotEmpty()) {
+            swapWaitsMs.sort()
+            val n = swapWaitsMs.size
+            val p50 = swapWaitsMs[n / 2]
+            val p95 = swapWaitsMs[(n * 95 / 100).coerceAtMost(n - 1)]
+            val max = swapWaitsMs.last()
+            Log.i(tag, "swap wait (between onDrawFrame calls, %d frames): p50 %.1f ms p95 %.1f ms max %.1f ms".format(java.util.Locale.ROOT, n, p50, p95, max))
+            swapWaitsMs.clear()
+        }
         for (p in panels.values) {
             if (p.state !is PanelState.Showing) continue
             val line = synchronized(p.src.pacing) { p.src.pacing.line("${p.panel.id} ${p.panel.label}", secs) }
@@ -1355,6 +1386,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
         // 0.5.26: the frames whose GPU work finished since the last frame ([GpuDoneWatcher]): the late draw's measure.
         takeFinishedFrames()
+        if (lastFrameEndNs > 0L) swapWaitsMs += ((start - lastFrameEndNs) / 1e6f).coerceAtLeast(0f)
         var stampNs = pacer.frame(start)
         var presentNs = pacer.targetNs
         // 0.5.12: with a vsync timeline for this display, the frame is drawn late
@@ -1838,6 +1870,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // 0.5.57: the present fences every 2 s for the glasses frame clock (0.5.19 to 0.5.56: with each 5 s timing line).
         askFence()
         lastFrameEndMs = SystemClock.uptimeMillis()
+        lastFrameEndNs = System.nanoTime()
         // 0.5.55: the frame's own work, the late sleep left out, to the hint session.
         boost?.report(System.nanoTime() - start - sleptNs)
     }

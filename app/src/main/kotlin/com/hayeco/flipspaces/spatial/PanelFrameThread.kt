@@ -136,6 +136,25 @@ internal class PanelSource(width: Int, height: Int, val decoded: Boolean = false
         )
     }
     val surface: Surface = reader.surface
+
+    /** sfrate1: frame rate requested on the VirtualDisplay's ImageReader surface (0 = default, 30 = capped). Render thread. */
+    var surfaceRateHz: Float = 0f
+        private set
+
+    fun setSurfaceFrameRate(hz: Float, label: String) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        val res = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                surface.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
+            } else {
+                surface.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            }
+        }
+        surfaceRateHz = hz
+        Log.i("FlipSpaces/Panel", "window $label surface frame rate -> %.0f Hz (%s)".format(
+            java.util.Locale.ROOT, hz, res.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "ok",
+        ))
+    }
     // 0.5.26: two pictures may wait, so each is shown on the refresh its own timestamp says ([latch]).
     val mailbox = PanelImageMailbox<Image>(close = { runCatching { it.close() } }, maxWaiting = 2)
 
