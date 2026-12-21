@@ -174,6 +174,7 @@ fun HeadTrackingScreen(
                     stringResource(
                         when (status) {
                             is HeadTrackingStatus.NoNetwork -> R.string.head_net_not_found
+                            is HeadTrackingStatus.OneWithoutNetwork -> R.string.head_net_not_found
                             // 1.1.10: these glasses have no USB network for head tracking; nothing is missing.
                             is HeadTrackingStatus.HidGlasses -> R.string.head_net_hid
                             is HeadTrackingStatus.VitureNotYet -> R.string.head_net_viture

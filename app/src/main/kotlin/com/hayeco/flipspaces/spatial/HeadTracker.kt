@@ -859,6 +859,18 @@ object HeadTracker {
                 if (!waitFor(HID_RECHECK_MS, GlassesNetwork.scan(context).fingerprint, context)) return
                 continue
             }
+            // 1.6.80.3-nettest1 (a Pixel 9 Pro with an XREAL One): One series glasses that list no NCM or ECM at all.
+            // The status says so instead of blaming Android, and the glasses are asked to turn their network on
+            // ([OneNetworkLink]). Untested on glasses.
+            val oneNoNet = OneNetworkLink.check(context) { Thread.currentThread().isInterrupted }
+            if (Thread.currentThread().isInterrupted) return
+            if (oneNoNet != null) {
+                if (_status.value != oneNoNet) Log.i(TAG, "head tracking: ${oneNoNet.summary}")
+                report(oneNoNet)
+                _answer.value = null
+                if (!waitFor(HID_RECHECK_MS, GlassesNetwork.scan(context).fingerprint, context)) return
+                continue
+            }
             if (backoff.failures == 0) report(HeadTrackingStatus.Searching)
             var scan = GlassesNetwork.scan(context)
             if (scan.empty && !ethernetTried) {

@@ -36,6 +36,23 @@ sealed interface HeadTrackingStatus {
     }
 
     /**
+     * 1.6.80.3-nettest1 (a Pixel 9 Pro with an XREAL One): One series glasses that list no USB network at all, so
+     * [NoNetwork]'s "Android may not have brought up" pointed the wrong way. [step] says how far asking the glasses to
+     * turn it on got ([OneNetworkSwitch]).
+     */
+    data class OneWithoutNetwork(
+        val vendorId: Int,
+        val productId: Int,
+        val interfaces: List<String>,
+        val step: OneNetworkStep,
+        val detail: String = "",
+    ) : HeadTrackingStatus {
+        override val summary: String get() =
+            UiText.format("spatial_head_one_no_network", "These XREAL glasses (USB %1\$04X:%2\$04X) list no USB network (NCM or ECM), which is how Pocket XR reads their head tracking, so the Space stays head locked. Their USB interfaces: %3\$s.",
+                vendorId, productId, interfaces.ifEmpty { listOf(UiText.get("spatial_head_none_listed", "none listed")) }.joinToString(", ")) + " " + step.text(detail)
+    }
+
+    /**
      * 1.1.10 (USB 3318:0442 on a Pixel 8a): the glasses carry their IMU over USB HID ([ImuTransport.USB_HID]), not a USB
      * network, so no network is looked for and none is blamed. 1.1.12: the Air family is read over HID ([AirImuProtocol]);
      * this is for the other HID glasses, which have no reader yet.

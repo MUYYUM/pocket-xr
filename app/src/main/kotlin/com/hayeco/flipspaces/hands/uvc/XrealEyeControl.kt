@@ -8,6 +8,7 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import com.hayeco.flipspaces.Log
+import com.hayeco.flipspaces.core.spatial.OneNetworkSwitch
 import com.hayeco.flipspaces.core.spatial.XrealHidControl
 import com.hayeco.flipspaces.core.uvc.XrealEyeCamera
 
@@ -63,6 +64,52 @@ object XrealEyeControl {
         Log.i(TAG, "Eye camera ${if (on) "on" else "off"} (SetUsbConfigAll with \"enable\", payload " +
             XrealHidControl.eyeCameraPayload(on).joinToString(" ") { "%02X".format(it) } + ") to ${device.deviceName}: $answer")
         return SetResult(sent, answer, uvc0)
+    }
+
+    /** What [networkOn] did: GetUsbConfigAll's answer ([config] parsed, [configText] for the log) and the set's answer. */
+    data class NetworkResult(val opened: Boolean, val config: Map<String, Int>?, val configText: String, val sent: Boolean, val answer: String)
+
+    /**
+     * 1.6.80.3-nettest1 ([OneNetworkSwitch]): reads GetUsbConfigAll (0xD2) and, unless ncm and ecm are both on already,
+     * sends [XrealHidControl.networkOn]. Only for the One series; never the Aura. Untested on glasses.
+     */
+    fun networkOn(usb: UsbManager, device: UsbDevice): NetworkResult {
+        require(XrealEyeCamera.mayEnable(device.vendorId, device.productId)) {
+            "USB network set refused for %04X:%04X: only the XREAL One series gets it".format(device.vendorId, device.productId)
+        }
+        var opened = false
+        var config: Map<String, Int>? = null
+        var configText = "no answer"
+        var sent = false
+        var answer = "not sent"
+        hid(usb, device) { c, intf, input, output ->
+            opened = true
+            val readId = nextId++
+            val before = send(c, intf, input, output, XrealHidControl.request(XrealHidControl.GET_USB_CONFIG, readId), readId, XrealHidControl.GET_USB_CONFIG)
+            if (before != null && before.status == 0) {
+                config = XrealHidControl.usbConfig(before.payload)
+                configText = XrealHidControl.usbConfigText(before.payload)
+            } else if (before != null) {
+                configText = "status ${before.status}"
+            }
+            Log.i(TAG, "USB functions of ${device.deviceName} with no USB network listed (0xD2): $configText (1 on, 2 off)")
+            if (OneNetworkSwitch.decide(config) == OneNetworkSwitch.Decision.ALREADY_ON) {
+                answer = "not sent: ncm and ecm are on already"
+                return@hid
+            }
+            val id = nextId++
+            val frame = XrealHidControl.networkOn(id, device.vendorId, device.productId)
+            val reply = send(c, intf, input, output, frame, id, XrealHidControl.SET_USB_CONFIG) { sent = true }
+            answer = when {
+                !sent -> "not sent"
+                reply == null -> "no answer (the glasses may be switching their USB functions)"
+                reply.status == 0 -> "done"
+                else -> "refused, status ${reply.status}"
+            }
+        }
+        Log.i(TAG, "USB network on (SetUsbConfigAll with \"enable\", payload " +
+            XrealHidControl.networkOnPayload().joinToString(" ") { "%02X".format(it) } + ") to ${device.deviceName}: $answer")
+        return NetworkResult(opened, config, configText, sent, answer)
     }
 
     /**

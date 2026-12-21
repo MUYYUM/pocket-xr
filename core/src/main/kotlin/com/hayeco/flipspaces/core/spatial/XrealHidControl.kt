@@ -12,8 +12,8 @@ import java.util.zip.CRC32
  * 5 zero bytes, payload; padded with zeros to 1024. Little endian. A reply has the same header, then a status byte (0 is
  * done) at byte 22 and its payload after it.
  *
- * Two reads ([READS]) and one set, [eyeCamera]: SetUsbConfigAll as Aloim's XRCam sends it. Never an update or a
- * recovery command, and never the set to the Aura.
+ * Two reads ([READS]) and two sets, [eyeCamera] (SetUsbConfigAll as Aloim's XRCam sends it) and, in the
+ * 1.6.80.3-nettest1 test build, [networkOn]. Never an update or a recovery command, and never a set to the Aura.
  */
 object XrealHidControl {
     const val FRAME_BYTES = 1024
@@ -53,6 +53,24 @@ object XrealHidControl {
             "the camera set with \"enable\" is only for the XREAL One series, not %04X:%04X".format(vendorId, productId)
         }
         return frame(SET_USB_CONFIG, requestId, eyeCameraPayload(on))
+    }
+
+    /**
+     * 1.6.80.3-nettest1 ([OneNetworkSwitch]): the USB network back on, for a One that lists no NCM or ECM. The same set as
+     * [eyeCamera] with uvc0 left as it is: ncm, ecm and hid_ctrl on and "enable" set, every other field 0 (leave as
+     * it is). Payload 45 00 01 00. Refused for anything but the One series, like [eyeCamera]. Untested on glasses.
+     */
+    fun networkOn(requestId: Int, vendorId: Int, productId: Int): ByteArray {
+        require(XrealEyeCamera.mayEnable(vendorId, productId)) {
+            "the USB network set with \"enable\" is only for the XREAL One series, not %04X:%04X".format(vendorId, productId)
+        }
+        return frame(SET_USB_CONFIG, requestId, networkOnPayload())
+    }
+
+    /** The 4 byte SetUsbConfigAll payload of [networkOn]. */
+    fun networkOnPayload(): ByteArray {
+        val v = (1L shl 0) or (1L shl 2) or (1L shl 6) or (1L shl ENABLE_SHIFT)
+        return ByteArray(4).also { putLe(it, 0, v, 4) }
     }
 
     /** The 4 byte SetUsbConfigAll payload of [eyeCamera]. */
