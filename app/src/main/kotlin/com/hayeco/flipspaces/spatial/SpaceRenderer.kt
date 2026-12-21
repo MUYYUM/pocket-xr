@@ -658,6 +658,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var lastFrameEndNs = 0L
     private val swapWaitsMs = ArrayList<Float>()
     private var cleanSurfaceRateTicks = 0
+    /** vres1: halve panel VirtualDisplay pixel dimensions (scaling dpi to keep dp) while a 60 fps app stalls the Space. */
+    private var vresHalved = false
     @Volatile private var watchdog: SpaceWatchdog? = null
 
     /** Displays the watchdog released in a stall; their panels reopen when it says frames run again. */
@@ -1013,23 +1015,36 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
     /** gpuprobe1: one timing line's probe, if due; its lines go to the log as `gpu probe`. Render thread. */
     private fun probeGpu(missShare: Double, waitP90Ms: Double) {
         val (fastest, packages) = appRates()
-        // sfrate1: tell SurfaceFlinger to composite 60 fps app VirtualDisplays at 30 Hz while the Space is sliding.
-        if (missShare >= 0.20 && fastest >= 45.0) {
+        // vres1: halve app VirtualDisplay pixel count (keeping dp via dpi) while a 60 fps app stalls the Space.
+        if (!vresHalved && missShare >= 0.20 && fastest >= 45.0) {
+            vresHalved = true
             cleanSurfaceRateTicks = 0
+            Log.i(PANEL_TAG, "vres1: Space missed %.1f %% with %.0f fps app -> halving panel VirtualDisplay resolution (keeping dp)".format(
+                java.util.Locale.ROOT, missShare * 100, fastest,
+            ))
             for (p in panels.values) {
-                if (p.state is PanelState.Showing && !p.src.decoded && p.src.surfaceRateHz != 30f) {
-                    p.src.setSurfaceFrameRate(30f, "${p.panel.id} ${p.panel.label}")
+                if (p.state is PanelState.Showing && !p.src.decoded && p.displayId != null) {
+                    val s = displaySpec(p.panel, wideView.isOn(p.panel.packageName), p.appShape)
+                    resizeGate.request(p.panel.id, s.widthPx, s.heightPx, s.dpi, live = false)
                 }
             }
-        } else if (missShare < 0.05) {
+        } else if (vresHalved && missShare < 0.05 && fastest < 40.0) {
             cleanSurfaceRateTicks++
             if (cleanSurfaceRateTicks >= 4) {
+                vresHalved = false
+                cleanSurfaceRateTicks = 0
+                Log.i(PANEL_TAG, "vres1: Space clean and app slowed (%.0f fps) -> restoring full panel VirtualDisplay resolution".format(
+                    java.util.Locale.ROOT, fastest,
+                ))
                 for (p in panels.values) {
-                    if (p.state is PanelState.Showing && !p.src.decoded && p.src.surfaceRateHz != 0f) {
-                        p.src.setSurfaceFrameRate(0f, "${p.panel.id} ${p.panel.label}")
+                    if (p.state is PanelState.Showing && !p.src.decoded && p.displayId != null) {
+                        val s = displaySpec(p.panel, wideView.isOn(p.panel.packageName), p.appShape)
+                        resizeGate.request(p.panel.id, s.widthPx, s.heightPx, s.dpi, live = false)
                     }
                 }
             }
+        } else {
+            cleanSurfaceRateTicks = 0
         }
         val read = gpuProbe.next(missShare, waitP90Ms, fastest)
         if (read == com.hayeco.flipspaces.core.spatial.GpuProbeSchedule.Read.NONE || gpuProbeRunning) return
@@ -3748,8 +3763,8 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * 0.5.22: the display for [panel]: its app's size and shape, Wide view's density when [broad], and for a portrait
      * locked app Android letterboxes ([shape]) a display tall enough for a 320 dp column.
      */
-    private fun displaySpec(panel: SpacePanel, broad: Boolean, shape: com.hayeco.flipspaces.core.spatial.AppShape?): com.hayeco.flipspaces.core.spatial.PanelDisplaySpec =
-        com.hayeco.flipspaces.core.spatial.PanelDisplaySize.of(
+    private fun displaySpec(panel: SpacePanel, broad: Boolean, shape: com.hayeco.flipspaces.core.spatial.AppShape?): com.hayeco.flipspaces.core.spatial.PanelDisplaySpec {
+        val base = com.hayeco.flipspaces.core.spatial.PanelDisplaySize.of(
             panel, broad, lockedPortrait = !broad && shape?.letterboxed == true && shape.asksPortrait,
             // 0.5.24: the app's own density setting (Fit video) wins.
             videoSmallestDp = appDensity.smallestDp(panel.packageName),
@@ -3758,6 +3773,12 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             // Readability, from the Space settings ([com.hayeco.flipspaces.core.spatial.Readability]).
             readable = readable,
         )
+        if (!vresHalved || !panel.isApp) return base
+        val w = ((base.widthPx / 2) and 1.inv()).coerceAtLeast(320)
+        val h = ((base.heightPx / 2) and 1.inv()).coerceAtLeast(240)
+        val dpi = kotlin.math.floor(base.dpi * (w.toDouble() / base.widthPx.coerceAtLeast(1))).toInt().coerceAtLeast(100)
+        return com.hayeco.flipspaces.core.spatial.PanelDisplaySpec(w, h, dpi)
+    }
 
     /**
      * 0.5.24 (Twitch crashed twice at launch on its remembered 1979 dp wide window): the saved
