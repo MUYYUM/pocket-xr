@@ -1045,8 +1045,11 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             if (p.state !is PanelState.Showing) continue
             val line = synchronized(p.src.pacing) { p.src.pacing.line("${p.panel.id} ${p.panel.label}", secs) }
             Log.i(PANEL_TAG, line)
-            // fencetest1: how often this window's newest picture was not finished yet when the Space wanted it.
-            if (!p.src.decoded) Log.i(PANEL_TAG, "window ${p.panel.id} ${p.panel.label} " + p.src.ready.line())
+            // fencetest1/2: how often this window's newest picture was not finished yet, plus image-fence state and copy-fence wait.
+            if (!p.src.decoded) {
+                Log.i(PANEL_TAG, "window ${p.panel.id} ${p.panel.label} " + p.src.ready.line())
+                Log.i(PANEL_TAG, "window ${p.panel.id} ${p.panel.label} " + p.src.fenceProbeLine())
+            }
         }
     }
 

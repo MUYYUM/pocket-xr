@@ -21,9 +21,19 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * One copy of a panel image on the GPU: the fence after the draw that read it, and the EGL image
  * and HardwareBuffer it was read through. Freed on the render thread once the fence has passed.
  */
-internal class CopyToken(val sync: Long, val eglImage: EGLImageKHR?, val buffer: HardwareBuffer?, val oesTexture: Int = 0) {
+internal class CopyToken(
+    val sync: Long,
+    val eglImage: EGLImageKHR?,
+    val buffer: HardwareBuffer?,
+    val oesTexture: Int = 0,
+    val submittedNs: Long = System.nanoTime(),
+) {
+    /** fencetest2: how many render-thread reap checks waited before [done] turned true. */
+    var checks: Int = 0
+
     /** Render thread, never waits: the GPU has finished the copy. */
     fun done(): Boolean {
+        checks++
         if (sync == 0L) return true
         val r = GLES30.glClientWaitSync(sync, 0, 0L)
         return r == GLES30.GL_ALREADY_SIGNALED || r == GLES30.GL_CONDITION_SATISFIED || r == GLES30.GL_WAIT_FAILED
@@ -53,6 +63,40 @@ internal class CopyToken(val sync: Long, val eglImage: EGLImageKHR?, val buffer:
 internal class PanelSource(width: Int, height: Int, val decoded: Boolean = false) {
     /** fencetest1: copy a window picture only once it is finished drawing ([com.hayeco.flipspaces.core.spatial.PanelReadyGate]). Render thread. */
     val ready = com.hayeco.flipspaces.core.spatial.PanelReadyGate()
+
+    /** fencetest2: counts of Image.fence states and CopyToken GPU-done latencies, logged every 5 s. Render thread. */
+    var fenceInvalid = 0
+    var fenceSignalled = 0
+    var fencePending = 0
+    var fenceTimeInvalid = 0
+    var fenceError = 0
+    private val copyFenceMs = ArrayList<Float>()
+    private var maxCopyChecks = 0
+
+    fun noteCopyReaped(token: CopyToken, nowNs: Long) {
+        copyFenceMs += ((nowNs - token.submittedNs) / 1e6f).coerceAtLeast(0f)
+        if (token.checks > maxCopyChecks) maxCopyChecks = token.checks
+    }
+
+    fun fenceProbeLine(): String {
+        val copyPart = if (copyFenceMs.isEmpty()) {
+            "copy fence 0 reaped"
+        } else {
+            copyFenceMs.sort()
+            val n = copyFenceMs.size
+            val p50 = copyFenceMs[n / 2]
+            val p95 = copyFenceMs[(n * 95 / 100).coerceAtMost(n - 1)]
+            val max = copyFenceMs.last()
+            "copy fence (%d reaped) p50 %.1f ms p95 %.1f ms max %.1f ms, max reap checks %d"
+                .format(java.util.Locale.ROOT, n, p50, p95, max, maxCopyChecks)
+        }
+        val out = "fence probe: image fence %d invalid, %d signalled, %d pending, %d time-invalid, %d err; %s"
+            .format(java.util.Locale.ROOT, fenceInvalid, fenceSignalled, fencePending, fenceTimeInvalid, fenceError, copyPart)
+        fenceInvalid = 0; fenceSignalled = 0; fencePending = 0; fenceTimeInvalid = 0; fenceError = 0
+        copyFenceMs.clear()
+        maxCopyChecks = 0
+        return out
+    }
 
     /**
      * PC screens: for a decoded source, how long each picture took from going into the PC screen's decoder (its
@@ -266,20 +310,50 @@ internal object PanelImport {
     }
 
     /**
-     * fencetest1: whether [image] is finished drawing: its fence has signalled, or it has none. Asks, never waits.
-     * Before Android 13 an image's fence can't be read, so it counts as finished (as before).
+     * fencetest1/2: whether [image] is finished drawing: its fence has signalled, or it has none. Asks, never waits.
+     * Also records the fence state on [s] so logs show whether Android gave an invalid vs signalled fence.
      */
-    private fun finished(image: android.media.Image): Boolean {
+    private fun finished(s: PanelSource, image: android.media.Image): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 33) return true
         return runCatching {
-            image.fence.use { f -> !f.isValid || f.signalTime != android.hardware.SyncFence.SIGNAL_TIME_PENDING }
-        }.getOrDefault(true)
+            image.fence.use { f ->
+                if (!f.isValid) {
+                    s.fenceInvalid++
+                    true
+                } else {
+                    when (f.signalTime) {
+                        android.hardware.SyncFence.SIGNAL_TIME_PENDING -> {
+                            s.fencePending++
+                            false
+                        }
+                        android.hardware.SyncFence.SIGNAL_TIME_INVALID -> {
+                            s.fenceTimeInvalid++
+                            true
+                        }
+                        else -> {
+                            s.fenceSignalled++
+                            true
+                        }
+                    }
+                }
+            }
+        }.getOrElse {
+            s.fenceError++
+            true
+        }
     }
 
     /** Frees what the GPU is done with (and the orphans of a shed). Every frame, every panel. */
     fun reap(drain: PanelDrain) {
         while (true) (drain.orphans.poll() as? CopyToken ?: break).free()
-        for (s in drain.all) s.mailbox.reap { (it as? CopyToken)?.done() ?: true }.forEach { (it as? CopyToken)?.free() }
+        val nowNs = System.nanoTime()
+        for (s in drain.all) s.mailbox.reap { (it as? CopyToken)?.done() ?: true }.forEach {
+            val token = it as? CopyToken
+            if (token != null) {
+                s.noteCopyReaped(token, nowNs)
+                token.free()
+            }
+        }
     }
 
     /**
@@ -302,9 +376,9 @@ internal object PanelImport {
             presentNs > 0L -> s.mailbox.lease { waiting ->
                 val stamps = waiting.map { runCatching { it.timestamp }.getOrDefault(0L) }
                 val want = synchronized(s.latch) { s.latch.pick(stamps, presentNs, latchNs) }
-                s.ready.choose(want) { finished(waiting[it]) }
+                s.ready.choose(want) { finished(s, waiting[it]) }
             }
-            else -> s.mailbox.lease { waiting -> s.ready.choose(waiting.size - 1) { finished(waiting[it]) } }
+            else -> s.mailbox.lease { waiting -> s.ready.choose(waiting.size - 1) { finished(s, waiting[it]) } }
         }) ?: return false
         if (s.decoded) runCatching { image.timestamp }.getOrNull()?.takeIf { it > 0 }?.let { s.decodedAge((latchNs - it) / 1e6f) }
         var buffer: HardwareBuffer? = null
